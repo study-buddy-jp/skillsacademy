@@ -122,6 +122,7 @@ if not key:
     st.error("The app is not set up yet (API key missing).")
     st.stop()
 CODES = [c.strip() for c in get_secret("ACCESS_CODES").split(",") if c.strip()]
+OWNER_CODE = get_secret("OWNER_CODE")                 # your private code: unlocks every skill for you
 PAYMENT_URL = get_secret("PAYMENT_URL").rstrip("/")   # your Render payment service address
 APP_TOKEN = get_secret("APP_TOKEN")                   # same secret you set on Render
 
@@ -249,16 +250,26 @@ def api(method, path, payload=None):
     except Exception:
         return 0, {"error": "Could not reach the payment service. Please try again."}
 
-def payment_box(name, kes):
-    if not PAYMENT_URL:
-        # Test mode (no payment service yet): unlock with an access code
-        code = st.text_input("Access code", type="password", key=f"code_{name}")
-        if st.button("Unlock", key=f"unlock_{name}"):
-            if code.strip() in CODES:
+def code_box(name, expanded=False):
+    with st.expander("Have an access code?", expanded=expanded):
+        ac = st.text_input("Access code", type="password", key=f"ac_{name}")
+        if st.button("Apply code", key=f"apply_{name}"):
+            c = ac.strip()
+            if OWNER_CODE and c == OWNER_CODE:
+                # owner code: unlock every skill in this browser
+                st.session_state.unlocked.update(t for items in GROUPS.values() for t in items)
+                st.rerun()
+            elif c and c in CODES:
+                # gift code: unlock this skill only
                 st.session_state.unlocked.add(name)
                 st.rerun()
             else:
                 st.error("That code is not valid.")
+
+def payment_box(name, kes):
+    if not PAYMENT_URL:
+        # Test mode (no payment service yet): unlock with an access code
+        code_box(name, expanded=True)
         return
 
     phone = st.text_input("M-Pesa phone number", placeholder="0712345678", key=f"phone_{name}")
@@ -297,6 +308,8 @@ def payment_box(name, kes):
                 st.rerun()
             else:
                 st.error(d.get("error", "No payment found."))
+
+    code_box(name)
 
 def sales_page(name):
     possibilities, lessons = get_details(name)
