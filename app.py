@@ -1,5 +1,7 @@
 import os
 import html
+import time
+import requests
 import streamlit as st
 from google import genai
 from google.genai import types
@@ -120,6 +122,8 @@ if not key:
     st.error("The app is not set up yet (API key missing).")
     st.stop()
 CODES = [c.strip() for c in get_secret("ACCESS_CODES").split(",") if c.strip()]
+PAYMENT_URL = get_secret("PAYMENT_URL").rstrip("/")   # your Render payment service address
+APP_TOKEN = get_secret("APP_TOKEN")                   # same secret you set on Render
 
 @st.cache_resource
 def get_client():
@@ -237,6 +241,63 @@ def carousel():
     markup = "<style>" + css + "</style>" + '<div class="hero"><div class="hero-track">' + "".join(cells) + "</div></div>"
     st.markdown(markup, unsafe_allow_html=True)
 
+def api(method, path, payload=None):
+    try:
+        r = requests.request(method, f"{PAYMENT_URL}{path}", json=payload,
+                             headers={"X-App-Token": APP_TOKEN}, timeout=90)
+        return r.status_code, (r.json() if r.content else {})
+    except Exception:
+        return 0, {"error": "Could not reach the payment service. Please try again."}
+
+def payment_box(name, kes):
+    if not PAYMENT_URL:
+        # Test mode (no payment service yet): unlock with an access code
+        code = st.text_input("Access code", type="password", key=f"code_{name}")
+        if st.button("Unlock", key=f"unlock_{name}"):
+            if code.strip() in CODES:
+                st.session_state.unlocked.add(name)
+                st.rerun()
+            else:
+                st.error("That code is not valid.")
+        return
+
+    phone = st.text_input("M-Pesa phone number", placeholder="0712345678", key=f"phone_{name}")
+    if st.button(f"Pay KES {kes} with M-Pesa", key=f"pay_{name}", type="primary"):
+        code_, data = api("POST", "/pay", {"skill": name, "phone": phone})
+        if code_ != 200:
+            st.error(data.get("error", "Payment could not start."))
+        elif data.get("already_paid"):
+            st.session_state.unlocked.add(name)
+            st.rerun()
+        else:
+            checkout_id = data["checkout_id"]
+            st.info("Check your phone and enter your M-Pesa PIN to complete the payment.")
+            with st.spinner("Waiting for your payment..."):
+                for _ in range(30):
+                    time.sleep(3)
+                    _, d = api("GET", f"/status/{checkout_id}")
+                    if d.get("status") == "paid":
+                        st.session_state.unlocked.add(name)
+                        st.success("Payment received. Unlocking...")
+                        time.sleep(1)
+                        st.rerun()
+                    if d.get("status") == "failed":
+                        st.error(d.get("message") or "The payment was not completed.")
+                        break
+                else:
+                    st.warning("We have not received your payment yet. If money was deducted, open 'Already paid?' below in a minute.")
+
+    with st.expander("Already paid? Restore your access"):
+        rp = st.text_input("Phone number you paid with", key=f"rp_{name}")
+        rr = st.text_input("M-Pesa confirmation code (from your SMS)", key=f"rr_{name}")
+        if st.button("Restore my access", key=f"rs_{name}"):
+            s, d = api("POST", "/restore", {"phone": rp, "receipt": rr})
+            if s == 200:
+                st.session_state.unlocked.update(d.get("skills", []))
+                st.rerun()
+            else:
+                st.error(d.get("error", "No payment found."))
+
 def sales_page(name):
     possibilities, lessons = get_details(name)
     st.markdown(f"### What you can do with {name}")
@@ -257,14 +318,7 @@ def sales_page(name):
     usd, kes = price_of(name)
     st.markdown(f"### Unlock {name} for ${usd} / KES {kes}")
     st.caption("One payment unlocks all 4 levels of this skill. Each skill is paid separately.")
-    st.caption("M-Pesa payment comes in the next step. For now, test with an access code.")
-    code = st.text_input("Access code", type="password", key=f"code_{name}")
-    if st.button("Unlock", key=f"unlock_{name}"):
-        if code.strip() in CODES:
-            st.session_state.unlocked.add(name)
-            st.rerun()
-        else:
-            st.error("That code is not valid.")
+    payment_box(name, kes)
 
 def lessons_page(name):
     _, lessons = get_details(name)
