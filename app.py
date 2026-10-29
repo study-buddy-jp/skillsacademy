@@ -1,18 +1,30 @@
 import os
+import html
 import streamlit as st
 from google import genai
 from google.genai import types
 
 APP_NAME = "Skills Academy"   # change to your app name
 MODEL = "gemini-flash-lite-latest"
-FREE_CHAT_LIMIT = 6           # free messages in the "about the app" chat
+FREE_CHAT_LIMIT = 6
 PRICE_KES = 500               # placeholder price per skill
+SLIDE_SECONDS = 4
 
-st.set_page_config(page_title=APP_NAME, page_icon="🎓", layout="centered")
+st.set_page_config(page_title=APP_NAME, page_icon="🎓", layout="wide")
 st.markdown("""
 <style>
-.stButton > button { border-radius: 12px; font-weight: 600; }
-h1, h2 { color: #1D4ED8; }
+#MainMenu, footer { visibility: hidden; }
+.stApp { background: #F3F7FF; }
+.block-container { max-width: 1100px; padding-top: 1rem; }
+div[data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 0.5rem !important; }
+div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] { min-width: 0 !important; }
+.stButton > button { border-radius: 12px; font-weight: 700; padding: 0.55rem 0.4rem; font-size: 0.9rem; white-space: normal; }
+h1, h2, h3 { color: #1E3A8A; }
+.topbar { display:flex; align-items:center; justify-content:space-between; background:#FFFFFF; border:1px solid #DBEAFE; border-radius:16px; padding:10px 16px; margin-bottom:10px; }
+.topbar b { color:#1E3A8A; font-size:1.2rem; }
+.topbar span { color:#64748B; font-size:0.85rem; }
+.trust { display:flex; gap:8px; margin:0 0 14px 0; }
+.trust div { flex:1; background:#FFFFFF; border:1px solid #DBEAFE; border-radius:12px; padding:10px; text-align:center; color:#1E3A8A; font-size:0.85rem; font-weight:600; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -75,6 +87,8 @@ DETAILS = {
         },
     },
 }
+SLIDE_COLORS = [("#1E40AF", "#3B82F6"), ("#6D28D9", "#A78BFA"), ("#047857", "#34D399"),
+                ("#B45309", "#F59E0B"), ("#BE185D", "#F472B6"), ("#0E7490", "#22D3EE")]
 
 def get_details(name):
     d = DETAILS.get(name, {})
@@ -180,6 +194,43 @@ def run_chat(chat_key, instruction, placeholder, limit=None, opener=None):
     if limited:
         st.info("That's the end of the free preview. Open a skill from the menu above to start learning.")
 
+def carousel():
+    base = [(t, EMOJI[t], TAGLINES[t]) for items in GROUPS.values() for t in items]
+    slides = base + [base[0]]
+    n = len(slides)
+    step = 100 / n
+    total = SLIDE_SECONDS * n
+    frames = []
+    for i in range(n):
+        start = i * step
+        hold = start + step * 0.85
+        frames.append(f"{start:.3f}%,{hold:.3f}%{{transform:translateX(-{start:.3f}%);}}")
+    frames.append(f"100%{{transform:translateX(-{(n - 1) * step:.3f}%);}}")
+    kf = "".join(frames)
+    css = (
+        ".hero{overflow:hidden;border-radius:18px;margin:6px 0 14px 0;box-shadow:0 6px 18px rgba(29,78,216,.25);}"
+        f".hero-track{{display:flex;width:{n * 100}%;animation:heroSlide {total}s linear infinite;}}"
+        ".hero:hover .hero-track{animation-play-state:paused;}"
+        f".hs{{flex:0 0 {step:.4f}%;box-sizing:border-box;padding:26px 28px;color:#fff;min-height:190px;display:flex;flex-direction:column;justify-content:center;}}"
+        ".hs-emoji{font-size:2.4rem;}"
+        ".hs-title{font-size:2rem;font-weight:800;line-height:1.15;margin:4px 0;}"
+        ".hs-sub{font-size:1rem;opacity:.95;max-width:640px;}"
+        ".hs-chip{display:inline-block;margin-top:12px;background:rgba(255,255,255,.22);padding:4px 12px;border-radius:999px;font-size:.78rem;font-weight:700;width:fit-content;}"
+        f"@keyframes heroSlide{{{kf}}}"
+    )
+    cells = []
+    for i, (name, emoji, tag) in enumerate(slides):
+        a, b = SLIDE_COLORS[(i if i < n - 1 else 0) % len(SLIDE_COLORS)]
+        cells.append(
+            f'<div class="hs" style="background:linear-gradient(135deg,{a},{b})">'
+            f'<div class="hs-emoji">{emoji}</div>'
+            f'<div class="hs-title">{html.escape(name)}</div>'
+            f'<div class="hs-sub">{html.escape(tag)}</div>'
+            f'<div class="hs-chip">Zero to Pro</div></div>'
+        )
+    markup = "<style>" + css + "</style>" + '<div class="hero"><div class="hero-track">' + "".join(cells) + "</div></div>"
+    st.markdown(markup, unsafe_allow_html=True)
+
 def sales_page(name):
     possibilities, lessons = get_details(name)
     st.markdown(f"### What you can do with {name}")
@@ -221,24 +272,39 @@ def lessons_page(name):
         run_chat(f"{name}|{choice}", coach_prompt(name, lesson),
                  "Ask a question about this lesson", opener="Start the lesson.")
 
-st.title(f"🎓 {APP_NAME}")
-st.caption("Learn skills that can earn you money, from zero to pro.")
+# ---------- Page ----------
+st.markdown(
+    f'<div class="topbar"><b>🎓 {APP_NAME}</b><span>Learn skills that can earn you money</span></div>',
+    unsafe_allow_html=True,
+)
 
-for group, items in GROUPS.items():
+cols = st.columns(len(GROUPS))
+for col, group in zip(cols, GROUPS):
     is_open = st.session_state.open_group == group
     arrow = "▲" if is_open else "▼"
-    if st.button(f"{group}  {arrow}", key=f"g_{group}", use_container_width=True):
+    if col.button(f"{group} {arrow}", key=f"g_{group}", use_container_width=True,
+                  type="primary" if is_open else "secondary"):
         st.session_state.open_group = None if is_open else group
         st.rerun()
-    if is_open:
-        for t in items:
-            if st.button(f"{EMOJI[t]}  {t}", key=f"t_{t}", use_container_width=True):
-                st.session_state.track = t
-                st.rerun()
 
-st.markdown("---")
+if st.session_state.open_group:
+    items = GROUPS[st.session_state.open_group]
+    with st.container(border=True):
+        for i in range(0, len(items), 2):
+            row = st.columns(2)
+            for col, t in zip(row, items[i:i + 2]):
+                if col.button(f"{EMOJI[t]} {t}", key=f"t_{t}", use_container_width=True):
+                    st.session_state.track = t
+                    st.session_state.open_group = None
+                    st.rerun()
+
 track = st.session_state.track
 if track is None:
+    carousel()
+    st.markdown(
+        '<div class="trust"><div>✅ Zero to Pro lessons</div><div>🤖 AI coach</div><div>📱 Pay with M-Pesa</div></div>',
+        unsafe_allow_html=True,
+    )
     st.markdown("### 💬 Ask anything about our app")
     st.caption("Free: ask what we teach, get ideas, or get help choosing a skill.")
     run_chat("about", ABOUT_PROMPT, "Ask about our courses or share your idea", limit=FREE_CHAT_LIMIT)
