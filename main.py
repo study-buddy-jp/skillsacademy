@@ -33,15 +33,21 @@ SUPABASE_KEY = env("SUPABASE_KEY")
 DARAJA = env("DARAJA_BASE", "https://api.safaricom.co.ke")
 TEST_AMOUNT = env("TEST_AMOUNT")            # set to 1 ONLY while testing; remove afterwards
 
-MONEY = ["Forex trading", "Affiliate marketing", "Freelancing", "Digital marketing"]
+# These lists and prices must match app.py. The service decides every price.
+MONEY = ["Forex trading", "Affiliate marketing", "Freelancing", "Digital marketing", "Data entry"]
+WRITING = ["Writing for freelancing", "Transcribing", "Copywriting"]
 CREATIVE = ["Video editing", "Graphic design", "Social media management", "Advertising and ads"]
-TECH = ["Training AI", "Python", "HTML", "JavaScript", "CSS"]
+TECH = ["Training AI", "Python", "HTML", "JavaScript", "CSS", "Web development",
+        "App development", "Coding basics", "Cyber security", "Ethical hacking"]
+QUICK = ["Content creation tips"]
 
 PRICES_KES = {}
 for _s in MONEY:
     PRICES_KES[_s] = 650
-for _s in CREATIVE + TECH:
+for _s in WRITING + CREATIVE + TECH:
     PRICES_KES[_s] = 500
+for _s in QUICK:
+    PRICES_KES[_s] = 300
 
 
 # ---------------- Database (Supabase REST) ----------------
