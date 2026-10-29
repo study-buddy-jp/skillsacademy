@@ -7,7 +7,7 @@ from google.genai import types
 APP_NAME = "Skills Academy"   # change to your app name
 MODEL = "gemini-flash-lite-latest"
 FREE_CHAT_LIMIT = 6
-PRICE_KES = 500               # placeholder price per skill
+PRICES = {"💰 Money skills": (5, 650), "🎨 Creative skills": (4, 500), "💻 Tech skills": (4, 500)}               # placeholder price per skill
 SLIDE_SECONDS = 4
 
 st.set_page_config(page_title=APP_NAME, page_icon="🎓", layout="wide")
@@ -89,6 +89,12 @@ DETAILS = {
 }
 SLIDE_COLORS = [("#1E40AF", "#3B82F6"), ("#6D28D9", "#A78BFA"), ("#047857", "#34D399"),
                 ("#B45309", "#F59E0B"), ("#BE185D", "#F472B6"), ("#0E7490", "#22D3EE")]
+
+def price_of(track):
+    for group, items in GROUPS.items():
+        if track in items:
+            return PRICES[group]
+    return PRICES["💻 Tech skills"]
 
 def get_details(name):
     d = DETAILS.get(name, {})
@@ -248,7 +254,9 @@ def sales_page(name):
     for lvl, items in lessons.items():
         st.markdown(f"**{lvl}**: " + ", ".join(items))
     st.markdown("---")
-    st.markdown(f"### Unlock {name} for KES {PRICE_KES}")
+    usd, kes = price_of(name)
+    st.markdown(f"### Unlock {name} for ${usd} / KES {kes}")
+    st.caption("One payment unlocks all 4 levels of this skill. Each skill is paid separately.")
     st.caption("M-Pesa payment comes in the next step. For now, test with an access code.")
     code = st.text_input("Access code", type="password", key=f"code_{name}")
     if st.button("Unlock", key=f"unlock_{name}"):
@@ -290,6 +298,8 @@ for col, group in zip(cols, GROUPS):
 if st.session_state.open_group:
     items = GROUPS[st.session_state.open_group]
     with st.container(border=True):
+        usd, kes = PRICES[st.session_state.open_group]
+        st.caption(f"Each skill in this group: ${usd} / KES {kes}. One payment unlocks all 4 levels of a skill.")
         for i in range(0, len(items), 2):
             row = st.columns(2)
             for col, t in zip(row, items[i:i + 2]):
