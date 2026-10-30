@@ -1,4 +1,5 @@
 import os
+import re
 import html
 import json
 import random
@@ -29,14 +30,14 @@ h1, h2, h3 { color: #1E3A8A; }
 .topbar { display:flex; align-items:center; justify-content:space-between; background:#FFFFFF; border:1px solid #DBEAFE; border-radius:16px; padding:10px 16px; margin-bottom:10px; }
 .topbar b { color:#1E3A8A; font-size:1.2rem; }
 .topbar span { color:#64748B; font-size:0.85rem; }
-.trust { display:flex; gap:8px; margin:0 0 14px 0; }
-.trust div { flex:1; background:#FFFFFF; border:1px solid #DBEAFE; border-radius:12px; padding:10px; text-align:center; color:#1E3A8A; font-size:0.85rem; font-weight:600; }
+.trust { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px 0; }
+.trust div { flex:1 1 44%; background:#FFFFFF; border:1px solid #DBEAFE; border-radius:12px; padding:10px; text-align:center; color:#1E3A8A; font-size:0.85rem; font-weight:600; }
 </style>
 """, unsafe_allow_html=True)
 
 # ---------- Menu and prices ----------
 GROUPS = {
-    "💰 Money skills": ["Forex trading", "Affiliate marketing", "Freelancing", "Digital marketing", "Data entry"],
+    "💰 Money skills": ["Forex trading", "Affiliate marketing", "Digital marketing", "Data entry"],
     "✍️ Freelance writing": ["Writing for freelancing", "Transcribing", "Copywriting"],
     "🎨 Creative skills": ["Video editing", "Graphic design", "Social media management", "Advertising and ads"],
     "💻 Tech skills": ["Training AI", "Python", "HTML", "JavaScript", "CSS", "Web development",
@@ -54,7 +55,7 @@ PRICES = {
 QUICK = set(GROUPS["⚡ Quick tips"])
 
 EMOJI = {
-    "Forex trading": "📈", "Affiliate marketing": "🔗", "Freelancing": "🧑‍💻",
+    "Forex trading": "📈", "Affiliate marketing": "🔗",
     "Digital marketing": "📣", "Data entry": "⌨️",
     "Writing for freelancing": "✍️", "Transcribing": "🎧", "Copywriting": "📝",
     "Video editing": "🎬", "Graphic design": "🎨",
@@ -67,7 +68,6 @@ EMOJI = {
 TAGLINES = {
     "Forex trading": "Understand how currency markets work, manage risk, and practice safely.",
     "Affiliate marketing": "Earn commissions by recommending products people already want.",
-    "Freelancing": "Turn a skill into paid client work, from your first gig to repeat clients.",
     "Digital marketing": "Get customers online with content, search, email and social media.",
     "Data entry": "Enter, clean and organise data accurately for clients.",
     "Writing for freelancing": "Write articles and web content that clients pay for.",
@@ -116,16 +116,6 @@ DETAILS = {
         ["Creating your first affiliate content", "Tracking links and understanding your numbers", "Disclosure rules and building trust"],
         ["Growing an audience with consistent content", "Email and WhatsApp list building", "Writing reviews that convert"],
         ["Scaling with several programs and channels", "Testing and improving what works", "Turning your results into a repeatable system"]),
-    "Freelancing": _d(
-        ["Sell skills like writing, design, video and coding to clients online",
-         "Work on platforms such as Upwork, Fiverr and Freelancer",
-         "Find local clients through WhatsApp and social media",
-         "Build a long-term client base and monthly retainers",
-         "Combine freelancing with a job or studies"],
-        ["What freelancing is and which skill to start with", "Setting up your profile on a freelance platform", "Spotting and avoiding client scams"],
-        ["Writing proposals that get replies", "Pricing your work and setting terms", "Delivering your first job well"],
-        ["Getting reviews and repeat clients", "Time management with several clients", "Receiving payments from abroad in Kenya"],
-        ["Raising your rates", "Building a personal brand and portfolio site", "Growing from solo freelancer to small team"]),
     "Digital marketing": _d(
         ["Run marketing for local businesses",
          "Manage social media, ads and email campaigns",
@@ -363,10 +353,6 @@ PAY = {
         "Most beginners earn nothing for the first 3 to 6 months.",
         "Many people who keep posting reach about $100 to $500 a month by month 12. Some never earn.",
         "Your income depends on your audience and the products you promote."),
-    "Freelancing": _p(
-        "Virtual assistant work: about KES 500 to 1,000 an hour at the start, KES 1,500 to 3,000 with experience.",
-        "International clients often pay 2 to 4 times Kenyan rates for the same work.",
-        "Pay depends on the skill you sell. Your first client can take weeks to find."),
     "Digital marketing": _p(
         "Managing a business's marketing: about KES 10,000 to 25,000 a month per client at the start, KES 30,000 to 80,000 with experience.",
         "Agencies and international clients can pay more.",
@@ -448,10 +434,9 @@ PAY = {
 RELATED = {
     "Forex trading": ["Affiliate marketing", "Content creation tips", "Data entry"],
     "Affiliate marketing": ["Digital marketing", "Content creation tips", "Copywriting"],
-    "Freelancing": ["Writing for freelancing", "Graphic design", "Web development"],
     "Digital marketing": ["Social media management", "Advertising and ads", "Copywriting"],
-    "Data entry": ["Transcribing", "Freelancing", "Python"],
-    "Writing for freelancing": ["Copywriting", "Freelancing", "Transcribing"],
+    "Data entry": ["Transcribing", "Writing for freelancing", "Python"],
+    "Writing for freelancing": ["Copywriting", "Transcribing", "Digital marketing"],
     "Transcribing": ["Data entry", "Writing for freelancing", "Training AI"],
     "Copywriting": ["Digital marketing", "Advertising and ads", "Writing for freelancing"],
     "Video editing": ["Content creation tips", "Social media management", "Graphic design"],
@@ -474,7 +459,7 @@ RELATED = {
 # Bundles: (US dollars, Kenya shillings). The server holds the real prices.
 GROUP_KEY = {"💰 Money skills": "Money skills", "✍️ Freelance writing": "Freelance writing",
              "🎨 Creative skills": "Creative skills", "💻 Tech skills": "Tech skills"}
-BUNDLES = {"Money skills": (20, 2600), "Freelance writing": (9, 1200), "Creative skills": (12, 1600),
+BUNDLES = {"Money skills": (16, 2100), "Freelance writing": (9, 1200), "Creative skills": (12, 1600),
            "Tech skills": (31, 4000), "All skills": (58, 7500)}
 ALL_SKILLS = [t for items in GROUPS.values() for t in items]
 EAT = timezone(timedelta(hours=3))
@@ -986,7 +971,7 @@ def certificate_tab(name):
     done, total, passed, levels = skill_progress(name)
     cert = next((c for c in (ss.me or {}).get("certs", []) if c["skill"] == name), None)
     if cert:
-        card = certificate_html(ss.me["name"], name, cert["id"], cert["ts"])
+        card = certificate_html(cert.get("name") or ss.me["name"], name, cert["id"], cert["ts"])
         st.markdown(card, unsafe_allow_html=True)
         doc = ("<!doctype html><html><head><meta charset='utf-8'><title>Certificate</title></head>"
                "<body style='background:#F3F7FF;padding:30px;'>" + card + "</body></html>")
@@ -997,9 +982,13 @@ def certificate_tab(name):
     st.markdown(f"**Lessons completed:** {done} of {total}")
     st.markdown(f"**Level quizzes passed:** {passed} of {levels}")
     if done >= total and passed >= levels:
+        st.markdown("**Your name on the certificate**")
+        legal = st.text_input("Your two or three legal names, as on your ID", value=ss.me["name"], key=f"legal_{name}")
+        st.caption("Check the spelling. Your certificate cannot be changed after it is issued.")
         if st.button("🏅 Get my certificate", key=f"cert_{name}", type="primary"):
             _, lessons = get_details(name)
-            code, d = api("POST", "/cert/issue", {"skill": name, "lessons": lesson_ids(name), "levels": list(lessons)})
+            code, d = api("POST", "/cert/issue", {"skill": name, "lessons": lesson_ids(name), "levels": list(lessons),
+                                                  "legal_name": legal})
             if code == 200:
                 update_me(d)
                 st.rerun()
@@ -1048,6 +1037,16 @@ def sales_page(name):
                 go("bundle", bundle=k)
     payment_box(name, kes)
 
+def local_video(name):
+    """A video file kept in the app's repo, in a folder called videos (for example videos/python.mp4)."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    try:
+        base = os.path.dirname(os.path.abspath(__file__))
+    except NameError:
+        base = "."
+    path = os.path.join(base, "videos", slug + ".mp4")
+    return path if os.path.exists(path) else None
+
 def video_tab(name):
     if ss.videos is None:
         code, d = api("POST", "/videos/list")
@@ -1058,6 +1057,10 @@ def video_tab(name):
             st.markdown(f"**{v['title']}**")
         st.video(v["url"])
         st.caption("This video is for students of this skill. Please do not share the link.")
+    elif local_video(name):
+        st.markdown(f"**Intro to {name}**")
+        st.video(local_video(name))
+        st.caption("This video is for students of this skill. Please do not share it.")
     else:
         st.info("The video for this skill is coming soon. You can start with the lessons.")
 
@@ -1240,7 +1243,8 @@ def bundle_page(key):
 def home_page():
     carousel()
     st.markdown(
-        '<div class="trust"><div>✅ Zero to Pro lessons</div><div>📝 Quizzes and certificates</div><div>📱 Pay with M-Pesa</div></div>',
+        '<div class="trust"><div>✅ Zero to Pro lessons</div><div>📝 Assignments and quizzes</div>'
+        '<div>🏅 Certificate awarded when you finish</div><div>📱 Pay with M-Pesa</div></div>',
         unsafe_allow_html=True,
     )
     why_box(compact=True)
