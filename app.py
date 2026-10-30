@@ -1044,8 +1044,11 @@ def local_video(name):
         base = os.path.dirname(os.path.abspath(__file__))
     except NameError:
         base = "."
-    path = os.path.join(base, "videos", slug + ".mp4")
-    return path if os.path.exists(path) else None
+    # Looks in the videos folder first, then next to app.py
+    for path in (os.path.join(base, "videos", slug + ".mp4"), os.path.join(base, slug + ".mp4")):
+        if os.path.exists(path):
+            return path
+    return None
 
 def video_debug(name):
     """Shown to the owner only, to find out why a video file is not being found."""
