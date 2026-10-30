@@ -736,6 +736,30 @@ def cert_verify():
     return jsonify(cert=rows[0])
 
 
+@app.post("/lesson/get")
+@need_user
+def lesson_get(email, b):
+    skill, lesson = b.get("skill"), (b.get("lesson") or "")[:200]
+    if skill not in ALL_SKILLS or not owns(email, skill):
+        return jsonify(error="Unlock this skill first."), 403
+    rows = db_select("lessons", {"id": f"eq.{skill}|{lesson}", "select": "text"})
+    return jsonify(text=rows[0]["text"] if rows else None)
+
+
+@app.post("/lesson/save")
+@need_user
+def lesson_save(email, b):
+    skill, lesson, text = b.get("skill"), (b.get("lesson") or "")[:200], b.get("text")
+    if skill not in ALL_SKILLS or not owns(email, skill) or not lesson:
+        return jsonify(error="Not allowed."), 403
+    if not isinstance(text, str) or not (800 <= len(text) <= 20000) or "Assignment" not in text:
+        return jsonify(error="Bad lesson."), 400
+    lid = f"{skill}|{lesson}"
+    if not db_select("lessons", {"id": f"eq.{lid}", "select": "id"}):   # first one wins
+        db_insert("lessons", {"id": lid, "skill": skill, "lesson": lesson, "text": text, "ts": now()})
+    return jsonify(ok=True)
+
+
 # ---------------- Routes: jobs ----------------
 @app.post("/jobs/list")
 @need_user
@@ -821,4 +845,12 @@ def admin_job_delete(email, b):
 def admin_quiz_reset(email, b):
     skill, level = b.get("skill"), (b.get("level") or "")[:100]
     db_delete("quizzes", {"id": f"{skill}|{level}"})
+    return jsonify(ok=True)
+
+
+@app.post("/admin/lesson/reset")
+@need_admin
+def admin_lesson_reset(email, b):
+    skill, lesson = b.get("skill"), (b.get("lesson") or "")[:200]
+    db_delete("lessons", {"id": f"{skill}|{lesson}"})
     return jsonify(ok=True)
