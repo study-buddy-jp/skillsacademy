@@ -1047,6 +1047,19 @@ def local_video(name):
     path = os.path.join(base, "videos", slug + ".mp4")
     return path if os.path.exists(path) else None
 
+def video_debug(name):
+    """Shown to the owner only, to find out why a video file is not being found."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    try:
+        base = os.path.dirname(os.path.abspath(__file__))
+    except NameError:
+        base = "."
+    folder = os.path.join(base, "videos")
+    found = sorted(os.listdir(folder))[:40] if os.path.isdir(folder) else None
+    return (f"Owner note: the app looked for videos/{slug}.mp4 in {base}. "
+            + ("There is no videos folder next to app.py." if found is None
+               else f"The videos folder holds {len(found)} file(s): {', '.join(found) if found else 'none'}."))
+
 def video_tab(name):
     if ss.videos is None:
         code, d = api("POST", "/videos/list")
@@ -1063,6 +1076,8 @@ def video_tab(name):
         st.caption("This video is for students of this skill. Please do not share it.")
     else:
         st.info("The video for this skill is coming soon. You can start with the lessons.")
+        if signed_in() and ss.me.get("is_admin"):
+            st.caption(video_debug(name))
 
 def lessons_page(name):
     receipt_banner(name)
