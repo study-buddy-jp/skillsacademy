@@ -926,17 +926,44 @@ def quizzes_tab(name):
 
 def certificate_html(name, skill, cid, ts):
     date = datetime.fromtimestamp(int(ts), EAT).strftime("%d %B %Y")
+    gold = "linear-gradient(135deg,#B8860B,#FFD966,#B8860B)"
+    confetti = ("radial-gradient(circle at 8% 12%,#F59E0B 0 4px,transparent 5px),"
+                "radial-gradient(circle at 92% 10%,#EC4899 0 4px,transparent 5px),"
+                "radial-gradient(circle at 14% 88%,#3B82F6 0 4px,transparent 5px),"
+                "radial-gradient(circle at 88% 90%,#10B981 0 4px,transparent 5px),"
+                "radial-gradient(circle at 50% 4%,#8B5CF6 0 3px,transparent 4px)")
     return (
-        '<div style="border:6px double #1E3A8A;border-radius:14px;padding:34px 20px;text-align:center;'
-        'background:#FFFFFF;color:#1E3A8A;font-family:Georgia,serif;max-width:720px;margin:auto;">'
-        f'<div style="font-size:1rem;letter-spacing:3px;">{html.escape(APP_NAME.upper())}</div>'
-        '<div style="font-size:2rem;font-weight:700;margin:10px 0;">Certificate of Completion</div>'
-        '<div style="color:#475569;">This certifies that</div>'
-        f'<div style="font-size:1.9rem;font-weight:700;margin:10px 0;">{html.escape(name)}</div>'
-        '<div style="color:#475569;">has completed all lessons and passed every level quiz in</div>'
-        f'<div style="font-size:1.5rem;font-weight:700;margin:10px 0;">{html.escape(skill)}</div>'
-        f'<div style="color:#475569;margin-top:16px;">{date} · Certificate no. {html.escape(cid)}</div>'
+        f'<div style="max-width:760px;margin:auto;padding:10px;border-radius:18px;background:{gold};'
+        'box-shadow:0 8px 24px rgba(0,0,0,.18);font-family:Georgia,\'Times New Roman\',serif;">'
+        f'<div style="background:#FFFBEB;background-image:{confetti};border:3px solid #1E3A8A;border-radius:12px;'
+        'padding:30px 22px 26px 22px;text-align:center;color:#1E3A8A;position:relative;">'
+        '<div style="font-size:1.6rem;letter-spacing:6px;color:#B8860B;">✦ ✦ ✦</div>'
+        f'<div style="font-size:.95rem;letter-spacing:4px;font-weight:700;margin-top:4px;">{html.escape(APP_NAME.upper())}</div>'
+        '<div style="font-size:2.1rem;font-weight:800;margin:10px 0 2px 0;color:#1E3A8A;">Certificate of Completion</div>'
+        f'<div style="height:4px;width:140px;margin:8px auto 14px auto;border-radius:4px;background:{gold};"></div>'
+        '<div style="color:#92400E;font-size:1.05rem;font-weight:700;">🎉 Congratulations! 🎉</div>'
+        '<div style="color:#475569;margin-top:10px;">This certificate is proudly presented to</div>'
+        f'<div style="font-size:2.4rem;font-style:italic;font-weight:700;margin:8px 0;color:#7C2D12;'
+        f'font-family:\'Brush Script MT\',\'Segoe Script\',cursive,Georgia,serif;">{html.escape(name)}</div>'
+        '<div style="color:#475569;">for completing every lesson and passing every level quiz in</div>'
+        f'<div style="display:inline-block;margin:12px 0;padding:8px 26px;border-radius:999px;background:{gold};'
+        f'color:#3B2300;font-size:1.4rem;font-weight:800;">{html.escape(skill)}</div>'
+        '<div style="color:#475569;font-size:.95rem;max-width:520px;margin:0 auto;">'
+        'Well done on your hard work, discipline and dedication. We are proud of you. Keep learning and keep growing!</div>'
+        '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:26px;gap:10px;">'
+        f'<div style="flex:1;text-align:center;"><div style="font-weight:700;">{date}</div>'
+        '<div style="border-top:2px solid #1E3A8A;margin:4px 14px 0 14px;padding-top:2px;font-size:.8rem;color:#64748B;">Date</div></div>'
+        f'<div style="width:92px;height:92px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FFF3B0,#F59E0B 60%,#B45309);'
+        'border:4px solid #B8860B;box-shadow:0 3px 8px rgba(0,0,0,.3);display:flex;flex-direction:column;align-items:center;'
+        'justify-content:center;color:#5B2A00;line-height:1.1;">'
+        '<div style="font-size:1.6rem;">★</div><div style="font-size:.62rem;font-weight:800;letter-spacing:1px;">VERIFIED</div></div>'
+        f'<div style="flex:1;text-align:center;"><div style="font-weight:700;">{html.escape(APP_NAME)}</div>'
+        '<div style="border-top:2px solid #1E3A8A;margin:4px 14px 0 14px;padding-top:2px;font-size:.8rem;color:#64748B;">Academy team</div></div>'
         '</div>'
+        f'<div style="margin-top:16px;font-size:.8rem;color:#64748B;">Certificate no. <b>{html.escape(cid)}</b> · '
+        'Check it on our home page under "Check a certificate"</div>'
+        '<div style="font-size:1.6rem;letter-spacing:6px;color:#B8860B;margin-top:6px;">✦ ✦ ✦</div>'
+        '</div></div>'
     )
 
 def certificate_tab(name):
