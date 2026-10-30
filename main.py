@@ -268,13 +268,14 @@ def build_me(email):
         elif r["passed"]:
             cur["passed"] = True
     certs = db_select("certificates", {"email": f"eq.{email}", "select": "id,skill,ts"})
+    jobs_unlocked = is_admin(email) or bool(db_select("job_access", {"email": f"eq.{email}", "select": "email"}))
     receipts = [{"skill": r["skill"], "amount": r["amount"], "receipt": r.get("receipt") or "",
                  "ts": r["created_ts"], "note": r.get("result_desc") or ""}
                 for r in pay_rows if r["amount"] and r["amount"] > 0][:20]
     return {
         "email": user["email"], "name": user["name"], "alerts": bool(user["alerts"]),
         "is_admin": is_admin(email), "skills": sorted(owned), "progress": progress,
-        "quiz": quiz, "certs": certs, "receipts": receipts,
+        "quiz": quiz, "certs": certs, "receipts": receipts, "jobs_unlocked": jobs_unlocked,
     }
 
 
@@ -305,18 +306,20 @@ def esc(s):
 
 
 def job_email_html(job):
-    link = esc(job["link"])
+    """A teaser only. The link and details are inside the app, for students who unlocked the job board."""
     pay = f"<p><b>Pay:</b> {esc(job['pay'])}</p>" if job.get("pay") else ""
-    app_line = f'<p>Open the app: <a href="{esc(APP_URL)}">{esc(APP_URL)}</a></p>' if APP_URL else ""
+    app_line = f'<p><a href="{esc(APP_URL)}">Open {esc(MAIL_FROM_NAME)}</a></p>' if APP_URL else ""
     return (
         f"<h2>New opportunity: {esc(job['title'])}</h2>"
         f"<p><b>Platform:</b> {esc(job.get('platform') or '')}</p>{pay}"
-        f"<p>{esc(job.get('description') or '')}</p>"
-        f'<p><a href="{link}">View the job</a></p>'
-        "<p style='color:#666'>Always check a job is genuine and never pay anyone to get a job.</p>"
+        "<p><b>How to see the full details:</b> the job board is for students who have earned a certificate. "
+        "Sign in, open the <b>Jobs</b> tab and enter your certificate number to unlock it. "
+        "Each certificate number works for one account only.</p>"
+        "<p>No certificate yet? Finish all the lessons and quizzes of any skill and you will earn one.</p>"
         f"{app_line}"
+        "<p style='color:#666'>Always check a job is genuine and never pay anyone to get a job.</p>"
         "<p style='color:#888;font-size:12px'>You get this because job alerts are on for your account. "
-        "To stop them, sign in, open Account and switch off Job alerts.</p>"
+        "To stop them, sign in, open Account and switch off job alerts.</p>"
     )
 
 
@@ -775,9 +778,35 @@ def videos_list(email, b):
 
 
 # ---------------- Routes: jobs ----------------
+@app.post("/jobs/unlock")
+@need_user
+def jobs_unlock(email, b):
+    """Unlocks the job board with a certificate number. A number works for one account only: the one it was issued to."""
+    cid = (b.get("cert_id") or "").strip().upper()
+    if not cid or len(cid) > 30:
+        return jsonify(error="Enter your certificate number, like SA-1A2B3C4D."), 400
+    if count_attempts("cert", email, 900) >= 5:
+        return jsonify(error="Too many wrong tries. Please wait 15 minutes and try again."), 429
+    if db_select("job_access", {"email": f"eq.{email}", "select": "email"}):
+        return jsonify(ok=True, me=build_me(email))
+    rows = db_select("certificates", {"id": f"eq.{cid}", "select": "id,email"})
+    if not rows:
+        log_attempt("cert", email)
+        return jsonify(error="No certificate with that number."), 404
+    if rows[0]["email"] != email:
+        log_attempt("cert", email)
+        return jsonify(error="This certificate number belongs to a different account, so it cannot be used here."), 403
+    if db_select("job_access", {"cert_id": f"eq.{cid}", "select": "email"}):
+        return jsonify(error="This certificate number has already been used."), 409
+    db_insert("job_access", {"email": email, "cert_id": cid, "ts": now()})
+    return jsonify(ok=True, me=build_me(email))
+
+
 @app.post("/jobs/list")
 @need_user
 def jobs_list(email, b):
+    if not is_admin(email) and not db_select("job_access", {"email": f"eq.{email}", "select": "email"}):
+        return jsonify(error="Enter your certificate number to unlock the job board.", needs_certificate=True), 403
     rows = db_select("jobs", {"select": "*", "order": "posted_ts.desc", "limit": 40})
     return jsonify(jobs=rows)
 
