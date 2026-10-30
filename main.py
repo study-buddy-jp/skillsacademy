@@ -760,6 +760,17 @@ def lesson_save(email, b):
     return jsonify(ok=True)
 
 
+VIDEO_HOSTS = ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "vimeo.com", "www.vimeo.com")
+
+
+@app.post("/videos/list")
+@need_user
+def videos_list(email, b):
+    owned = entitlements(email)
+    rows = db_select("videos", {"select": "skill,url,title"})
+    return jsonify(videos={r["skill"]: {"url": r["url"], "title": r.get("title") or ""} for r in rows if r["skill"] in owned})
+
+
 # ---------------- Routes: jobs ----------------
 @app.post("/jobs/list")
 @need_user
@@ -853,4 +864,30 @@ def admin_quiz_reset(email, b):
 def admin_lesson_reset(email, b):
     skill, lesson = b.get("skill"), (b.get("lesson") or "")[:200]
     db_delete("lessons", {"id": f"{skill}|{lesson}"})
+    return jsonify(ok=True)
+
+
+@app.post("/admin/video")
+@need_admin
+def admin_video(email, b):
+    skill = b.get("skill")
+    url = (b.get("url") or "").strip()
+    host = re.sub(r"^https?://", "", url).split("/")[0].lower()
+    if skill not in ALL_SKILLS or not re.match(r"^https://", url) or host not in VIDEO_HOSTS or len(url) > 300:
+        return jsonify(error="Use a full https link from YouTube or Vimeo."), 400
+    db_delete("videos", {"skill": skill})
+    db_insert("videos", {"skill": skill, "url": url, "title": (b.get("title") or "").strip()[:120], "ts": now()})
+    return jsonify(ok=True)
+
+
+@app.post("/admin/video/list")
+@need_admin
+def admin_video_list(email, b):
+    return jsonify(videos=db_select("videos", {"select": "skill,url,title"}))
+
+
+@app.post("/admin/video/delete")
+@need_admin
+def admin_video_delete(email, b):
+    db_delete("videos", {"skill": b.get("skill") or ""})
     return jsonify(ok=True)
