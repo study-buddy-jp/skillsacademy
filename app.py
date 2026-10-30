@@ -1,6 +1,9 @@
 import os
 import html
+import json
+import random
 import time
+from datetime import datetime, timedelta, timezone
 import requests
 import streamlit as st
 from google import genai
@@ -14,7 +17,9 @@ SLIDE_SECONDS = 4
 st.set_page_config(page_title=APP_NAME, page_icon="🎓", layout="wide")
 st.markdown("""
 <style>
-#MainMenu, footer { visibility: hidden; }
+#MainMenu, footer, header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
+[data-testid="stStatusWidget"], .stDeployButton, [class*="viewerBadge"], [class*="_profileContainer"],
+[class*="_profilePreview"], [class*="StyledProfile"], [data-testid="appCreatorAvatar"] { display: none !important; visibility: hidden !important; }
 .stApp { background: #F3F7FF; }
 .block-container { max-width: 1100px; padding-top: 1rem; }
 div[data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 0.5rem !important; }
@@ -348,6 +353,158 @@ def get_details(name):
     }
     return d.get("possibilities", []), lessons
 
+def _p(kenya, world, note=""):
+    return {"kenya": kenya, "world": world, "note": note}
+
+
+# Estimates gathered from 2026 Kenyan freelance guides, salary sites and platform reports.
+PAY = {
+    "Affiliate marketing": _p(
+        "Most beginners earn nothing for the first 3 to 6 months.",
+        "Many people who keep posting reach about $100 to $500 a month by month 12. Some never earn.",
+        "Your income depends on your audience and the products you promote."),
+    "Freelancing": _p(
+        "Virtual assistant work: about KES 500 to 1,000 an hour at the start, KES 1,500 to 3,000 with experience.",
+        "International clients often pay 2 to 4 times Kenyan rates for the same work.",
+        "Pay depends on the skill you sell. Your first client can take weeks to find."),
+    "Digital marketing": _p(
+        "Managing a business's marketing: about KES 10,000 to 25,000 a month per client at the start, KES 30,000 to 80,000 with experience.",
+        "Agencies and international clients can pay more.",
+        "You are usually paid on a monthly retainer once a client trusts you."),
+    "Data entry": _p(
+        "Usually low pay on its own: often KES 100 to 750 an hour. Kenya's median on Payscale is about KES 100 an hour.",
+        "Remote data entry pay varies a lot by platform and task.",
+        "Anyone asking you to pay first for a data entry job is a scammer. Treat it as a stepping stone to virtual assistant or data work."),
+    "Writing for freelancing": _p(
+        "Entry-level articles: about KES 1,500 to 5,000 each. Experienced writers: KES 5,000 to 20,000.",
+        "A Kenyan writer can charge about $30 to $80 an article from international clients.",
+        "Long, researched articles pay far more than short posts."),
+    "Transcribing": _p(
+        "Most transcription work is paid by online platforms and clients abroad.",
+        "Platforms pay about $0.45 to $0.75 per audio minute at first (roughly $9 to $10 per working hour). Experienced specialists and direct clients can reach $1.50 to $3 per audio minute.",
+        "Speed and accuracy take months to build."),
+    "Copywriting": _p(
+        "Local rates are similar to writing: about KES 1,500 to 5,000 a piece at the start.",
+        "In one survey of freelance writers, most charged under $250 per email and about $250 to $400 for a blog post. Experienced copywriters earn much more.",
+        "Writers who prove results with a portfolio charge the most."),
+    "Video editing": _p(
+        "About KES 2,000 to 5,000 per finished minute at the start. KES 5,000 to 15,000 with experience.",
+        "International clients often pay 2 to 4 times local rates.",
+        "A good portfolio matters more than a certificate."),
+    "Graphic design": _p(
+        "About KES 3,000 to 10,000 per project at the start. KES 10,000 to 40,000 with experience.",
+        "International clients often pay 2 to 4 times local rates.",
+        "Branding projects pay more than single posters."),
+    "Social media management": _p(
+        "About KES 10,000 to 25,000 a month per client at the start. KES 30,000 to 80,000 with experience.",
+        "International and agency clients can pay more.",
+        "Each client you add is another monthly retainer."),
+    "Advertising and ads": _p(
+        "Often priced like social media management: a monthly fee per client, commonly in the KES 10,000 to 80,000 range.",
+        "We do not have a reliable single figure. Pay varies with the client and the results.",
+        "The ad budget goes to the platform. Your fee is separate."),
+    "Training AI": _p(
+        "About KES 15,000 to 60,000 a month depending on platform, task difficulty and hours. Standard tasks on some platforms pay KES 200 to 800 an hour.",
+        "Specialised tasks such as coding review on some platforms pay $15 to $40 an hour.",
+        "Work can be irregular, and platforms can close accounts or change rates without notice."),
+    "Python": _p(
+        "Python is a skill, not a job title. It leads to automation gigs, data work, AI training tasks and junior developer roles.",
+        "Pay depends entirely on the work you land.",
+        "Combine Python with a project portfolio."),
+    "HTML": _p(
+        "Small-business websites: about KES 30,000 to 100,000 per project at the start (this needs HTML, CSS and JavaScript together).",
+        "International clients often pay 2 to 4 times local rates.",
+        "HTML alone pays little. It is the first step toward web development."),
+    "JavaScript": _p(
+        "Small-business websites: about KES 30,000 to 100,000 per project at the start.",
+        "International clients often pay 2 to 4 times local rates.",
+        "JavaScript is what lets you build interactive sites and apps."),
+    "CSS": _p(
+        "Small-business websites: about KES 30,000 to 100,000 per project at the start (together with HTML and JavaScript).",
+        "International clients often pay 2 to 4 times local rates.",
+        "CSS alone pays little. Combine it with HTML and JavaScript."),
+    "Web development": _p(
+        "Website projects: about KES 30,000 to 100,000 at the start. KES 100,000 to 500,000 with experience.",
+        "International clients often pay 2 to 4 times local rates, and remote developer jobs pay more.",
+        "Larger projects and ongoing maintenance bring steady income."),
+    "App development": _p(
+        "We do not have a reliable local figure. App projects are usually larger than website projects.",
+        "Pay depends on the type of app and the client.",
+        "Start with small apps for local businesses to build a portfolio."),
+    "Coding basics": _p(
+        "Not a paid skill by itself. It is the first step toward web, app, data or AI work.",
+        "Pay comes after you choose a path and build projects.",
+        "The best way to learn is to build small projects."),
+    "Cyber security": _p(
+        "Entry-level jobs in Nairobi are often quoted at about KES 60,000 to 120,000 a month. Sources differ, and some entry roles pay less.",
+        "Senior roles pay far more, and certifications matter.",
+        "Most security jobs ask for certifications and hands-on practice."),
+    "Ethical hacking": _p(
+        "Security tester and analyst roles in Nairobi are often quoted at about KES 60,000 to 120,000 a month at entry level. Sources differ.",
+        "Bug bounty income is irregular. Most beginners earn nothing at first.",
+        "Only ever test systems you have written permission to test."),
+}
+
+RELATED = {
+    "Forex trading": ["Affiliate marketing", "Content creation tips", "Data entry"],
+    "Affiliate marketing": ["Digital marketing", "Content creation tips", "Copywriting"],
+    "Freelancing": ["Writing for freelancing", "Graphic design", "Web development"],
+    "Digital marketing": ["Social media management", "Advertising and ads", "Copywriting"],
+    "Data entry": ["Transcribing", "Freelancing", "Python"],
+    "Writing for freelancing": ["Copywriting", "Freelancing", "Transcribing"],
+    "Transcribing": ["Data entry", "Writing for freelancing", "Training AI"],
+    "Copywriting": ["Digital marketing", "Advertising and ads", "Writing for freelancing"],
+    "Video editing": ["Content creation tips", "Social media management", "Graphic design"],
+    "Graphic design": ["Video editing", "Social media management", "Web development"],
+    "Social media management": ["Content creation tips", "Advertising and ads", "Graphic design"],
+    "Advertising and ads": ["Digital marketing", "Copywriting", "Social media management"],
+    "Training AI": ["Python", "Coding basics", "Writing for freelancing"],
+    "Python": ["Web development", "Training AI", "Coding basics"],
+    "HTML": ["CSS", "JavaScript", "Web development"],
+    "JavaScript": ["Web development", "CSS", "App development"],
+    "CSS": ["JavaScript", "Web development", "Graphic design"],
+    "Web development": ["App development", "JavaScript", "Cyber security"],
+    "App development": ["Web development", "Python", "JavaScript"],
+    "Coding basics": ["Python", "HTML", "JavaScript"],
+    "Cyber security": ["Ethical hacking", "Python", "Coding basics"],
+    "Ethical hacking": ["Cyber security", "Python", "Coding basics"],
+    "Content creation tips": ["Video editing", "Social media management", "Affiliate marketing"],
+}
+
+# Bundles: (US dollars, Kenya shillings). The server holds the real prices.
+GROUP_KEY = {"💰 Money skills": "Money skills", "✍️ Freelance writing": "Freelance writing",
+             "🎨 Creative skills": "Creative skills", "💻 Tech skills": "Tech skills"}
+BUNDLES = {"Money skills": (20, 2600), "Freelance writing": (9, 1200), "Creative skills": (12, 1600),
+           "Tech skills": (31, 4000), "All skills": (58, 7500)}
+ALL_SKILLS = [t for items in GROUPS.values() for t in items]
+EAT = timezone(timedelta(hours=3))
+
+
+def bundle_items(key):
+    if key == "All skills":
+        return list(ALL_SKILLS)
+    for g, k in GROUP_KEY.items():
+        if k == key:
+            return list(GROUPS[g])
+    return []
+
+
+def bundle_total(key):
+    return sum(price_of(s)[1] for s in bundle_items(key))
+
+
+def fmt_ts(ts):
+    try:
+        return datetime.fromtimestamp(int(ts), EAT).strftime("%d %b %Y, %H:%M")
+    except Exception:
+        return ""
+
+
+def display_name(skill):
+    return f"the {skill[7:]} bundle" if skill.startswith("BUNDLE:") else skill
+
+
+# ---------- Secrets and set-up ----------
 def get_secret(name, default=""):
     value = os.environ.get(name)
     if value:
@@ -361,25 +518,26 @@ key = get_secret("GEMINI_API_KEY")
 if not key:
     st.error("The app is not set up yet (API key missing).")
     st.stop()
-CODES = [c.strip() for c in get_secret("ACCESS_CODES").split(",") if c.strip()]
-OWNER_CODE = get_secret("OWNER_CODE")                 # your private code: unlocks every skill for you
-PAYMENT_URL = get_secret("PAYMENT_URL").rstrip("/")   # your Render payment service address
+PAYMENT_URL = get_secret("PAYMENT_URL").rstrip("/")   # your Render service address
 APP_TOKEN = get_secret("APP_TOKEN")                   # same secret you set on Render
+# Only used when PAYMENT_URL is empty (offline test mode). With the service connected, codes live on Render.
+LOCAL_CODES = [c.strip() for c in get_secret("ACCESS_CODES").split(",") if c.strip()]
+LOCAL_OWNER = get_secret("OWNER_CODE")
+QUIZ_MODEL = "gemini-flash-latest"
 
 @st.cache_resource
 def get_client():
     return genai.Client(api_key=key)
 
 client = get_client()
+ss = st.session_state
+for _k, _v in {"open_group": None, "page": "home", "track": None, "bundle": None, "token": None, "me": None,
+               "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
+               "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None}.items():
+    ss.setdefault(_k, _v)
 
-st.session_state.setdefault("open_group", None)
-st.session_state.setdefault("track", None)
-st.session_state.setdefault("unlocked", set())
-st.session_state.setdefault("chats", {})
-
-ALL_TRACKS = ", ".join(t for items in GROUPS.values() for t in items)
 ABOUT_PROMPT = (
-    f"You are the friendly guide for {APP_NAME}, a paid learning platform that teaches: {ALL_TRACKS}. "
+    f"You are the friendly guide for {APP_NAME}, a paid learning platform that teaches: {', '.join(ALL_SKILLS)}. "
     "Explain what the platform offers, answer general questions and help people with ideas. "
     "Be honest and never promise income or guaranteed results. "
     "Do not teach full lessons here: lessons are inside each skill after unlocking. "
@@ -413,6 +571,46 @@ def coach_prompt(track, lesson=None):
         p += f"Teach this lesson now: {lesson}."
     return p
 
+# ---------- Service calls, accounts ----------
+def api(method, path, payload=None):
+    body = dict(payload or {})
+    if ss.token:
+        body["token"] = ss.token
+    try:
+        r = requests.request(method, f"{PAYMENT_URL}{path}", json=body if method == "POST" else None,
+                             headers={"X-App-Token": APP_TOKEN}, timeout=90)
+        data = r.json() if r.content else {}
+        code = r.status_code
+    except Exception:
+        return 0, {"error": "Could not reach the service. Please try again in a moment."}
+    if code == 401 and data.get("signed_out"):
+        ss.token, ss.me = None, None
+    return code, data
+
+def signed_in():
+    return bool(ss.me)
+
+def owned(skill):
+    return skill in (ss.me or {}).get("skills", []) or skill in ss.local_unlocked
+
+def update_me(data):
+    if isinstance(data, dict) and data.get("me"):
+        ss.me = data["me"]
+
+def refresh_me():
+    code, d = api("POST", "/me")
+    if code == 200:
+        ss.me = d
+
+def go(page, track=None, bundle=None):
+    ss.page, ss.track, ss.bundle, ss.open_group = page, track, bundle, None
+    st.rerun()
+
+def go_account():
+    ss.return_to = (ss.page, ss.track, ss.bundle)
+    go("account")
+
+# ---------- Chat ----------
 def send(c, text, show=True):
     if show:
         c["msgs"].append({"role": "user", "text": text})
@@ -431,7 +629,7 @@ def send(c, text, show=True):
     c["n"] += 1
 
 def run_chat(chat_key, instruction, placeholder, limit=None, opener=None):
-    store = st.session_state.chats
+    store = ss.chats
     if chat_key not in store:
         store[chat_key] = {
             "chat": client.chats.create(
@@ -495,43 +693,54 @@ def carousel():
     markup = "<style>" + css + "</style>" + '<div class="hero"><div class="hero-track">' + "".join(cells) + "</div></div>"
     st.markdown(markup, unsafe_allow_html=True)
 
-def api(method, path, payload=None):
-    try:
-        r = requests.request(method, f"{PAYMENT_URL}{path}", json=payload,
-                             headers={"X-App-Token": APP_TOKEN}, timeout=90)
-        return r.status_code, (r.json() if r.content else {})
-    except Exception:
-        return 0, {"error": "Could not reach the payment service. Please try again."}
-
+# ---------- Codes and payment ----------
 def code_box(name, expanded=False):
-    with st.expander("Have an access code?", expanded=expanded):
+    label = "Have an access code?" if name else "Owner or access code"
+    with st.expander(label, expanded=expanded):
+        if PAYMENT_URL and not signed_in():
+            st.caption("Sign in first, then enter your code.")
+            return
         ac = st.text_input("Access code", type="password", key=f"ac_{name}")
         if st.button("Apply code", key=f"apply_{name}"):
             c = ac.strip()
-            if OWNER_CODE and c == OWNER_CODE:
-                # owner code: unlock every skill in this browser
-                st.session_state.unlocked.update(t for items in GROUPS.values() for t in items)
-                st.rerun()
-            elif c and c in CODES:
-                # gift code: unlock this skill only
-                st.session_state.unlocked.add(name)
-                st.rerun()
+            if PAYMENT_URL:
+                code, d = api("POST", "/redeem", {"code": c, "skill": name})
+                if code == 200:
+                    update_me(d)
+                    st.rerun()
+                else:
+                    st.error(d.get("error", "That code is not valid."))
             else:
-                st.error("That code is not valid.")
+                # Offline test mode: three wrong tries, then locked for this visit
+                if ss.local_fails >= 3:
+                    st.error("Too many wrong codes. Please try again later.")
+                elif LOCAL_OWNER and c == LOCAL_OWNER:
+                    ss.local_unlocked.update(ALL_SKILLS)
+                    st.rerun()
+                elif c and c in LOCAL_CODES and name:
+                    ss.local_unlocked.add(name)
+                    st.rerun()
+                else:
+                    ss.local_fails += 1
+                    st.error(f"That code is not valid. {max(0, 3 - ss.local_fails)} attempt(s) left.")
 
 def payment_box(name, kes):
     if not PAYMENT_URL:
-        # Test mode (no payment service yet): unlock with an access code
         code_box(name, expanded=True)
+        return
+    if not signed_in():
+        st.info("Create a free account or sign in first. Your purchases, progress and certificates are saved to it.")
+        if st.button("Sign in or create account", key=f"si_{name}", type="primary"):
+            go_account()
         return
 
     phone = st.text_input("M-Pesa phone number", placeholder="0712345678", key=f"phone_{name}")
-    if st.button(f"Pay KES {kes} with M-Pesa", key=f"pay_{name}", type="primary"):
-        code_, data = api("POST", "/pay", {"skill": name, "phone": phone})
-        if code_ != 200:
+    if st.button(f"Pay KES {kes:,} with M-Pesa", key=f"pay_{name}", type="primary"):
+        code, data = api("POST", "/pay", {"skill": name, "phone": phone})
+        if code != 200:
             st.error(data.get("error", "Payment could not start."))
         elif data.get("already_paid"):
-            st.session_state.unlocked.add(name)
+            refresh_me()
             st.rerun()
         else:
             checkout_id = data["checkout_id"]
@@ -541,9 +750,11 @@ def payment_box(name, kes):
                     time.sleep(3)
                     _, d = api("GET", f"/status/{checkout_id}")
                     if d.get("status") == "paid":
-                        st.session_state.unlocked.add(name)
-                        st.success("Payment received. Unlocking...")
-                        time.sleep(1)
+                        ss.flash = {"skill": name, "receipt": d.get("receipt", ""), "amount": d.get("amount", kes),
+                                    "ts": int(time.time())}
+                        refresh_me()
+                        if name.startswith("BUNDLE:"):
+                            go("learning")
                         st.rerun()
                     if d.get("status") == "failed":
                         st.error(d.get("message") or "The payment was not completed.")
@@ -555,15 +766,206 @@ def payment_box(name, kes):
         rp = st.text_input("Phone number you paid with", key=f"rp_{name}")
         rr = st.text_input("M-Pesa confirmation code (from your SMS)", key=f"rr_{name}")
         if st.button("Restore my access", key=f"rs_{name}"):
-            s, d = api("POST", "/restore", {"phone": rp, "receipt": rr})
-            if s == 200:
-                st.session_state.unlocked.update(d.get("skills", []))
+            code, d = api("POST", "/restore", {"phone": rp, "receipt": rr})
+            if code == 200:
+                update_me(d)
                 st.rerun()
             else:
                 st.error(d.get("error", "No payment found."))
 
     code_box(name)
 
+def receipt_banner(context=None):
+    f = ss.flash
+    if not f:
+        return
+    if context and f["skill"] != context:
+        return
+    with st.container(border=True):
+        st.success(f"🎉 Payment received. You unlocked {display_name(f['skill'])}.")
+        st.markdown(
+            f"**Receipt:** KES {int(f['amount']):,} · M-Pesa code **{f['receipt'] or 'sent by SMS'}** · {fmt_ts(f['ts'])}"
+        )
+        st.caption("Keep your M-Pesa code. You can also find this receipt under My learning.")
+        nxt = [s for s in RELATED.get(f["skill"], []) if not owned(s)][:3]
+        if nxt:
+            st.markdown("**What to learn next**")
+            cols = st.columns(len(nxt))
+            for col, s in zip(cols, nxt):
+                usd, k = price_of(s)
+                if col.button(f"{EMOJI[s]} {s}\n{fmt_usd(usd)} / KES {k}", key=f"nx_{s}", use_container_width=True):
+                    ss.flash = None
+                    go("skill", track=s)
+        if st.button("Got it", key="flash_ok"):
+            ss.flash = None
+            st.rerun()
+
+# ---------- Progress, quizzes, certificates ----------
+def lesson_ids(name):
+    _, lessons = get_details(name)
+    return [f"{lvl} · {item}" for lvl, items in lessons.items() for item in items]
+
+def skill_progress(name):
+    _, lessons = get_details(name)
+    ids = set(lesson_ids(name))
+    done = len([l for l in (ss.me or {}).get("progress", {}).get(name, []) if l in ids])
+    q = (ss.me or {}).get("quiz", {}).get(name, {})
+    passed = len([l for l in lessons if q.get(l, {}).get("passed")])
+    return done, len(ids), passed, len(lessons)
+
+def mark(name, lesson, done):
+    code, d = api("POST", "/progress", {"skill": name, "lesson": lesson, "done": done})
+    if code == 200:
+        update_me(d)
+    else:
+        st.error(d.get("error", "Could not save your progress."))
+
+def make_quiz(skill, level, items):
+    prompt = (
+        f"Write a 5-question multiple-choice quiz for the level '{level}' of the skill '{skill}'. "
+        f"The lessons in this level are: {'; '.join(items)}. "
+        "Each question has exactly 4 options and exactly one correct option. "
+        "Use clear, factual, widely accepted knowledge only. No trick questions. "
+        "Do not ask about prices, earnings or opinions. "
+        'Return ONLY JSON like {"questions":[{"q":"...","options":["a","b","c","d"],"answer":0,"explanation":"one short sentence"}]} '
+        "where answer is the index (0 to 3) of the correct option."
+    )
+    for _ in range(2):
+        try:
+            resp = client.models.generate_content(
+                model=QUIZ_MODEL, contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json"))
+            data = json.loads(resp.text)
+            qs = data["questions"][:5]
+            good = []
+            for q in qs:
+                opts = [str(o) for o in q["options"]]
+                ans = int(q["answer"])
+                if len(opts) != 4 or not (0 <= ans <= 3) or not str(q["q"]).strip():
+                    raise ValueError("bad question")
+                correct = opts[ans]
+                random.shuffle(opts)
+                good.append({"q": str(q["q"]), "options": opts, "answer": opts.index(correct),
+                             "explanation": str(q.get("explanation", ""))})
+            if len(good) >= 3:
+                return {"questions": good}
+        except Exception:
+            continue
+    return None
+
+def quizzes_tab(name):
+    _, lessons = get_details(name)
+    levels = list(lessons)
+    quiz = (ss.me or {}).get("quiz", {}).get(name, {})
+
+    def fmt(l):
+        r = quiz.get(l)
+        if r and r["passed"]:
+            return f"✅ {l} (best {r['score']}/{r['total']})"
+        if r:
+            return f"{l} (best {r['score']}/{r['total']}, not passed yet)"
+        return l
+
+    st.caption("Each level has a 5-question quiz. You need 70% to pass. You can retake it as often as you like.")
+    level = st.selectbox("Choose a level", levels, format_func=fmt, key=f"qlevel_{name}")
+    qkey = f"{name}|{level}"
+    data = ss.quiz_cache.get(qkey)
+    if data is None:
+        if st.button("Start quiz", key=f"qstart_{qkey}", type="primary"):
+            with st.spinner("Getting your quiz ready..."):
+                code, d = api("POST", "/quiz/get", {"skill": name, "level": level})
+                data = d.get("quiz") if code == 200 else None
+                if not data:
+                    data = make_quiz(name, level, lessons[level])
+                    if data:
+                        api("POST", "/quiz/save", {"skill": name, "level": level, "data": data})
+            if data:
+                ss.quiz_cache[qkey] = data
+                st.rerun()
+            else:
+                st.error("Could not prepare the quiz right now. Please try again.")
+        return
+
+    attempt = ss.quiz_attempt.get(qkey, 0)
+    result = ss.quiz_result.get(qkey)
+    qs = data["questions"]
+    if result and result["attempt"] == attempt:
+        total = len(qs)
+        score = result["score"]
+        (st.success if score * 100 >= 70 * total else st.warning)(
+            f"You scored {score} out of {total}. " + ("Passed! 🎉" if score * 100 >= 70 * total else "You need 70% to pass. Review the lessons and try again."))
+        for i, q in enumerate(qs):
+            picked = result["answers"][i]
+            right = q["answer"]
+            mark_ = "✅" if picked == right else "❌"
+            st.markdown(f"**{i + 1}. {q['q']}** {mark_}")
+            st.caption(f"Your answer: {q['options'][picked]}" + ("" if picked == right else f" · Correct: {q['options'][right]}"))
+            if q.get("explanation"):
+                st.caption(q["explanation"])
+        if st.button("Retake quiz", key=f"qretry_{qkey}"):
+            ss.quiz_attempt[qkey] = attempt + 1
+            st.rerun()
+        return
+
+    with st.form(f"qform_{qkey}_{attempt}"):
+        for i, q in enumerate(qs):
+            st.radio(f"{i + 1}. {q['q']}", q["options"], index=None, key=f"qa_{qkey}_{attempt}_{i}")
+        submitted = st.form_submit_button("Submit answers", type="primary")
+    if submitted:
+        picks = [ss.get(f"qa_{qkey}_{attempt}_{i}") for i in range(len(qs))]
+        if any(p is None for p in picks):
+            st.warning("Please answer every question.")
+        else:
+            idx = [qs[i]["options"].index(p) for i, p in enumerate(picks)]
+            score = sum(1 for i in range(len(qs)) if idx[i] == qs[i]["answer"])
+            code, d = api("POST", "/quiz/submit", {"skill": name, "level": level, "score": score, "total": len(qs)})
+            if code == 200:
+                update_me(d)
+            ss.quiz_result[qkey] = {"attempt": attempt, "answers": idx, "score": score}
+            st.rerun()
+
+def certificate_html(name, skill, cid, ts):
+    date = datetime.fromtimestamp(int(ts), EAT).strftime("%d %B %Y")
+    return (
+        '<div style="border:6px double #1E3A8A;border-radius:14px;padding:34px 20px;text-align:center;'
+        'background:#FFFFFF;color:#1E3A8A;font-family:Georgia,serif;max-width:720px;margin:auto;">'
+        f'<div style="font-size:1rem;letter-spacing:3px;">{html.escape(APP_NAME.upper())}</div>'
+        '<div style="font-size:2rem;font-weight:700;margin:10px 0;">Certificate of Completion</div>'
+        '<div style="color:#475569;">This certifies that</div>'
+        f'<div style="font-size:1.9rem;font-weight:700;margin:10px 0;">{html.escape(name)}</div>'
+        '<div style="color:#475569;">has completed all lessons and passed every level quiz in</div>'
+        f'<div style="font-size:1.5rem;font-weight:700;margin:10px 0;">{html.escape(skill)}</div>'
+        f'<div style="color:#475569;margin-top:16px;">{date} · Certificate no. {html.escape(cid)}</div>'
+        '</div>'
+    )
+
+def certificate_tab(name):
+    done, total, passed, levels = skill_progress(name)
+    cert = next((c for c in (ss.me or {}).get("certs", []) if c["skill"] == name), None)
+    if cert:
+        card = certificate_html(ss.me["name"], name, cert["id"], cert["ts"])
+        st.markdown(card, unsafe_allow_html=True)
+        doc = ("<!doctype html><html><head><meta charset='utf-8'><title>Certificate</title></head>"
+               "<body style='background:#F3F7FF;padding:30px;'>" + card + "</body></html>")
+        st.download_button("⬇️ Download certificate", data=doc, file_name=f"certificate-{cert['id']}.html",
+                           mime="text/html", key=f"dl_{name}")
+        st.caption("Open the downloaded file and print it or save it as PDF. Anyone can check it with the certificate number on our home page.")
+        return
+    st.markdown(f"**Lessons completed:** {done} of {total}")
+    st.markdown(f"**Level quizzes passed:** {passed} of {levels}")
+    if done >= total and passed >= levels:
+        if st.button("🏅 Get my certificate", key=f"cert_{name}", type="primary"):
+            _, lessons = get_details(name)
+            code, d = api("POST", "/cert/issue", {"skill": name, "lessons": lesson_ids(name), "levels": list(lessons)})
+            if code == 200:
+                update_me(d)
+                st.rerun()
+            else:
+                st.error(d.get("error", "Could not issue the certificate."))
+    else:
+        st.info("Finish every lesson (mark each one complete) and pass every level quiz to earn your certificate.")
+
+# ---------- Skill pages ----------
 def sales_page(name):
     possibilities, lessons = get_details(name)
     is_quick = name in QUICK
@@ -576,26 +978,68 @@ def sales_page(name):
     if not is_quick:
         st.markdown("### What it can pay")
         if name == "Forex trading":
-            st.warning("Forex trading is risky and most retail traders lose money. We teach concepts, risk management and demo practice. We do not give trading signals or promise profits.")
+            st.warning("Forex trading is risky and most retail traders lose money. We teach concepts, risk management and demo practice. We do not give trading signals or promise profits. Most people should not expect income from it.")
         else:
-            st.write("Approximate earnings (estimates, not guarantees) will appear here once verified.")
+            pay = PAY.get(name)
+            if pay:
+                st.markdown(f"**In Kenya:** {pay['kenya']}")
+                st.markdown(f"**Online and abroad:** {pay['world']}")
+                if pay["note"]:
+                    st.markdown(f"**Good to know:** {pay['note']}")
+                st.caption("Estimates from 2026 Kenyan freelance guides, salary sites and platform reports. They are not promises. Your results depend on your effort, skill and clients.")
     st.markdown("### What's inside" if is_quick else "### Your path from Zero to Pro")
     for lvl, items in lessons.items():
         st.markdown(f"**{lvl}**: " + ", ".join(items))
     st.markdown("---")
     usd, kes = price_of(name)
     st.markdown(f"### Unlock {name} for {fmt_usd(usd)} / KES {kes}")
-    st.caption("One payment unlocks all the tip packs." if is_quick
-               else "One payment unlocks all 4 levels of this skill. Each skill is paid separately.")
+    st.caption("One payment unlocks all the tip packs, with quizzes and a certificate." if is_quick
+               else "One payment unlocks all 4 levels, quizzes and a certificate. Each skill is paid separately.")
+    for g, k in GROUP_KEY.items():
+        if name in GROUPS[g]:
+            bu, bk = BUNDLES[k]
+            save = bundle_total(k) - bk
+            if st.button(f"🎁 Or get all {len(GROUPS[g])} {k.lower()} for {fmt_usd(bu)} / KES {bk:,} (save KES {save:,})",
+                         key=f"bu_{name}", use_container_width=True):
+                go("bundle", bundle=k)
     payment_box(name, kes)
 
 def lessons_page(name):
+    receipt_banner(name)
     _, lessons = get_details(name)
-    options = ["💬 Ask the coach anything"]
-    for lvl, items in lessons.items():
-        for item in items:
-            options.append(f"{lvl} · {item}")
-    choice = st.selectbox("Choose what to learn", options, key=f"pick_{name}")
+    options = ["💬 Ask the coach anything"] + lesson_ids(name)
+    tools = bool(PAYMENT_URL and signed_in())
+    done_set = set((ss.me or {}).get("progress", {}).get(name, [])) if tools else set()
+
+    if not tools:
+        st.info("Sign in to save your progress, take quizzes and earn a certificate.") if PAYMENT_URL else None
+        choice = st.selectbox("Choose what to learn", options, key=f"pick_{name}")
+        lesson_chat(name, choice)
+        return
+
+    d, t, p, lv = skill_progress(name)
+    st.progress(d / t if t else 0.0)
+    st.caption(f"{d} of {t} lessons done · {p} of {lv} quizzes passed")
+    tab1, tab2, tab3 = st.tabs(["📖 Lessons", "📝 Quizzes", "🏅 Certificate"])
+    with tab1:
+        choice = st.selectbox("Choose what to learn", options, key=f"pick_{name}",
+                              format_func=lambda o: ("✅ " if o in done_set else "") + o)
+        if choice != options[0]:
+            if choice in done_set:
+                st.caption("You completed this lesson.")
+                if st.button("Undo", key=f"undo_{name}_{choice}"):
+                    mark(name, choice, False)
+                    st.rerun()
+            elif st.button("✅ Mark this lesson complete", key=f"done_{name}_{choice}", type="primary"):
+                mark(name, choice, True)
+                st.rerun()
+        lesson_chat(name, choice)
+    with tab2:
+        quizzes_tab(name)
+    with tab3:
+        certificate_tab(name)
+
+def lesson_chat(name, choice):
     if choice.startswith("💬"):
         run_chat(f"{name}|ask", coach_prompt(name), f"Ask your {name} coach")
     else:
@@ -603,54 +1047,339 @@ def lessons_page(name):
         run_chat(f"{name}|{choice}", coach_prompt(name, lesson),
                  "Ask a question about this lesson", opener="Start the lesson.")
 
-# ---------- Page ----------
+def bundle_page(key):
+    items = bundle_items(key)
+    usd, kes = BUNDLES[key]
+    total = bundle_total(key)
+    st.markdown(f"## 🎁 {key} bundle")
+    st.write(f"Get all {len(items)} skills in one payment, each with lessons, quizzes and a certificate.")
+    st.markdown(" · ".join(f"{EMOJI[s]} {s}" for s in items))
+    st.markdown(f"### {fmt_usd(usd)} / KES {kes:,}")
+    st.caption(f"Bought one by one these cost KES {total:,}. You save KES {total - kes:,}.")
+    have = [s for s in items if owned(s)]
+    if len(have) == len(items):
+        st.success("You already own every skill in this bundle.")
+        if st.button("Open My learning", key="bundle_learn"):
+            go("learning")
+        return
+    if have:
+        st.info(f"You already own {len(have)} of these skills. The bundle price stays the same, so it is best if you want the rest.")
+    payment_box(f"BUNDLE:{key}", kes)
+
+# ---------- Other pages ----------
+def home_page():
+    carousel()
+    st.markdown(
+        '<div class="trust"><div>✅ Zero to Pro lessons</div><div>📝 Quizzes and certificates</div><div>📱 Pay with M-Pesa</div></div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown("### 🎁 Bundles and savings")
+    keys = list(BUNDLES)
+    for r in range(0, len(keys), 3):
+        cols = st.columns(3)
+        for col, k in zip(cols, keys[r:r + 3]):
+            usd, kes = BUNDLES[k]
+            with col.container(border=True):
+                st.markdown(f"**{k}**")
+                st.caption(f"{len(bundle_items(k))} skills · save KES {bundle_total(k) - kes:,}")
+                st.markdown(f"{fmt_usd(usd)} / KES {kes:,}")
+                if st.button("View bundle", key=f"hb_{k}", use_container_width=True):
+                    go("bundle", bundle=k)
+    st.markdown("### 💬 Ask anything about our app")
+    st.caption("Free: ask what we teach, get ideas, or get help choosing a skill.")
+    run_chat("about", ABOUT_PROMPT, "Ask about our courses or share your idea", limit=FREE_CHAT_LIMIT)
+    if PAYMENT_URL:
+        with st.expander("Check a certificate"):
+            cn = st.text_input("Certificate number", placeholder="SA-1A2B3C4D", key="verify_no")
+            if st.button("Check", key="verify_btn"):
+                code, d = api("POST", "/cert/verify", {"id": cn})
+                if code == 200:
+                    c = d["cert"]
+                    st.success(f"Valid. {c['name']} completed {c['skill']} on {fmt_ts(c['ts'])[:11]}.")
+                else:
+                    st.error(d.get("error", "Could not check right now."))
+
+def learning_page():
+    st.markdown("## 📚 My learning")
+    if not PAYMENT_URL:
+        st.info("Accounts are not connected yet.")
+        return
+    if not signed_in():
+        st.info("Sign in to see your skills, progress, certificates and receipts.")
+        if st.button("Sign in or create account", key="learn_si", type="primary"):
+            go_account()
+        return
+    receipt_banner()
+    mine = [s for s in ALL_SKILLS if owned(s)]
+    if not mine:
+        st.info("You have not unlocked any skill yet. Pick one from the menu above.")
+    for s in mine:
+        d, t, p, lv = skill_progress(s)
+        with st.container(border=True):
+            c1, c2 = st.columns([3, 1])
+            c1.markdown(f"**{EMOJI[s]} {s}**")
+            c1.progress(d / t if t else 0.0)
+            c1.caption(f"{d} of {t} lessons · {p} of {lv} quizzes passed")
+            if c2.button("Open", key=f"open_{s}", use_container_width=True):
+                go("skill", track=s)
+    certs = ss.me.get("certs", [])
+    if certs:
+        st.markdown("### 🏅 My certificates")
+        for c in certs:
+            st.markdown(f"- **{c['skill']}** · {c['id']} · {fmt_ts(c['ts'])[:11]}")
+    rec = ss.me.get("receipts", [])
+    if rec:
+        with st.expander("My receipts"):
+            for r in rec:
+                st.markdown(f"- {fmt_ts(r['ts'])} · {display_name(r['skill'])} · KES {int(r['amount']):,} · {r['receipt'] or 'no code'}")
+
+def after_sign_in(data):
+    ss.token, ss.me = data["token"], data["me"]
+    ss.quiz_result, ss.quiz_cache = {}, {}
+    if ss.return_to:
+        p, t, b = ss.return_to
+        ss.return_to = None
+        go(p, t, b)
+    st.rerun()
+
+def account_page():
+    st.markdown("## 👤 Account")
+    if not PAYMENT_URL:
+        st.info("Accounts are not connected yet.")
+        return
+    if signed_in():
+        me = ss.me
+        st.write(f"Signed in as **{me['name']}** ({me['email']})")
+        want = st.checkbox("Email me new freelance job alerts", value=me["alerts"], key="alerts_box")
+        if want != me["alerts"]:
+            code, d = api("POST", "/alerts", {"alerts": want})
+            if code == 200:
+                ss.me["alerts"] = want
+                st.success("Saved.")
+        code_box(None)
+        with st.expander("Already paid before accounts? Restore your access"):
+            rp = st.text_input("Phone number you paid with", key="acct_rp")
+            rr = st.text_input("M-Pesa confirmation code (from your SMS)", key="acct_rr")
+            if st.button("Restore my access", key="acct_rs"):
+                code, d = api("POST", "/restore", {"phone": rp, "receipt": rr})
+                if code == 200:
+                    update_me(d)
+                    st.success("Done. Your purchases are now on this account.")
+                else:
+                    st.error(d.get("error", "No payment found."))
+        if st.button("Sign out", key="signout"):
+            api("POST", "/logout")
+            ss.token, ss.me, ss.admin, ss.jobs = None, None, None, None
+            ss.quiz_result, ss.quiz_cache = {}, {}
+            go("home")
+        return
+    t1, t2 = st.tabs(["Sign in", "Create account"])
+    with t1:
+        with st.form("login_form"):
+            em = st.text_input("Email")
+            pw = st.text_input("Password", type="password")
+            go_btn = st.form_submit_button("Sign in", type="primary")
+        if go_btn:
+            code, d = api("POST", "/login", {"email": em, "password": pw})
+            if code == 200:
+                after_sign_in(d)
+            else:
+                st.error(d.get("error", "Could not sign in."))
+    with t2:
+        with st.form("signup_form"):
+            nm = st.text_input("Your name")
+            em2 = st.text_input("Email", key="su_email")
+            pw2 = st.text_input("Password (at least 8 characters)", type="password", key="su_pw")
+            pw3 = st.text_input("Repeat password", type="password", key="su_pw2")
+            adult = st.checkbox("I am 18 or older")
+            al = st.checkbox("Email me new freelance job alerts", value=True, key="su_alerts")
+            go2 = st.form_submit_button("Create account", type="primary")
+        if go2:
+            if pw2 != pw3:
+                st.error("The two passwords do not match.")
+            else:
+                code, d = api("POST", "/signup", {"name": nm, "email": em2, "password": pw2, "adult": adult, "alerts": al})
+                if code == 200:
+                    after_sign_in(d)
+                else:
+                    st.error(d.get("error", "Could not create the account."))
+
+def jobs_page():
+    st.markdown("## 💼 Freelance job board")
+    if not PAYMENT_URL or not signed_in():
+        st.info("Sign in to see new freelance jobs. You can also switch on email alerts in your account.")
+        if PAYMENT_URL and st.button("Sign in or create account", key="jobs_si", type="primary"):
+            go_account()
+        return
+    if st.button("Refresh", key="jobs_refresh") or ss.jobs is None:
+        code, d = api("POST", "/jobs/list")
+        ss.jobs = d.get("jobs", []) if code == 200 else []
+    if not ss.jobs:
+        st.info("No jobs posted yet. We will email you when new ones appear (if alerts are on in your account).")
+    for j in ss.jobs:
+        with st.container(border=True):
+            st.markdown(f"**{j['title']}**")
+            st.caption(" · ".join(x for x in [j.get("platform"), j.get("pay"), fmt_ts(j["posted_ts"])] if x))
+            if j.get("description"):
+                st.write(j["description"])
+            st.link_button("Open job", j["link"])
+    st.caption("Always check that a job is real. Never pay anyone to get a job.")
+
+def admin_page():
+    st.markdown("## 🛠 Owner dashboard")
+    if not (signed_in() and ss.me.get("is_admin")):
+        st.error("This page is for the owner only.")
+        return
+    if st.button("Refresh numbers", key="admin_refresh") or ss.admin is None:
+        code, d = api("POST", "/admin/stats")
+        ss.admin = d if code == 200 else None
+        if code != 200:
+            st.error(d.get("error", "Could not load the numbers."))
+    s = ss.admin
+    if s:
+        a = st.columns(4)
+        a[0].metric("Revenue (all)", f"KES {s['revenue_total']:,}")
+        a[1].metric("Today", f"KES {s['revenue_today']:,}")
+        a[2].metric("Last 7 days", f"KES {s['revenue_7d']:,}")
+        a[3].metric("Last 30 days", f"KES {s['revenue_30d']:,}")
+        b = st.columns(4)
+        b[0].metric("Sales", s["sales"])
+        b[1].metric("Students", s["students"], f"+{s['new_students_7d']} this week")
+        b[2].metric("Pending / failed", f"{s['pending']} / {s['failed']}")
+        b[3].metric("Job alerts on", s["alerts_on"])
+        c = st.columns(3)
+        c[0].metric("Quiz attempts", s["quiz_attempts"])
+        c[1].metric("Quizzes passed", s["quiz_passed"])
+        c[2].metric("Certificates", s["certificates"])
+        st.markdown("#### Best sellers")
+        st.dataframe([{"Skill": r["skill"], "Sales": r["sales"], "Revenue (KES)": r["revenue"]} for r in s["by_skill"]],
+                     use_container_width=True, hide_index=True)
+        st.markdown("#### Latest payments")
+        st.dataframe([{"When": fmt_ts(r["when"]), "Phone": r["phone"], "Skill": r["skill"], "KES": r["amount"],
+                       "Status": r["status"], "Account": r["email"]} for r in s["recent"]],
+                     use_container_width=True, hide_index=True)
+        st.markdown("#### Newest students")
+        st.dataframe([{"Name": r["name"], "Email": r["email"], "Joined": fmt_ts(r["when"])} for r in s["new_users"]],
+                     use_container_width=True, hide_index=True)
+        st.caption("Revenue counts paid M-Pesa sales only (gift and owner codes are not counted). Test payments of KES 1 are counted too.")
+
+    st.markdown("#### Post a freelance job")
+    if s and not s.get("job_emails_ready"):
+        st.warning("Email sending is not set up yet (BREVO_API_KEY and MAIL_FROM on Render). Jobs will still show on the job board.")
+    with st.form("job_form", clear_on_submit=True):
+        jt = st.text_input("Job title")
+        jp = st.text_input("Platform (for example Upwork)")
+        jl = st.text_input("Link (https://...)")
+        jpay = st.text_input("Pay (optional)")
+        jd = st.text_area("Short description")
+        notify = st.checkbox("Email this job to everyone with alerts on", value=True)
+        post = st.form_submit_button("Post job", type="primary")
+    if post:
+        code, d = api("POST", "/admin/job", {"title": jt, "platform": jp, "link": jl, "pay": jpay,
+                                            "description": jd, "notify": notify})
+        if code == 200:
+            ss.jobs = None
+            st.success(f"Job posted. {d['emails_queued']} email(s) are being sent.")
+        else:
+            st.error(d.get("error", "Could not post the job."))
+    code, d = api("POST", "/jobs/list")
+    if code == 200 and d.get("jobs"):
+        st.markdown("#### Posted jobs")
+        for j in d["jobs"]:
+            c1, c2 = st.columns([4, 1])
+            c1.write(f"{j['title']} · {j.get('platform') or ''}")
+            if c2.button("Delete", key=f"jd_{j['id']}"):
+                api("POST", "/admin/job/delete", {"id": j["id"]})
+                ss.jobs = None
+                st.rerun()
+    with st.expander("Reset a bad quiz"):
+        qs_skill = st.selectbox("Skill", ALL_SKILLS, key="qr_skill")
+        qs_level = st.selectbox("Level", list(get_details(qs_skill)[1]), key="qr_level")
+        if st.button("Delete this quiz so a new one is made", key="qr_btn"):
+            api("POST", "/admin/quiz/reset", {"skill": qs_skill, "level": qs_level})
+            st.success("Done. The next student to open it gets a new quiz.")
+
+# ---------- Page frame ----------
 st.markdown(
     f'<div class="topbar"><b>🎓 {APP_NAME}</b><span>Learn skills that can earn you money</span></div>',
     unsafe_allow_html=True,
 )
+
+nav = [("home", "🏠 Home"), ("learning", "📚 My learning"), ("jobs", "💼 Jobs"),
+       ("account", f"👤 {ss.me['name'].split()[0]}" if signed_in() else "👤 Sign in")]
+if signed_in() and ss.me.get("is_admin"):
+    nav.append(("admin", "🛠 Admin"))
+for col, (pg, label) in zip(st.columns(len(nav)), nav):
+    if col.button(label, key=f"nav_{pg}", use_container_width=True,
+                  type="primary" if ss.page == pg else "secondary"):
+        go(pg)
+
+GROUP_COLORS = ["#16A34A", "#7C3AED", "#DB2777", "#2563EB", "#EA580C"]   # money, writing, creative, tech, quick tips
+_rules = []
+for _i, _c in enumerate(GROUP_COLORS[:len(GROUPS)]):
+    _rules.append(
+        f".st-key-g_{_i} button, .st-key-panel_{_i} button {{background:{_c} !important;color:#FFFFFF !important;"
+        f"border:0 !important;font-weight:700;}}"
+        f".st-key-g_{_i} button p, .st-key-panel_{_i} button p {{color:#FFFFFF !important;}}"
+        f".st-key-g_{_i} button:hover, .st-key-panel_{_i} button:hover {{filter:brightness(1.12);}}"
+        f".st-key-g_{_i} button[kind=\"primary\"] {{box-shadow:0 0 0 3px {_c}55;}}"
+        f".st-key-panel_{_i} {{border-color:{_c} !important;}}"
+    )
+st.markdown("<style>" + "".join(_rules) + "</style>", unsafe_allow_html=True)
 
 group_names = list(GROUPS)
 for r in range(0, len(group_names), 3):
     row = group_names[r:r + 3]
     cols = st.columns(len(row))
     for col, group in zip(cols, row):
-        is_open = st.session_state.open_group == group
+        is_open = ss.open_group == group
         arrow = "▲" if is_open else "▼"
-        if col.button(f"{group} {arrow}", key=f"g_{group}", use_container_width=True,
+        if col.button(f"{group} {arrow}", key=f"g_{group_names.index(group)}", use_container_width=True,
                       type="primary" if is_open else "secondary"):
-            st.session_state.open_group = None if is_open else group
+            ss.open_group = None if is_open else group
             st.rerun()
-    if st.session_state.open_group in row:
-        group = st.session_state.open_group
+    if ss.open_group in row:
+        group = ss.open_group
         items = GROUPS[group]
-        with st.container(border=True):
+        with st.container(border=True, key=f"panel_{group_names.index(group)}"):
             usd, kes = PRICES[group]
             st.caption(f"Each skill in this group: {fmt_usd(usd)} / KES {kes}. One payment unlocks everything in that skill.")
             for i in range(0, len(items), 2):
                 pair = st.columns(2)
                 for pc, t in zip(pair, items[i:i + 2]):
                     if pc.button(f"{EMOJI[t]} {t}", key=f"t_{t}", use_container_width=True):
-                        st.session_state.track = t
-                        st.session_state.open_group = None
-                        st.rerun()
+                        go("skill", track=t)
+            if group in GROUP_KEY:
+                k = GROUP_KEY[group]
+                bu, bk = BUNDLES[k]
+                if st.button(f"🎁 All {len(items)} together: {fmt_usd(bu)} / KES {bk:,} (save KES {bundle_total(k) - bk:,})",
+                             key=f"gb_{k}", use_container_width=True):
+                    go("bundle", bundle=k)
 
-track = st.session_state.track
-if track is None:
-    carousel()
-    st.markdown(
-        '<div class="trust"><div>✅ Zero to Pro lessons</div><div>🤖 AI coach</div><div>📱 Pay with M-Pesa</div></div>',
-        unsafe_allow_html=True,
-    )
-    st.markdown("### 💬 Ask anything about our app")
-    st.caption("Free: ask what we teach, get ideas, or get help choosing a skill.")
-    run_chat("about", ABOUT_PROMPT, "Ask about our courses or share your idea", limit=FREE_CHAT_LIMIT)
-else:
-    if st.button("← Back to home"):
-        st.session_state.track = None
-        st.rerun()
+page = ss.page
+if page == "home":
+    home_page()
+elif page == "skill" and ss.track:
+    if st.button("← Back to home", key="back_home"):
+        go("home")
+    track = ss.track
     st.markdown(f"## {EMOJI[track]} {track}")
     st.write(TAGLINES[track])
-    if track in st.session_state.unlocked:
+    if owned(track):
         lessons_page(track)
     else:
         sales_page(track)
+elif page == "bundle" and ss.bundle:
+    if st.button("← Back to home", key="back_home_b"):
+        go("home")
+    bundle_page(ss.bundle)
+elif page == "learning":
+    learning_page()
+elif page == "jobs":
+    jobs_page()
+elif page == "account":
+    account_page()
+elif page == "admin":
+    admin_page()
+else:
+    home_page()
