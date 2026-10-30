@@ -31,7 +31,7 @@ h1, h2, h3 { color: #1E3A8A; }
 .topbar b { color:#1E3A8A; font-size:1.2rem; }
 .topbar span { color:#64748B; font-size:0.85rem; }
 .trust { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px 0; }
-.trust div { flex:1 1 44%; background:#FFFFFF; border:1px solid #DBEAFE; border-radius:12px; padding:10px; text-align:center; color:#1E3A8A; font-size:0.85rem; font-weight:600; }
+.trust div { flex:1 1 30%; background:#FFFFFF; border:1px solid #DBEAFE; border-radius:12px; padding:10px; text-align:center; color:#1E3A8A; font-size:0.85rem; font-weight:600; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -978,6 +978,7 @@ def certificate_tab(name):
         st.download_button("⬇️ Download certificate", data=doc, file_name=f"certificate-{cert['id']}.html",
                            mime="text/html", key=f"dl_{name}")
         st.caption("Open the downloaded file and print it or save it as PDF. Anyone can check it with the certificate number on our home page.")
+        st.info(f"Your certificate number is **{cert['id']}**. Enter it on the Jobs tab to unlock the freelance job board. It works for your account only.")
         return
     st.markdown(f"**Lessons completed:** {done} of {total}")
     st.markdown(f"**Level quizzes passed:** {passed} of {levels}")
@@ -1063,6 +1064,159 @@ def video_debug(name):
             + ("There is no videos folder next to app.py." if found is None
                else f"The videos folder holds {len(found)} file(s): {', '.join(found) if found else 'none'}."))
 
+def first_sentence(t):
+    m = re.match(r"(.+?[.!?])(\s|$)", (t or "").strip())
+    return m.group(1) if m else (t or "").strip()
+
+def build_scenes(name):
+    """The scenes of the talking presenter: what is shown on the laptop and what Amani says."""
+    poss, lessons = get_details(name)
+    usd, kes = price_of(name)
+    quick = name in QUICK
+    tag = TAGLINES[name]
+    sc = [{"title": f"{EMOJI[name]} {name}", "bullets": [tag],
+           "say": f"Hello, I am Amani, your guide at {APP_NAME}. Today we are looking at {name}. {tag}"}]
+    sc.append({
+        "title": "What you will learn" if quick else "What you can do",
+        "bullets": poss[:5],
+        "say": ("Here is what you will learn. " if quick else f"Here is what you can do with {name}. ")
+               + " ".join(p.rstrip(".") + "." for p in poss[:4]),
+    })
+    if not quick:
+        if name == "Forex trading":
+            sc.append({"title": "An honest word on money",
+                       "bullets": ["Risky: most retail traders lose money", "We teach concepts and risk management",
+                                   "Practise on a demo account", "No signals. No promises."],
+                       "say": "Let me be honest about money. Forex trading is risky, and most retail traders lose money. "
+                              "We teach how markets work, risk management and demo practice. We never give signals or promise profit."})
+        else:
+            d = PAY[name]
+            sc.append({"title": "What it can pay",
+                       "bullets": [first_sentence(d["kenya"]), first_sentence(d["world"]), "Estimates, not promises"],
+                       "say": f"Now, what can it pay? In Kenya: {d['kenya']} Online and abroad: {d['world']} "
+                              "These are estimates, not promises. Your results depend on your effort, skill and clients."})
+    for lvl, items in lessons.items():
+        sc.append({"title": lvl, "bullets": items, "say": f"{lvl}. In this part you will learn: " + "; ".join(items) + "."})
+    sc.append({"title": "Learn it properly",
+               "bullets": ["A Kenya example and practice in every lesson", "Assignments with feedback, and a quiz for each level",
+                           "A certificate when you finish"],
+               "say": "Every lesson has a Kenya example, practice steps and an assignment with feedback. "
+                      "You take a quiz after each level, and you earn a certificate when you finish. "
+                      f"Unlock {name} inside the app, and let us begin."})
+    return sc
+
+PRESENTER_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box} body{margin:0;font-family:'Segoe UI',Arial,sans-serif;color:#0f172a;background:transparent}
+.wrap{max-width:760px;margin:auto}
+.stage{container-type:inline-size;position:relative;width:100%;aspect-ratio:16/9;border-radius:16px;overflow:hidden;
+ background:linear-gradient(135deg,__COLOR__,#0f172a 150%)}
+.desk{position:absolute;left:0;right:0;bottom:0;height:16%;background:rgba(0,0,0,.28)}
+.laptop{position:absolute;left:4%;top:8%;width:63%}
+.screen{background:#0b1220;border:1.1cqw solid #1f2937;border-radius:1.6cqw;aspect-ratio:16/10;padding:.8cqw}
+.slide{background:#fff;border-radius:.9cqw;height:100%;padding:2.2cqw 2.6cqw;overflow:hidden}
+.slide h2{margin:0 0 1.4cqw 0;font-size:3.5cqw;line-height:1.15;color:__COLOR__}
+.slide ul{margin:0;padding-left:3cqw} .slide li{font-size:2.35cqw;line-height:1.3;margin:0 0 1cqw 0}
+.base{height:1.7cqw;width:112%;margin-left:-6%;background:linear-gradient(#e2e8f0,#94a3b8);border-radius:0 0 3cqw 3cqw}
+.avatar{position:absolute;right:2%;bottom:0;width:29%}
+.tag{position:absolute;right:3%;bottom:1.2cqw;font-size:1.9cqw;color:#fff;background:rgba(0,0,0,.35);padding:.4cqw 1.4cqw;border-radius:99px}
+.live{position:absolute;left:3%;top:2%;font-size:1.8cqw;color:#fff;background:rgba(0,0,0,.35);padding:.3cqw 1.2cqw;border-radius:99px}
+.cap{margin-top:10px;min-height:64px;background:#f1f5f9;border-radius:12px;padding:10px 14px;font-size:15px;line-height:1.4;color:#0f172a}
+.bar{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+button,select{border:0;border-radius:10px;padding:10px 14px;font-size:15px;font-weight:700;cursor:pointer}
+button{background:__COLOR__;color:#fff} button.ghost{background:#e2e8f0;color:#0f172a}
+.dots{display:flex;gap:5px;flex:1;justify-content:center} .dot{width:9px;height:9px;border-radius:50%;background:#cbd5e1}
+.dot.on{background:__COLOR__}
+.note{font-size:12px;color:#64748b;margin-top:6px}
+.blink{animation:blink 4s infinite} @keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+.bob{animation:bob 3s ease-in-out infinite;transform-origin:50% 100%} @keyframes bob{50%{transform:translateY(-3px)}}
+</style></head><body><div class="wrap">
+<div class="stage"><div class="desk"></div>
+ <div class="laptop"><div class="screen"><div class="slide"><h2 id="t"></h2><ul id="b"></ul></div></div><div class="base"></div></div>
+ <div class="live" id="live">Amani, your guide</div>
+ <svg class="avatar bob" viewBox="0 0 200 270" xmlns="http://www.w3.org/2000/svg">
+  <path d="M10 270 C10 205 50 185 100 185 C150 185 190 205 190 270 Z" fill="#1E3A8A"/>
+  <path d="M82 185 L100 225 L118 185 Z" fill="#fff"/>
+  <rect x="86" y="150" width="28" height="40" rx="12" fill="#8D5A3B"/>
+  <ellipse cx="100" cy="105" rx="52" ry="60" fill="#A0663F"/>
+  <path d="M46 98 C40 40 80 28 104 30 C138 30 162 52 154 98 C146 70 126 58 100 58 C74 58 54 70 46 98 Z" fill="#1B1B1F"/>
+  <g class="blink" style="transform-origin:100px 100px"><ellipse cx="80" cy="102" rx="6.5" ry="8" fill="#fff"/><ellipse cx="120" cy="102" rx="6.5" ry="8" fill="#fff"/>
+  <circle cx="81" cy="103" r="4" fill="#1B1B1F"/><circle cx="119" cy="103" r="4" fill="#1B1B1F"/></g>
+  <path d="M68 88 Q80 82 92 88" stroke="#1B1B1F" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <path d="M108 88 Q120 82 132 88" stroke="#1B1B1F" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <path d="M98 108 Q94 124 100 126" stroke="#7A4B2E" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <ellipse id="mouth" cx="100" cy="144" rx="14" ry="3" fill="#5B1A1A"/>
+  <path d="M40 112 C28 112 30 150 52 152" stroke="#2563EB" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <path d="M160 112 C172 112 170 150 148 152" stroke="#2563EB" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <rect x="30" y="100" width="14" height="28" rx="7" fill="#2563EB"/><rect x="156" y="100" width="14" height="28" rx="7" fill="#2563EB"/>
+ </svg><div class="tag">Amani</div>
+</div>
+<div class="cap" id="cap"></div>
+<div class="bar"><button class="ghost" id="prev">⏮</button><button id="play">▶ Play with voice</button><button class="ghost" id="next">⏭</button>
+<div class="dots" id="dots"></div>
+<select id="rate"><option value="0.85">Slow</option><option value="0.95" selected>Normal</option><option value="1.15">Fast</option></select></div>
+<div class="note" id="note">Press play and turn your volume up. The voice comes from your own device.</div>
+</div>
+<script>
+const scenes=__SCENES__;
+const $=id=>document.getElementById(id);
+let i=0,playing=false,token=0,mouthTimer=null,voice=null,rate=0.95;
+const synth=window.speechSynthesis;
+function render(){
+  $('t').textContent=scenes[i].title;
+  $('b').innerHTML='';scenes[i].bullets.forEach(x=>{const li=document.createElement('li');li.textContent=x;$('b').appendChild(li);});
+  $('cap').textContent=scenes[i].say;
+  $('dots').innerHTML='';scenes.forEach((_,k)=>{const d=document.createElement('div');d.className='dot'+(k===i?' on':'');$('dots').appendChild(d);});
+}
+function setMouth(o){$('mouth').setAttribute('ry',(3+o*13).toFixed(1));}
+function startMouth(){stopMouth();mouthTimer=setInterval(()=>setMouth(Math.random()),110);}
+function stopMouth(){if(mouthTimer){clearInterval(mouthTimer);mouthTimer=null;}setMouth(0.05);}
+function pickVoice(){
+  if(!synth)return;const vs=synth.getVoices().filter(v=>/^en/i.test(v.lang));if(!vs.length)return;
+  const want=[/en-KE/i,/en-GB.*(female|google)/i,/google uk english female/i,/(samantha|zira|aria|jenny|libby)/i,/en-GB/i,/en-US/i];
+  for(const w of want){const f=vs.find(v=>w.test(v.lang+' '+v.name));if(f){voice=f;return;}}voice=vs[0];
+}
+if(synth){pickVoice();synth.onvoiceschanged=pickVoice;}
+function sentences(t){return (t.match(/[^.!?]+[.!?]+/g)||[t]).map(s=>s.trim()).filter(Boolean);}
+function afterScene(my){
+  setTimeout(()=>{if(!playing||my!==token)return;if(i<scenes.length-1){go(i+1);}else{finish();}},700);
+}
+function speakScene(){
+  const my=token;const parts=sentences(scenes[i].say);let k=0;
+  if(!synth){ // no voice on this device: captions only
+    startMouth();setTimeout(()=>{if(my===token){stopMouth();afterScene(my);}},Math.max(4000,scenes[i].say.length*65));return;}
+  function next(){
+    if(!playing||my!==token)return;
+    if(k>=parts.length){stopMouth();afterScene(my);return;}
+    const u=new SpeechSynthesisUtterance(parts[k++]);
+    if(voice){u.voice=voice;u.lang=voice.lang;}u.rate=rate;
+    u.onstart=startMouth;u.onend=next;u.onerror=()=>{stopMouth();next();};
+    synth.speak(u);
+  }
+  next();
+}
+function go(n){token++;i=n;render();if(synth)synth.cancel();stopMouth();if(playing)setTimeout(speakScene,60);}
+function finish(){playing=false;$('play').textContent='↺ Watch again';stopMouth();}
+$('play').onclick=()=>{
+  if(playing){playing=false;token++;if(synth)synth.cancel();stopMouth();$('play').textContent='▶ Continue';return;}
+  if($('play').textContent.startsWith('↺')){i=0;render();}
+  playing=true;token++;$('play').textContent='⏸ Pause';if(synth)synth.cancel();setTimeout(speakScene,60);
+};
+$('next').onclick=()=>go(Math.min(scenes.length-1,i+1));
+$('prev').onclick=()=>go(Math.max(0,i-1));
+$('rate').onchange=e=>{rate=parseFloat(e.target.value);if(playing)go(i);};
+if(!synth)$('note').textContent='This device cannot speak aloud, so you get captions only.';
+render();
+</script></body></html>"""
+
+def presenter_html(name):
+    color = "#2563EB"
+    for idx, g in enumerate(GROUPS):
+        if name in GROUPS[g]:
+            color = ["#16A34A", "#7C3AED", "#DB2777", "#2563EB", "#EA580C"][idx % 5]
+    data = json.dumps(build_scenes(name), ensure_ascii=False).replace("</", "<\\/")
+    return PRESENTER_HTML.replace("__SCENES__", data).replace("__COLOR__", color)
+
 def video_tab(name):
     if ss.videos is None:
         code, d = api("POST", "/videos/list")
@@ -1073,14 +1227,16 @@ def video_tab(name):
             st.markdown(f"**{v['title']}**")
         st.video(v["url"])
         st.caption("This video is for students of this skill. Please do not share the link.")
-    elif local_video(name):
-        st.markdown(f"**Intro to {name}**")
-        st.video(local_video(name))
-        st.caption("This video is for students of this skill. Please do not share it.")
-    else:
-        st.info("The video for this skill is coming soon. You can start with the lessons.")
-        if signed_in() and ss.me.get("is_admin"):
-            st.caption(video_debug(name))
+        with st.expander("🎙️ Or watch with our talking presenter"):
+            st.components.v1.html(presenter_html(name), height=560)
+        return
+    st.markdown(f"**Meet Amani, your guide to {name}**")
+    st.components.v1.html(presenter_html(name), height=560)
+    if local_video(name):
+        with st.expander("Silent slideshow version"):
+            st.video(local_video(name))
+    if signed_in() and ss.me.get("is_admin"):
+        st.caption("Owner note: this presenter shows until you add your own video for this skill in Admin.")
 
 def lessons_page(name):
     receipt_banner(name)
@@ -1262,7 +1418,7 @@ def home_page():
     carousel()
     st.markdown(
         '<div class="trust"><div>✅ Zero to Pro lessons</div><div>📝 Assignments and quizzes</div>'
-        '<div>🏅 Certificate awarded when you finish</div><div>📱 Pay with M-Pesa</div></div>',
+        '<div>🏅 Certificate awarded when you finish</div></div>',
         unsafe_allow_html=True,
     )
     why_box(compact=True)
@@ -1404,6 +1560,22 @@ def jobs_page():
         if PAYMENT_URL and st.button("Sign in or create account", key="jobs_si", type="primary"):
             go_account()
         return
+    if not (ss.me.get("jobs_unlocked") or ss.me.get("is_admin")):
+        st.info("🔒 The job board is for students who have earned a certificate. Enter your certificate number below to unlock it. "
+                "A certificate number works for one account only.")
+        cn = st.text_input("Your certificate number", placeholder="SA-1A2B3C4D", key="jobs_cert")
+        if st.button("Unlock jobs", key="jobs_unlock", type="primary"):
+            code, d = api("POST", "/jobs/unlock", {"cert_id": cn})
+            if code == 200:
+                update_me(d)
+                ss.jobs = None
+                st.rerun()
+            else:
+                st.error(d.get("error", "Could not unlock the job board."))
+        st.caption("No certificate yet? Finish all the lessons and pass every level quiz in any skill to earn one. You will find the number on your certificate.")
+        if st.button("Go to My learning", key="jobs_learn"):
+            go("learning")
+        return
     if st.button("Refresh", key="jobs_refresh") or ss.jobs is None:
         code, d = api("POST", "/jobs/list")
         ss.jobs = d.get("jobs", []) if code == 200 else []
@@ -1465,7 +1637,7 @@ def admin_page():
         jl = st.text_input("Link (https://...)")
         jpay = st.text_input("Pay (optional)")
         jd = st.text_area("Short description")
-        notify = st.checkbox("Email this job to everyone with alerts on", value=True)
+        notify = st.checkbox("Email a teaser of this job to everyone who has alerts on", value=True)
         post = st.form_submit_button("Post job", type="primary")
     if post:
         code, d = api("POST", "/admin/job", {"title": jt, "platform": jp, "link": jl, "pay": jpay,
