@@ -534,7 +534,7 @@ ss = st.session_state
 for _k, _v in {"open_group": None, "page": "home", "track": None, "bundle": None, "token": None, "me": None,
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
                "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None,
-               "lesson_cache": {}, "feedback": {}, "fb_count": {}}.items():
+               "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None}.items():
     ss.setdefault(_k, _v)
 
 ABOUT_PROMPT = (
@@ -1048,6 +1048,19 @@ def sales_page(name):
                 go("bundle", bundle=k)
     payment_box(name, kes)
 
+def video_tab(name):
+    if ss.videos is None:
+        code, d = api("POST", "/videos/list")
+        ss.videos = d.get("videos", {}) if code == 200 else {}
+    v = ss.videos.get(name)
+    if v:
+        if v.get("title"):
+            st.markdown(f"**{v['title']}**")
+        st.video(v["url"])
+        st.caption("This video is for students of this skill. Please do not share the link.")
+    else:
+        st.info("The video for this skill is coming soon. You can start with the lessons.")
+
 def lessons_page(name):
     receipt_banner(name)
     _, lessons = get_details(name)
@@ -1064,7 +1077,9 @@ def lessons_page(name):
     d, t, p, lv = skill_progress(name)
     st.progress(d / t if t else 0.0)
     st.caption(f"{d} of {t} lessons done · {p} of {lv} quizzes passed")
-    tab1, tab2, tab3 = st.tabs(["📖 Lessons", "📝 Quizzes", "🏅 Certificate"])
+    tabv, tab1, tab2, tab3 = st.tabs(["🎬 Intro video", "📖 Lessons", "📝 Quizzes", "🏅 Certificate"])
+    with tabv:
+        video_tab(name)
     with tab1:
         choice = st.selectbox("Choose what to learn", options, key=f"pick_{name}",
                               format_func=lambda o: ("✅ " if o in done_set else "") + o)
@@ -1291,7 +1306,7 @@ def learning_page():
 
 def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
-    ss.quiz_result, ss.quiz_cache = {}, {}
+    ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
     if ss.return_to:
         p, t, b = ss.return_to
         ss.return_to = None
@@ -1325,7 +1340,7 @@ def account_page():
                     st.error(d.get("error", "No payment found."))
         if st.button("Sign out", key="signout"):
             api("POST", "/logout")
-            ss.token, ss.me, ss.admin, ss.jobs = None, None, None, None
+            ss.token, ss.me, ss.admin, ss.jobs, ss.videos = None, None, None, None, None
             ss.quiz_result, ss.quiz_cache = {}, {}
             go("home")
         return
@@ -1448,6 +1463,28 @@ def admin_page():
                 api("POST", "/admin/job/delete", {"id": j["id"]})
                 ss.jobs = None
                 st.rerun()
+    st.markdown("#### Skill videos")
+    st.caption("Upload your video to YouTube as Unlisted, then paste its link here. Students see it only after they unlock that skill.")
+    vs = st.selectbox("Skill", ALL_SKILLS, key="vid_skill")
+    vt = st.text_input("Video title (optional)", key="vid_title")
+    vu = st.text_input("YouTube or Vimeo link (https://...)", key="vid_url")
+    if st.button("Save video", key="vid_save", type="primary"):
+        code, d = api("POST", "/admin/video", {"skill": vs, "url": vu, "title": vt})
+        if code == 200:
+            ss.videos = None
+            st.success("Saved.")
+        else:
+            st.error(d.get("error", "Could not save the video."))
+    code, d = api("POST", "/admin/video/list")
+    have = {v["skill"] for v in d.get("videos", [])} if code == 200 else set()
+    for sk in ALL_SKILLS:
+        mark_ = "✅" if sk in have else "⬜"
+        c1, c2 = st.columns([4, 1])
+        c1.write(f"{mark_} {sk}")
+        if sk in have and c2.button("Remove", key=f"vd_{sk}"):
+            api("POST", "/admin/video/delete", {"skill": sk})
+            ss.videos = None
+            st.rerun()
     with st.expander("Reset a bad quiz"):
         qs_skill = st.selectbox("Skill", ALL_SKILLS, key="qr_skill")
         qs_level = st.selectbox("Level", list(get_details(qs_skill)[1]), key="qr_level")
