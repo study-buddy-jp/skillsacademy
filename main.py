@@ -54,7 +54,7 @@ MAIL_FROM_NAME = env("MAIL_FROM_NAME", "Skills Academy")
 APP_URL = env("APP_URL")                    # your Streamlit address, used in emails
 
 # ---- Skills and prices (must match app.py; the server decides every price) ----
-MONEY = ["Forex trading", "Affiliate marketing", "Freelancing", "Digital marketing", "Data entry"]
+MONEY = ["Forex trading", "Affiliate marketing", "Digital marketing", "Data entry"]
 WRITING = ["Writing for freelancing", "Transcribing", "Copywriting"]
 CREATIVE = ["Video editing", "Graphic design", "Social media management", "Advertising and ads"]
 TECH = ["Training AI", "Python", "HTML", "JavaScript", "CSS", "Web development",
@@ -64,7 +64,7 @@ ALL_SKILLS = MONEY + WRITING + CREATIVE + TECH + QUICK
 
 GROUP_SKILLS = {"Money skills": MONEY, "Freelance writing": WRITING,
                 "Creative skills": CREATIVE, "Tech skills": TECH, "All skills": ALL_SKILLS}
-BUNDLE_KES = {"Money skills": 2600, "Freelance writing": 1200, "Creative skills": 1600,
+BUNDLE_KES = {"Money skills": 2100, "Freelance writing": 1200, "Creative skills": 1600,
               "Tech skills": 4000, "All skills": 7500}
 
 PRICES_KES = {}
@@ -713,6 +713,10 @@ def cert_issue(email, b):
     existing = db_select("certificates", {"email": f"eq.{email}", "skill": f"eq.{skill}", "select": "*"})
     if existing:
         return jsonify(cert=existing[0], me=build_me(email))
+    legal = re.sub(r"\s+", " ", (b.get("legal_name") or "")).strip()
+    words = legal.split(" ")
+    if not (2 <= len(words) <= 3) or not all(re.fullmatch(r"[A-Za-z][A-Za-z'.\-]{1,29}", w) for w in words):
+        return jsonify(error="Enter your two or three legal names as they are on your ID (letters only)."), 400
     done = {r["lesson"] for r in db_select("progress", {"email": f"eq.{email}", "skill": f"eq.{skill}", "select": "lesson"})}
     if not all(l in done for l in lessons):
         return jsonify(error="Finish every lesson first."), 400
@@ -720,8 +724,7 @@ def cert_issue(email, b):
                                                             "passed": "eq.true", "select": "level"})}
     if not all(l in passed for l in levels):
         return jsonify(error="Pass every level quiz first."), 400
-    name = db_select("users", {"email": f"eq.{email}", "select": "name"})[0]["name"]
-    cert = {"id": "SA-" + uid()[:8].upper(), "email": email, "name": name, "skill": skill, "ts": now()}
+    cert = {"id": "SA-" + uid()[:8].upper(), "email": email, "name": legal, "skill": skill, "ts": now()}
     db_insert("certificates", cert)
     return jsonify(cert=cert, me=build_me(email))
 
