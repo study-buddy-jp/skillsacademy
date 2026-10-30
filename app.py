@@ -611,6 +611,52 @@ def go_account():
     ss.return_to = (ss.page, ss.track, ss.bundle)
     go("account")
 
+# ---------- Stay signed in and stay on the same page after a refresh ----------
+# A browser refresh wipes Streamlit's memory, so the sign-in token and the current page are kept in the page address.
+def _qp(name):
+    try:
+        v = st.query_params.get(name)
+    except Exception:
+        return None
+    if isinstance(v, list):
+        v = v[0] if v else None
+    return v or None
+
+if not ss.get("restored"):
+    ss.restored = True
+    _t = _qp("t")
+    if _t and not ss.token:
+        ss.token = _t
+        _c, _d = api("POST", "/me")
+        if _c == 200:
+            ss.me = _d
+        else:
+            ss.token, ss.me = None, None
+    _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
+    if _pg in ("learning", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
+        if _pg in ("learning", "jobs", "admin") and not ss.me:
+            _pg = None
+        if _pg:
+            ss.page, ss.track, ss.bundle = _pg, (_sk if _pg == "skill" else None), (_bd if _pg == "bundle" else None)
+
+def _sync_address():
+    want = {}
+    if ss.token:
+        want["t"] = ss.token
+    if ss.page != "home":
+        want["pg"] = ss.page
+    if ss.page == "skill" and ss.track:
+        want["sk"] = ss.track
+    if ss.page == "bundle" and ss.bundle:
+        want["bd"] = ss.bundle
+    try:
+        if dict(st.query_params) != want:
+            st.query_params.clear()
+            for k, v in want.items():
+                st.query_params[k] = v
+    except Exception:
+        pass
+
 # ---------- Chat ----------
 def send(c, text, show=True):
     if show:
@@ -1748,6 +1794,7 @@ for r in range(0, len(group_names), 3):
                              key=f"gb_{k}", use_container_width=True):
                     go("bundle", bundle=k)
 
+_sync_address()
 page = ss.page
 if page == "home":
     home_page()
