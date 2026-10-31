@@ -1363,7 +1363,9 @@ def make_lesson(skill, level, item):
             text = (resp.text or "").strip()
             if len(text) > 1500 and "Assignment" in text and "## " in text:
                 return text
-        except Exception:
+            ss.ai_err = f"The AI answered but the lesson was too short or in the wrong shape ({len(text)} characters)."
+        except Exception as e:
+            ss.ai_err = f"{type(e).__name__}: {str(e)[:300]}"
             continue
     return None
 
@@ -1810,20 +1812,28 @@ def admin_page():
                         if f"{sk}|{lvl} · {item}" not in have:
                             todo.append((sk, lvl, item))
             st.write(f"{len(todo)} lessons still missing.")
-            bar, made, failed, started = st.progress(0.0), 0, 0, time.time()
+            bar, made, failed, started, why = st.progress(0.0), 0, 0, time.time(), ""
             batch = todo[:12]
             for i, (sk, lvl, item) in enumerate(batch):
                 if time.time() - started > 240:
                     break
                 lid = f"{lvl} · {item}"
                 text = make_lesson(sk, lvl, item)
-                if text and api("POST", "/lesson/save", {"skill": sk, "lesson": lid, "text": text})[0] == 200:
+                if not text:
+                    failed += 1
+                    why = "AI problem: " + str(ss.get("ai_err", "no answer"))
+                    continue
+                sc, sd = api("POST", "/lesson/save", {"skill": sk, "lesson": lid, "text": text})
+                if sc == 200:
                     made += 1
                 else:
                     failed += 1
+                    why = f"Saving problem ({sc}): {sd.get('error', 'no details')}"
                 bar.progress((i + 1) / max(1, len(batch)))
             left = max(0, len(todo) - made)
             st.success(f"Prepared {made} lessons. {failed} failed. About {left} left. Click again for the next batch.")
+            if failed:
+                st.error("Why it failed: " + (why or "unknown"))
 
     with st.expander("📧 Study reminders"):
         st.caption("Emails learners who own a skill, have not finished it and have been away 3 days or more. "
