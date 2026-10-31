@@ -7,6 +7,8 @@ import time
 from datetime import datetime, timedelta, timezone
 import requests
 import streamlit as st
+import html as html_mod
+import urllib.parse
 from google import genai
 from google.genai import types
 
@@ -32,6 +34,15 @@ h1, h2, h3 { color: #1E3A8A; }
 .topbar span { color:#64748B; font-size:0.85rem; }
 .trust { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px 0; }
 .trust div { flex:1 1 30%; background:#FFFFFF; border:1px solid #DBEAFE; border-radius:12px; padding:10px; text-align:center; color:#1E3A8A; font-size:0.85rem; font-weight:600; }
+.st-key-hbx_0 { background:linear-gradient(135deg,#1E40AF,#3B82F6); border-radius:18px; padding:14px 16px; box-shadow:0 6px 16px rgba(30,58,138,.25); }
+.st-key-hbx_1 { background:linear-gradient(135deg,#6D28D9,#A78BFA); border-radius:18px; padding:14px 16px; box-shadow:0 6px 16px rgba(30,58,138,.25); }
+.st-key-hbx_2 { background:linear-gradient(135deg,#047857,#34D399); border-radius:18px; padding:14px 16px; box-shadow:0 6px 16px rgba(30,58,138,.25); }
+.st-key-hbx_3 { background:linear-gradient(135deg,#B45309,#F59E0B); border-radius:18px; padding:14px 16px; box-shadow:0 6px 16px rgba(30,58,138,.25); }
+.st-key-hbx_4 { background:linear-gradient(135deg,#BE185D,#F472B6); border-radius:18px; padding:14px 16px; box-shadow:0 6px 16px rgba(30,58,138,.25); }
+.st-key-hbx_0 *, .st-key-hbx_1 *, .st-key-hbx_2 *, .st-key-hbx_3 *, .st-key-hbx_4 * { color:#FFFFFF !important; }
+[class*="st-key-hbx_"] h3, [class*="st-key-hbx_"] h4 { margin:0 !important; padding:0.15rem 0 !important; }
+[class*="st-key-hbx_"] .stButton > button { background:#FFFFFF !important; border:none; }
+[class*="st-key-hbx_"] .stButton > button * { color:#1E3A8A !important; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -46,11 +57,11 @@ GROUPS = {
 }
 # (US dollars, Kenya shillings) for each skill in the group
 PRICES = {
-    "💰 Money skills": (5, 650),
-    "✍️ Freelance writing": (4, 500),
-    "🎨 Creative skills": (4, 500),
-    "💻 Tech skills": (4, 500),
-    "⚡ Quick tips": (2.30, 300),
+    "💰 Money skills": (3.10, 400),
+    "✍️ Freelance writing": (1.90, 250),
+    "🎨 Creative skills": (1.55, 200),
+    "💻 Tech skills": (0.80, 100),
+    "⚡ Quick tips": (1.15, 150),
 }
 QUICK = set(GROUPS["⚡ Quick tips"])
 
@@ -459,8 +470,8 @@ RELATED = {
 # Bundles: (US dollars, Kenya shillings). The server holds the real prices.
 GROUP_KEY = {"💰 Money skills": "Money skills", "✍️ Freelance writing": "Freelance writing",
              "🎨 Creative skills": "Creative skills", "💻 Tech skills": "Tech skills"}
-BUNDLES = {"Money skills": (16, 2100), "Freelance writing": (9, 1200), "Creative skills": (12, 1600),
-           "Tech skills": (31, 4000), "All skills": (58, 7500)}
+BUNDLES = {"Money skills": (10, 1300), "Freelance writing": (4.60, 600), "Creative skills": (5, 650),
+           "Tech skills": (6.20, 800), "All skills": (26, 3400)}
 ALL_SKILLS = [t for items in GROUPS.values() for t in items]
 EAT = timezone(timedelta(hours=3))
 
@@ -1304,8 +1315,15 @@ def lessons_page(name):
     with tabv:
         video_tab(name)
     with tab1:
+        _last = (ss.me or {}).get("last") or {}
+        if f"pick_{name}" not in ss and _last.get("skill") == name and _last.get("lesson") in options:
+            ss[f"pick_{name}"] = _last["lesson"]
         choice = st.selectbox("Choose what to learn", options, key=f"pick_{name}",
                               format_func=lambda o: ("✅ " if o in done_set else "") + o)
+        if choice != options[0] and (_last.get("skill"), _last.get("lesson")) != (name, choice):
+            _c, _d = api("POST", "/lastseen", {"skill": name, "lesson": choice})
+            if _c == 200:
+                ss.me["last"] = {"skill": name, "lesson": choice}
         if choice != options[0]:
             if choice in done_set:
                 st.caption("You completed this lesson.")
@@ -1460,7 +1478,22 @@ def bundle_page(key):
     payment_box(f"BUNDLE:{key}", kes)
 
 # ---------- Other pages ----------
+def continue_button(key):
+    """A one-tap way back to the lesson the student was on."""
+    last = (ss.me or {}).get("last") if signed_in() else None
+    if not last or last.get("skill") not in ALL_SKILLS or not owned(last["skill"]):
+        return
+    lesson = last.get("lesson") or ""
+    if lesson not in lesson_ids(last["skill"]):
+        lesson = ""
+    label = f"▶ Continue: {last['skill']}" + (f" · {lesson}" if lesson else "")
+    if st.button(label, key=key, type="primary", use_container_width=True):
+        if lesson:
+            ss[f"pick_{last['skill']}"] = lesson
+        go("skill", track=last["skill"])
+
 def home_page():
+    continue_button("continue_home")
     carousel()
     st.markdown(
         '<div class="trust"><div>✅ Zero to Pro lessons</div><div>📝 Assignments and quizzes</div>'
@@ -1474,10 +1507,10 @@ def home_page():
         cols = st.columns(3)
         for col, k in zip(cols, keys[r:r + 3]):
             usd, kes = BUNDLES[k]
-            with col.container(border=True):
-                st.markdown(f"**{k}**")
-                st.caption(f"{len(bundle_items(k))} skills · save KES {bundle_total(k) - kes:,}")
-                st.markdown(f"{fmt_usd(usd)} / KES {kes:,}")
+            with col.container(key=f"hbx_{keys.index(k)}"):
+                st.markdown(f"#### {k}")
+                st.markdown(f"**{len(bundle_items(k))} skills · save KES {bundle_total(k) - kes:,}**")
+                st.markdown(f"### {fmt_usd(usd)} / KES {kes:,}")
                 if st.button("View bundle", key=f"hb_{k}", use_container_width=True):
                     go("bundle", bundle=k)
     st.markdown("### 💬 Ask anything about our app")
@@ -1505,6 +1538,7 @@ def learning_page():
             go_account()
         return
     receipt_banner()
+    continue_button("continue_learn")
     mine = [s for s in ALL_SKILLS if owned(s)]
     if not mine:
         st.info("You have not unlocked any skill yet. Pick one from the menu above.")
@@ -1551,6 +1585,13 @@ def account_page():
             if code == 200:
                 ss.me["alerts"] = want
                 st.success("Saved.")
+        wr = st.checkbox("Email me study reminders when I have been away for a few days",
+                         value=me.get("reminders", True), key="remind_box")
+        if wr != me.get("reminders", True):
+            code, d = api("POST", "/reminders", {"reminders": wr})
+            if code == 200:
+                ss.me["reminders"] = wr
+                st.success("Saved.")
         code_box(None)
         with st.expander("Already paid before accounts? Restore your access"):
             rp = st.text_input("Phone number you paid with", key="acct_rp")
@@ -1580,6 +1621,23 @@ def account_page():
                 after_sign_in(d)
             else:
                 st.error(d.get("error", "Could not sign in."))
+        with st.expander("Forgot your password?"):
+            st.caption("We will email you a 6-digit code. It works for 15 minutes.")
+            fe = st.text_input("Your account email", key="fp_email")
+            if st.button("Email me a code", key="fp_send"):
+                code, d = api("POST", "/forgot", {"email": fe})
+                if code == 200:
+                    st.success(d.get("message", "If that email has an account, a code is on its way."))
+                else:
+                    st.error(d.get("error", "Could not send the code."))
+            fc = st.text_input("6-digit code from the email", key="fp_code")
+            fp = st.text_input("New password (at least 8 characters)", type="password", key="fp_pw")
+            if st.button("Set new password", key="fp_go"):
+                code, d = api("POST", "/reset", {"email": fe, "code": fc, "password": fp})
+                if code == 200:
+                    st.success("Password changed. Sign in above with your new password.")
+                else:
+                    st.error(d.get("error", "Could not reset the password."))
     with t2:
         with st.form("signup_form"):
             nm = st.text_input("Your name")
@@ -1737,6 +1795,52 @@ def admin_page():
             ss.lesson_cache = {}
             st.success("Done. The next student to open it gets a freshly written lesson.")
 
+    with st.expander("⚡ Prepare lessons in advance (so no student waits)"):
+        st.caption("Writes and saves every missing lesson now. Each click prepares a batch, so it is safe to stop and "
+                   "come back: it only does lessons that do not exist yet.")
+        pre_skill = st.selectbox("Skill", ["All skills"] + ALL_SKILLS, key="pre_skill")
+        if st.button("Prepare the next batch of lessons", key="pre_go", type="primary"):
+            code, d = api("POST", "/admin/lesson/list")
+            have = set(d.get("have", [])) if code == 200 else set()
+            skills_ = ALL_SKILLS if pre_skill == "All skills" else [pre_skill]
+            todo = []
+            for sk in skills_:
+                for lvl, items in get_details(sk)[1].items():
+                    for item in items:
+                        if f"{sk}|{lvl} · {item}" not in have:
+                            todo.append((sk, lvl, item))
+            st.write(f"{len(todo)} lessons still missing.")
+            bar, made, failed, started = st.progress(0.0), 0, 0, time.time()
+            batch = todo[:12]
+            for i, (sk, lvl, item) in enumerate(batch):
+                if time.time() - started > 240:
+                    break
+                lid = f"{lvl} · {item}"
+                text = make_lesson(sk, lvl, item)
+                if text and api("POST", "/lesson/save", {"skill": sk, "lesson": lid, "text": text})[0] == 200:
+                    made += 1
+                else:
+                    failed += 1
+                bar.progress((i + 1) / max(1, len(batch)))
+            left = max(0, len(todo) - made)
+            st.success(f"Prepared {made} lessons. {failed} failed. About {left} left. Click again for the next batch.")
+
+    with st.expander("📧 Study reminders"):
+        st.caption("Emails learners who own a skill, have not finished it and have been away 3 days or more. "
+                   "Nobody gets more than one a week. You can also set this to run by itself every day (see the setup notes).")
+        c1, c2 = st.columns(2)
+        if c1.button("How many would get one?", key="rem_preview"):
+            code, d = api("POST", "/admin/remind", {"send": False})
+            st.info(f"{d.get('due', 0)} learners are due a reminder." if code == 200 else d.get("error", "Failed."))
+        if c2.button("Send reminders now", key="rem_send"):
+            code, d = api("POST", "/admin/remind", {"send": True})
+            if code != 200:
+                st.error(d.get("error", "Failed."))
+            elif not d.get("email_ready"):
+                st.warning("Email is not set up yet (Brevo details missing on Render), so nothing was sent.")
+            else:
+                st.success(f"Sent {d['sent']} reminders ({d['due']} were due).")
+
 # ---------- Page frame ----------
 st.markdown(
     f'<div class="topbar"><b>🎓 {APP_NAME}</b><span>Learn skills that can earn you money</span></div>',
@@ -1794,6 +1898,47 @@ for r in range(0, len(group_names), 3):
                              key=f"gb_{k}", use_container_width=True):
                     go("bundle", bundle=k)
 
+
+# ---------- Deterrents against copying and screenshots ----------
+# A website cannot truly block screenshots or screen recording (phones and recorders work outside the browser).
+# These steps make casual copying hard and make any leaked picture traceable to the account that took it.
+def protect_content():
+    who = html_mod.escape((ss.me or {}).get("email", "")) if ss.me else ""
+    if who:
+        svg = (f"<svg xmlns='http://www.w3.org/2000/svg' width='360' height='220'><text x='20' y='120' fill='#000' "
+               f"fill-opacity='0.07' font-size='20' font-family='Arial' transform='rotate(-25 180 110)'>{who}</text></svg>")
+        mark = "data:image/svg+xml;utf8," + urllib.parse.quote(svg)
+        st.markdown(f"<div style=\"position:fixed;inset:0;z-index:99990;pointer-events:none;background-image:url('{mark}');\"></div>",
+                    unsafe_allow_html=True)
+    st.markdown("<style>@media print { body { display:none !important; } }"
+                ".stApp { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }"
+                "input, textarea { -webkit-user-select:text !important; user-select:text !important; }</style>",
+                unsafe_allow_html=True)
+    st.components.v1.html("""<script>
+    (function(){
+      var d; try { d = window.parent.document; } catch(e) { return; }
+      if (d.__sa_guard) return; d.__sa_guard = true;
+      var app = d.querySelector('.stApp');
+      function hide(on){ if(app){ app.style.filter = on ? 'blur(22px)' : ''; } }
+      function typing(e){ var t=e.target&&e.target.tagName; return t==='INPUT'||t==='TEXTAREA'; }
+      d.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+      d.addEventListener('copy', function(e){ if(!typing(e)) e.preventDefault(); });
+      d.addEventListener('cut', function(e){ if(!typing(e)) e.preventDefault(); });
+      d.addEventListener('dragstart', function(e){ e.preventDefault(); });
+      d.addEventListener('keydown', function(e){
+        var k=(e.key||'').toLowerCase();
+        if (k==='printscreen' || k==='meta' && e.shiftKey) { try{ window.parent.navigator.clipboard.writeText(' '); }catch(x){} hide(true); setTimeout(function(){hide(false)},1500); }
+        if ((e.ctrlKey||e.metaKey) && ['p','s','u'].indexOf(k)>-1) { e.preventDefault(); }
+        if (e.metaKey && e.shiftKey && ['3','4','5'].indexOf(k)>-1) { hide(true); setTimeout(function(){hide(false)},1500); }
+      });
+      d.addEventListener('keyup', function(e){ if((e.key||'').toLowerCase()==='printscreen'){ try{ window.parent.navigator.clipboard.writeText(' '); }catch(x){} } });
+      d.addEventListener('visibilitychange', function(){ hide(d.hidden); });
+      window.parent.addEventListener('blur', function(){ setTimeout(function(){ hide(!d.hasFocus()); }, 200); });
+      window.parent.addEventListener('focus', function(){ hide(false); });
+    })();
+    </script>""", height=0)
+
+protect_content()
 _sync_address()
 page = ss.page
 if page == "home":
