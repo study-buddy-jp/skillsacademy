@@ -43,6 +43,10 @@ h1, h2, h3 { color: #1E3A8A; }
 [class*="st-key-hbx_"] h3, [class*="st-key-hbx_"] h4 { margin:0 !important; padding:0.15rem 0 !important; }
 [class*="st-key-hbx_"] .stButton > button { background:#FFFFFF !important; border:none; }
 [class*="st-key-hbx_"] .stButton > button * { color:#1E3A8A !important; }
+.st-key-verifybox { background:linear-gradient(135deg,#B45309,#F59E0B 55%,#FCD34D); border-radius:18px; padding:14px 16px; margin-top:14px; box-shadow:0 6px 16px rgba(180,83,9,.3); }
+.st-key-verifybox h3, .st-key-verifybox p, .st-key-verifybox label, .st-key-verifybox label p { color:#FFFFFF !important; margin:0 !important; padding:.15rem 0 !important; }
+.st-key-verifybox .stButton > button { background:#FFFFFF !important; border:none; }
+.st-key-verifybox .stButton > button * { color:#92400E !important; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -699,15 +703,25 @@ def run_chat(chat_key, instruction, placeholder, limit=None, opener=None):
         }
     c = store[chat_key]
     limited = limit is not None and c["n"] >= limit
+    # Messages are drawn in a box ABOVE the input, so the newest message sits right over the typing bar.
+    box = st.container()
     prompt = None if limited else st.chat_input(placeholder)
     if prompt:
         send(c, prompt)
     elif opener and not c["msgs"]:
         send(c, opener, show=False)
     limited = limit is not None and c["n"] >= limit
-    for m in c["msgs"]:
-        with st.chat_message(m["role"]):
-            st.write(m["text"])
+    with box:
+        for m in c["msgs"]:
+            with st.chat_message(m["role"]):
+                st.write(m["text"])
+    if prompt:
+        # bring the typing bar back into view under the newest answer
+        st.components.v1.html("""<script>
+        setTimeout(function(){ try {
+          var d = window.parent.document, el = d.querySelectorAll('[data-testid="stChatInput"]');
+          if (el.length) el[el.length-1].scrollIntoView({block:'end', behavior:'smooth'});
+        } catch(e) {} }, 250);</script>""", height=0)
     if limited:
         st.info("That's the end of the free preview. Open a skill from the menu above to start learning.")
 
@@ -1519,7 +1533,9 @@ def home_page():
     st.caption("Free: ask what we teach, get ideas, or get help choosing a skill.")
     run_chat("about", ABOUT_PROMPT, "Ask about our courses or share your idea", limit=FREE_CHAT_LIMIT)
     if PAYMENT_URL:
-        with st.expander("Check a certificate"):
+        with st.container(key="verifybox"):
+            st.markdown("### 🏅 Check a certificate")
+            st.markdown("Got a Skills Academy certificate from someone? Type its number to see if it is real.")
             cn = st.text_input("Certificate number", placeholder="SA-1A2B3C4D", key="verify_no")
             if st.button("Check", key="verify_btn"):
                 code, d = api("POST", "/cert/verify", {"id": cn})
