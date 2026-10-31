@@ -1,0 +1,244 @@
+{
+ "groups": [
+  {
+   "label": "💰 Money skills",
+   "skills": [
+    {
+     "name": "Forex trading",
+     "emoji": "📈",
+     "tagline": "Understand how currency markets work, manage risk, and practice safely.",
+     "usd": 3.1,
+     "kes": 400
+    },
+    {
+     "name": "Affiliate marketing",
+     "emoji": "🔗",
+     "tagline": "Earn commissions by recommending products people already want.",
+     "usd": 3.1,
+     "kes": 400
+    },
+    {
+     "name": "Digital marketing",
+     "emoji": "📣",
+     "tagline": "Get customers online with content, search, email and social media.",
+     "usd": 3.1,
+     "kes": 400
+    },
+    {
+     "name": "Data entry",
+     "emoji": "⌨️",
+     "tagline": "Enter, clean and organise data accurately for clients.",
+     "usd": 3.1,
+     "kes": 400
+    }
+   ],
+   "bundle": {
+    "key": "Money skills",
+    "usd": 10,
+    "kes": 1300,
+    "save": 300
+   }
+  },
+  {
+   "label": "✍️ Freelance writing",
+   "skills": [
+    {
+     "name": "Writing for freelancing",
+     "emoji": "✍️",
+     "tagline": "Write articles and web content that clients pay for.",
+     "usd": 1.9,
+     "kes": 250
+    },
+    {
+     "name": "Transcribing",
+     "emoji": "🎧",
+     "tagline": "Turn audio and video into accurate text.",
+     "usd": 1.9,
+     "kes": 250
+    },
+    {
+     "name": "Copywriting",
+     "emoji": "📝",
+     "tagline": "Write words that persuade people to act.",
+     "usd": 1.9,
+     "kes": 250
+    }
+   ],
+   "bundle": {
+    "key": "Freelance writing",
+    "usd": 4.6,
+    "kes": 600,
+    "save": 150
+   }
+  },
+  {
+   "label": "🎨 Creative skills",
+   "skills": [
+    {
+     "name": "Video editing",
+     "emoji": "🎬",
+     "tagline": "Cut, caption and polish videos people want to watch.",
+     "usd": 1.55,
+     "kes": 200
+    },
+    {
+     "name": "Graphic design",
+     "emoji": "🎨",
+     "tagline": "Design logos, posters and social media graphics.",
+     "usd": 1.55,
+     "kes": 200
+    },
+    {
+     "name": "Social media management",
+     "emoji": "📱",
+     "tagline": "Run accounts for brands: content, schedules and growth.",
+     "usd": 1.55,
+     "kes": 200
+    },
+    {
+     "name": "Advertising and ads",
+     "emoji": "📢",
+     "tagline": "Plan and run ads on Meta, Google, TikTok and more.",
+     "usd": 1.55,
+     "kes": 200
+    }
+   ],
+   "bundle": {
+    "key": "Creative skills",
+    "usd": 5,
+    "kes": 650,
+    "save": 150
+   }
+  },
+  {
+   "label": "💻 Tech skills",
+   "skills": [
+    {
+     "name": "Training AI",
+     "emoji": "🤖",
+     "tagline": "Learn how AI models are trained, evaluated and improved.",
+     "usd": 0.8,
+     "kes": 100
+    },
+    {
+     "name": "Python",
+     "emoji": "🐍",
+     "tagline": "Learn programming from your first line to real projects.",
+     "usd": 0.8,
+     "kes": 100
+    },
+    {
+     "name": "HTML",
+     "emoji": "🌐",
+     "tagline": "Build the structure of web pages.",
+     "usd": 0.8,
+     "kes": 100
+    },
+    {
+     "name": "JavaScript",
+     "emoji": "⚡",
+     "tagline": "Make web pages interactive.",
+     "usd": 0.8,
+     "kes": 100
+    },
+    {
+     "name": "CSS",
+     "emoji": "🖌️",
+     "tagline": "Style web pages so they look great on any screen.",
+     "usd": 0.8,
+     "kes": 100
+    },
+    {
+     "name": "Web development",
+     "emoji": "💻",
+     "tagline": "Build websites and web apps from scratch.",
+     "usd": 0.8,
+     "kes": 100
+    },
+    {
+     "name": "App development",
+     "emoji": "📲",
+     "tagline": "Plan, build and publish mobile apps.",
+     "usd": 0.8,
+     "kes": 100
+    },
+    {
+     "name": "Coding basics",
+     "emoji": "🧩",
+     "tagline": "Start coding from zero, no experience needed.",
+     "usd": 0.8,
+     "kes": 100
+    },
+    {
+     "name": "Cyber security",
+     "emoji": "🛡️",
+     "tagline": "Protect people and businesses from online threats.",
+     "usd": 0.8,
+     "kes": 100
+    },
+    {
+     "name": "Ethical hacking",
+     "emoji": "🕵️",
+     "tagline": "Learn legal, permission-based security testing.",
+     "usd": 0.8,
+     "kes": 100
+    }
+   ],
+   "bundle": {
+    "key": "Tech skills",
+    "usd": 6.2,
+    "kes": 800,
+    "save": 200
+   }
+  },
+  {
+   "label": "⚡ Quick tips",
+   "skills": [
+    {
+     "name": "Content creation tips",
+     "emoji": "💡",
+     "tagline": "Quick, practical tips for better videos and posts.",
+     "usd": 1.15,
+     "kes": 150
+    }
+   ]
+  }
+ ],
+ "bundles": [
+  {
+   "key": "Money skills",
+   "usd": 10,
+   "kes": 1300,
+   "count": 4,
+   "save": 300
+  },
+  {
+   "key": "Freelance writing",
+   "usd": 4.6,
+   "kes": 600,
+   "count": 3,
+   "save": 150
+  },
+  {
+   "key": "Creative skills",
+   "usd": 5,
+   "kes": 650,
+   "count": 4,
+   "save": 150
+  },
+  {
+   "key": "Tech skills",
+   "usd": 6.2,
+   "kes": 800,
+   "count": 10,
+   "save": 200
+  },
+  {
+   "key": "All skills",
+   "usd": 26,
+   "kes": 3400,
+   "count": 22,
+   "save": 900
+  }
+ ]
+}
