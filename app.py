@@ -524,6 +524,8 @@ APP_TOKEN = get_secret("APP_TOKEN")                   # same secret you set on R
 LOCAL_CODES = [c.strip() for c in get_secret("ACCESS_CODES").split(",") if c.strip()]
 LOCAL_OWNER = get_secret("OWNER_CODE")
 QUIZ_MODEL = "gemini-flash-latest"
+# Model that writes lessons. Set LESSON_MODEL in secrets (for example gemini-flash-lite-latest) to use less of your Gemini allowance.
+LESSON_MODEL = get_secret("LESSON_MODEL").strip() or QUIZ_MODEL
 
 @st.cache_resource
 def get_client():
@@ -1373,7 +1375,7 @@ def make_lesson(skill, level, item):
     )
     for _ in range(2):
         try:
-            resp = client.models.generate_content(model=QUIZ_MODEL, contents=prompt)
+            resp = client.models.generate_content(model=LESSON_MODEL, contents=prompt)
             text = (resp.text or "").strip()
             if len(text) > 1500 and "Assignment" in text and "## " in text:
                 return text
@@ -1813,9 +1815,53 @@ def admin_page():
             ss.lesson_cache = {}
             st.success("Done. The next student to open it gets a freshly written lesson.")
 
+    with st.expander("📥 Import lessons written for you"):
+        st.caption("Upload the lesson files (.json) you were given. Lessons that already exist are kept unless you tick the box.")
+        files = st.file_uploader("Lesson files (.json or .txt)", type=["json", "txt", "md"], accept_multiple_files=True, key="imp_files")
+        over = st.checkbox("Replace lessons that already exist", key="imp_over")
+        if st.button("Import these lessons", key="imp_go", type="primary") and files:
+            items, problems = [], []
+            for f in files:
+                try:
+                    raw = f.getvalue().decode("utf-8-sig")
+                    if f.name.lower().endswith(".json"):
+                        data = json.loads(raw)
+                        for lid_, txt in data["lessons"].items():
+                            items.append({"skill": data["skill"], "lesson": lid_, "text": txt})
+                    else:
+                        # Plain text: first line "SKILL: Forex trading", then each lesson starts with a line "=== Level 1: Zero · Lesson title ==="
+                        lines = raw.replace("\r\n", "\n").split("\n")
+                        sk_ = lines[0].split(":", 1)[1].strip()
+                        cur, buf = None, []
+                        for ln in lines[1:] + ["=== END ==="]:
+                            m_ = re.match(r"^\s*===\s*(.+?)\s*===\s*$", ln)
+                            if m_:
+                                if cur:
+                                    items.append({"skill": sk_, "lesson": cur, "text": "\n".join(buf).strip()})
+                                cur, buf = m_.group(1).replace(" - ", " · ") if " · " not in m_.group(1) and " - " in m_.group(1) else m_.group(1), []
+                            else:
+                                buf.append(ln)
+                except Exception:
+                    problems.append(f"Could not read {f.name}")
+            saved = skipped = 0
+            for i in range(0, len(items), 10):
+                sc, sd = api("POST", "/admin/lesson/import", {"lessons": items[i:i + 10], "overwrite": over})
+                if sc == 200:
+                    saved += sd["saved"]
+                    skipped += sd["skipped"]
+                    problems += [f"Not accepted: {x}" for x in sd["bad"]]
+                else:
+                    problems.append(sd.get("error", "Import failed."))
+                    break
+            ss.lesson_cache = {}
+            st.success(f"Imported {saved} lessons. {skipped} already existed and were kept.")
+            for pr in problems[:10]:
+                st.error(pr)
+
     with st.expander("⚡ Prepare lessons in advance (so no student waits)"):
         st.caption("Writes and saves every missing lesson now. Each click prepares a batch, so it is safe to stop and "
-                   "come back: it only does lessons that do not exist yet.")
+                   "come back: it only does lessons that do not exist yet. "
+                   f"Lessons are written with: {LESSON_MODEL}")
         pre_skill = st.selectbox("Skill", ["All skills"] + ALL_SKILLS, key="pre_skill")
         if st.button("Prepare the next batch of lessons", key="pre_go", type="primary"):
             code, d = api("POST", "/admin/lesson/list")
@@ -1829,7 +1875,7 @@ def admin_page():
                             todo.append((sk, lvl, item))
             st.write(f"{len(todo)} lessons still missing.")
             bar, made, failed, started, why = st.progress(0.0), 0, 0, time.time(), ""
-            batch = todo[:12]
+            batch = todo[:25]
             for i, (sk, lvl, item) in enumerate(batch):
                 if time.time() - started > 240:
                     break
