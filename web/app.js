@@ -2,7 +2,7 @@
 const FULL_APP = ""; // optional: your Streamlit address, for lessons until they move here (set in catalog or leave empty)
 const COLORS = [["#1E40AF","#3B82F6"],["#6D28D9","#A78BFA"],["#047857","#34D399"],["#B45309","#F59E0B"],["#BE185D","#F472B6"]];
 const $ = s => document.querySelector(s);
-const S = { token: null, me: null, cat: null, det: null, err: "", msg: "", f: {}, lt: {}, lerr: {}, load: {}, fb: {}, q: null, qerr: "" };
+const S = { token: null, me: null, cat: null, det: null, err: "", msg: "", f: {}, lt: {}, lerr: {}, load: {}, fb: {}, q: null, qerr: "", cp: {}, photo: null };
 try { S.token = localStorage.getItem("sa_token"); } catch (e) {}
 const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const usd = v => "$" + (v === Math.floor(v) ? v : v.toFixed(2));
@@ -73,10 +73,17 @@ function bundle(k) {
   const b = S.cat.bundles.find(x => x.key === k); if (!b) return "<p>Not found.</p>";
   return `<button class="link" data-act="home">← Back</button><h2>🎁 ${esc(b.key)}</h2><p>${b.count} skills together. You save ${kes(b.save)}.</p>` + payBox(b.key + " bundle", "BUNDLE:" + b.key, `${usd(b.usd)} / ${kes(b.kes)}`);
 }
+function achievements() {
+  const t = S.me.stats; if (!t) return "";
+  const pct = t.next_at ? Math.min(100, Math.round(100 * t.points / t.next_at)) : 100;
+  return `<div class="card"><h3>🏆 My achievements</h3><div class="grid"><div><b>${t.points}</b><br><span class="mut">Points</span></div><div><b>${t.rank_emoji} ${esc(t.rank)}</b><br><span class="mut">Rank</span></div></div>
+  <p>🔥 <b>${t.streak}</b> day streak</p>${t.next_rank ? `<div class="bar"><i style="width:${pct}%"></i></div><p class="mut">${t.next_at - t.points} more points to reach ${esc(t.next_rank)}. Lesson = 10, quiz level = 25, certificate = 100.</p>` : ""}
+  <div class="badges">${t.badges.map(b => `<div class="badge ${b.earned ? "on" : ""}"><div>${b.earned ? b.emoji : "🔒"}</div><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></div>`).join("")}</div></div>`;
+}
 function learning() {
   if (!S.me) return `<h2>My learning</h2><div class="card">Sign in to see your skills and progress.<a class="btn" href="#/signin">Sign in</a></div>`;
   const mine = allSkills().filter(s => own(s.name));
-  let h = `<h2>My learning</h2>` + flash();
+  let h = `<h2>My learning</h2>` + flash() + achievements();
   if (!mine.length) h += `<div class="card">You have not unlocked a skill yet.<a class="btn" href="#/">Browse skills</a></div>`;
   h += mine.map(s => { const d = (S.me.progress[s.name] || []).length, c = S.me.certs.find(x => x.skill === s.name);
     return `<div class="skill" data-act="skill" data-s="${esc(s.name)}"><span class="e">${s.emoji}</span><div><b>${esc(s.name)}</b><br><small>${d} lessons done${c ? " · 🏅 Certificate " + esc(c.id) : ""}</small></div></div>`; }).join("");
@@ -186,7 +193,13 @@ function certView(sk) {
   const back = `<button class="link" data-act="skill" data-s="${esc(sk)}">← ${esc(sk)}</button>`;
   if (!S.me || !own(sk)) return back + "<p>Unlock this skill first.</p>";
   const cert = S.me.certs.find(c => c.skill === sk);
-  if (cert) return back + `<h2>🏅 Your certificate</h2>${flash()}<div class="certbox">${certHtml(cert)}</div>
+  if (cert) {
+    if (!S.cp[sk]) {
+      if (!S.load["cp" + sk]) { S.load["cp" + sk] = 1; api("POST", "/cert/get", { skill: sk }).then(([c, d]) => { delete S.load["cp" + sk]; S.cp[sk] = c === 200 ? d.cert : { name: S.me.name }; render(); }); }
+      return back + `<div class="card">⏳ Loading your certificate...</div>`;
+    }
+  }
+  if (cert) return back + `<h2>🏅 Your certificate</h2>${flash()}${cert.has_photo ? "" : `<div class="card"><b>Your certificate needs your photo.</b>${photoBox()}<button class="btn" data-act="latephoto" data-s="${esc(sk)}">Save my photo</button></div>`}<div class="certbox">${certHtml(Object.assign({}, cert, S.cp[sk]))}</div>
     <button class="btn noprint" onclick="window.print()">🖨 Print or save as PDF</button>
     <div class="card noprint">Your certificate number is <b>${esc(cert.id)}</b>. Enter it on the Jobs tab on the main site to unlock freelance jobs. It works for your account only.</div>`;
   const done = doneSet(sk), ids = allIds(sk), nDone = ids.filter(i => done.has(i)).length, lv = S.det[sk], nPass = lv.filter(l => (qres(sk, l.name) || {}).passed).length;
@@ -194,11 +207,38 @@ function certView(sk) {
   let h = back + `<h2>🏅 Certificate</h2>${flash()}<div class="card">✅ Lessons done: <b>${nDone} of ${ids.length}</b><br>✅ Level quizzes passed: <b>${nPass} of ${lv.length}</b></div>`;
   if (!ready) return h + `<p class="mut">Finish every lesson and pass every level quiz to earn your certificate.</p>`;
   return h + `<div class="card"><b>You did it! 🎉</b><p class="mut">Type your two or three legal names exactly as they are on your ID. They go on your certificate and cannot be changed later.</p>
-    <input type="text" id="legal" placeholder="e.g. Joseph Kinyanjui Njoroge" value="${esc(S.f.legal || "")}"><button class="btn" data-act="getcert" data-s="${esc(sk)}">Get my certificate</button></div>`;
+    <input type="text" id="legal" placeholder="e.g. Joseph Kinyanjui Njoroge" value="${esc(S.f.legal || "")}">${photoBox()}
+    <label><input type="checkbox" id="agree"> I agree that my photo and names are printed on my certificate and shown when someone checks my certificate number.</label><button class="btn" data-act="getcert" data-s="${esc(sk)}">Get my certificate</button></div>`;
+}
+const GOWN = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 122" width="96" height="98"><path d="M26 120 L36 78 Q60 92 84 78 L94 120 Z" fill="#1E3A8A"/><path d="M48 82 L60 108 L72 82 Q60 90 48 82Z" fill="#F59E0B"/><rect x="52" y="68" width="16" height="14" rx="6" fill="#E8B98E"/><circle cx="60" cy="58" r="17" fill="#F1C9A5"/><path d="M52 64 Q60 71 68 64" stroke="#8B4A2B" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="54" cy="58" r="2" fill="#3B2300"/><circle cx="66" cy="58" r="2" fill="#3B2300"/><path d="M43 43 v5 q17 8 34 0 v-5 l-17 6z" fill="#1F2937"/><polygon points="60,16 102,31 60,46 18,31" fill="#111827"/><path d="M60 31 L98 33 L98 54" stroke="#F59E0B" stroke-width="2.4" fill="none"/><rect x="95" y="52" width="6" height="12" rx="2" fill="#F59E0B"/><rect x="74" y="98" width="34" height="11" rx="5.5" fill="#FFF3B0" stroke="#B8860B" stroke-width="1.5"/><rect x="87" y="98" width="8" height="11" fill="#DC2626"/></svg>`;
+function photoBox() {
+  return `<p class="mut">Add a clear, recent photo of your own face (no hats or sunglasses). It is printed on your certificate.</p>
+  <input type="file" id="pfile" accept="image/*"><img id="pprev" class="pprev" alt="" ${S.photo ? `src="${S.photo}"` : 'style="display:none"'}>`;
+}
+function shrinkPhoto(file) {
+  return new Promise(res => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const side = Math.min(img.width, img.height), c = document.createElement("canvas"); c.width = c.height = 320;
+      const sy = img.height > img.width ? (img.height - side) / 3 : 0;
+      c.getContext("2d").drawImage(img, (img.width - side) / 2, sy, side, side, 0, 0, 320, 320);
+      let q = 0.82, out = c.toDataURL("image/jpeg", q);
+      while (out.length > 140000 && q > 0.4) { q -= 0.1; out = c.toDataURL("image/jpeg", q); }
+      URL.revokeObjectURL(url); res(out);
+    };
+    img.onerror = () => res(null); img.src = url;
+  });
+}
+function gradSvg(photo) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 172" width="118" height="156" style="display:block;margin:4px auto 0"><defs><clipPath id="gpc"><circle cx="65" cy="80" r="52"/></clipPath></defs>
+<circle cx="65" cy="80" r="56" fill="#B8860B"/><image href="${photo}" x="13" y="28" width="104" height="104" preserveAspectRatio="xMidYMid slice" clip-path="url(#gpc)"/>
+<path d="M6 172 Q10 126 40 116 Q65 134 90 116 Q120 126 124 172 Z" fill="#1E3A8A"/><path d="M52 118 L65 136 L78 118 Q65 126 52 118Z" fill="#FFFFFF"/>
+<path d="M46 120 L65 172 L84 120 L78 118 L65 160 L52 118Z" fill="#F59E0B"/><path d="M30 33 Q65 52 100 33 L100 44 Q65 62 30 44Z" fill="#1F2937"/>
+<polygon points="65,4 120,23 65,42 10,23" fill="#111827"/><path d="M65 23 L112 26 L112 60" stroke="#F59E0B" stroke-width="2.6" fill="none"/><rect x="108.5" y="58" width="7" height="14" rx="2" fill="#F59E0B"/></svg>`;
 }
 function certHtml(c) {
   const date = new Date(c.ts * 1000).toLocaleDateString("en-GB", { timeZone: "Africa/Nairobi", day: "2-digit", month: "long", year: "numeric" });
-  return `<div class="cert"><div class="cs">✦ ✦ ✦</div><div class="ca">SKILLS ACADEMY</div><div class="ct">Certificate of Completion</div><div class="cl"></div>
+  return `<div class="cert"><div class="cs">✦ ✦ ✦</div><div>${c.photo ? gradSvg(c.photo) : GOWN}</div><div class="ca">SKILLS ACADEMY</div><div class="ct">Certificate of Completion</div><div class="cl"></div>
   <div class="cg">🎉 Congratulations! 🎉</div><div class="cm">This certificate is proudly presented to</div><div class="cn">${esc(c.name)}</div>
   <div class="cm">for completing every lesson and passing every level quiz in</div><div class="cp">${esc(c.skill)}</div>
   <div class="cm small">Well done on your hard work, discipline and dedication. Keep learning and keep growing!</div>
@@ -266,7 +306,16 @@ document.addEventListener("click", async e => {
     if (c === 200) S.fb[t.dataset.k] = d.text; else S.fb[t.dataset.k] = "**" + (d.error || "Could not get feedback.") + "**";
     render();
   }
-  else if (a === "getcert") { S.f.legal = val("legal"); t.disabled = true; const [c, d] = await api("POST", "/cert/issue", { skill: t.dataset.s, legal_name: S.f.legal }); if (c === 200) { S.me = d.me; S.msg = "Congratulations! Your certificate is ready."; } else S.err = d.error || "Could not issue the certificate."; render(); }
+  else if (a === "latephoto") {
+    if (!S.photo) { S.err = "Please choose your photo first."; render(); return; }
+    const [c, d] = await api("POST", "/cert/photo", { skill: t.dataset.s, photo: S.photo });
+    if (c === 200) { S.me = d.me; delete S.cp[t.dataset.s]; S.photo = null; S.msg = "Photo saved."; } else S.err = d.error || "Could not save the photo."; render();
+  }
+  else if (a === "getcert") {
+    S.f.legal = val("legal");
+    if (!S.photo) { S.err = "Please add your photo first. Certificates are published with a real photo of the student."; render(); return; }
+    if (!$("#agree").checked) { S.err = "Please tick the box to agree."; render(); return; }
+    t.disabled = true; const [c, d] = await api("POST", "/cert/issue", { skill: t.dataset.s, legal_name: S.f.legal, photo: S.photo }); if (c === 200) { S.me = d.me; S.photo = null; delete S.cp[t.dataset.s]; S.msg = "Congratulations! Your certificate is ready."; } else S.err = d.error || "Could not issue the certificate."; render(); }
   else if (a === "login") { t.disabled = true; S.f.email = val("l_email"); const [c, d] = await api("POST", "/login", { email: val("l_email"), password: val("l_pw") }); afterAuth(c, d); }
   else if (a === "signup") { t.disabled = true; S.f = { name: val("s_name"), email: val("s_email"), adult: $("#s_adult").checked }; const [c, d] = await api("POST", "/signup", { name: val("s_name"), email: val("s_email"), password: val("s_pw"), adult: $("#s_adult").checked, alerts: $("#s_alerts").checked }); afterAuth(c, d); }
   else if (a === "sendcode") { S.fe = val("f_email"); const [c, d] = await api("POST", "/forgot", { email: S.fe }); S.mode = "forgot"; if (c === 200) S.msg = d.message || "If that email has an account, a code was sent."; else S.err = d.error || "Could not send the code."; render(); }
@@ -281,7 +330,8 @@ document.addEventListener("click", async e => {
   }
 });
 document.addEventListener("change", async e => {
-  const t = e.target; if (t.dataset.act !== "alerts" && t.dataset.act !== "reminders") return;
+  const t = e.target;
+  if (t.id === "pfile" && t.files && t.files[0]) { S.photo = await shrinkPhoto(t.files[0]); const pv = $("#pprev"); if (pv && S.photo) { pv.src = S.photo; pv.style.display = "block"; } else if (!S.photo) { S.err = "That picture could not be read. Try another photo."; render(); } return; } if (t.dataset.act !== "alerts" && t.dataset.act !== "reminders") return;
   if (t.dataset.act === "alerts") await api("POST", "/alerts", { alerts: t.checked });
   if (t.dataset.act === "reminders") await api("POST", "/reminders", { reminders: t.checked });
   const [c, me] = await api("POST", "/me"); if (c === 200) S.me = me;

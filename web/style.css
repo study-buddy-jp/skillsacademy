@@ -41,3 +41,8 @@ textarea{width:100%;padding:12px;border:1px solid #CBD5E1;border-radius:10px;fon
 .cert .cn{font-size:2rem;font-style:italic;font-weight:700;color:#7C2D12;margin:8px 0;font-family:'Brush Script MT','Segoe Script',cursive,Georgia,serif}
 .cert .cp{display:inline-block;margin:10px 0;padding:8px 22px;border-radius:999px;background:linear-gradient(135deg,#B8860B,#FFD966,#B8860B);color:#3B2300;font-size:1.2rem;font-weight:800}
 .cert .cd{font-weight:700;margin-top:14px}
+.badges{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.badge{background:#E2E8F0;color:#64748B;border-radius:14px;padding:10px;text-align:center;filter:grayscale(1);opacity:.75}
+.badge div{font-size:1.5rem}.badge small{display:block;font-size:.72rem}.badge.on{background:linear-gradient(135deg,#F59E0B,#FCD34D);color:#3B2300;filter:none;opacity:1}
+.cert svg{margin-top:4px}
+.pprev{display:block;width:120px;height:120px;object-fit:cover;border-radius:50%;margin:8px 0;border:3px solid #B8860B}
+.cphoto{width:104px;height:104px;object-fit:cover;border-radius:50%;border:4px solid #B8860B;box-shadow:0 3px 10px rgba(0,0,0,.25);margin:6px 0 2px}
