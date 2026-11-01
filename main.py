@@ -1325,6 +1325,33 @@ def admin_lesson_list(email, b):
     return jsonify(have=[f"{r['skill']}|{r['lesson']}" for r in rows])
 
 
+@app.post("/admin/lesson/import")
+@need_trusted
+@need_admin
+def admin_lesson_import(email, b):
+    """Owner-only: load lessons written elsewhere. Each must be a real lesson of a real skill and look like a full lesson."""
+    items, overwrite = b.get("lessons"), bool(b.get("overwrite"))
+    if not isinstance(items, list) or not (1 <= len(items) <= 30):
+        return jsonify(error="Send between 1 and 30 lessons at a time."), 400
+    saved, skipped, bad = 0, 0, []
+    for it in items:
+        skill, lesson, text = (it or {}).get("skill"), ((it or {}).get("lesson") or "")[:200], (it or {}).get("text")
+        if skill not in ALL_SKILLS or lesson not in lesson_ids(skill) or not isinstance(text, str) \
+                or not (1500 <= len(text) <= 20000) or "Assignment" not in text:
+            bad.append(f"{skill} | {lesson}")
+            continue
+        lid = f"{skill}|{lesson}"
+        have = db_select("lessons", {"id": f"eq.{lid}", "select": "id"})
+        if have and not overwrite:
+            skipped += 1
+            continue
+        if have:
+            db_delete("lessons", {"id": lid})
+        db_insert("lessons", {"id": lid, "skill": skill, "lesson": lesson, "text": text, "ts": now()})
+        saved += 1
+    return jsonify(saved=saved, skipped=skipped, bad=bad)
+
+
 @app.post("/admin/lesson/reset")
 @need_admin
 def admin_lesson_reset(email, b):
