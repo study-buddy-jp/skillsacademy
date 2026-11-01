@@ -276,6 +276,47 @@ def entitlements(email):
     return owned
 
 
+def _day(ts):
+    return int((int(ts) + 3 * 3600) // 86400)    # Nairobi day number
+
+
+def streak_of(days):
+    """Days in a row of learning, counting back from today (or yesterday, so the streak is not lost until a day is missed)."""
+    today = _day(now())
+    cur = today if today in days else today - 1
+    n = 0
+    while cur in days:
+        n += 1
+        cur -= 1
+    return n
+
+
+RANKS = [(0, "Starter", "🌱"), (50, "Learner", "📘"), (200, "Achiever", "🏅"), (500, "Pro", "⭐"), (1000, "Master", "👑")]
+BADGES = [
+    ("first_lesson", "🚀", "First step", "Finish your first lesson", lambda a: a["lessons"] >= 1),
+    ("lessons_10", "📚", "Bookworm", "Finish 10 lessons", lambda a: a["lessons"] >= 10),
+    ("lessons_50", "🧠", "Brainpower", "Finish 50 lessons", lambda a: a["lessons"] >= 50),
+    ("quiz_pass", "✅", "Quiz passer", "Pass a level quiz", lambda a: a["levels"] >= 1),
+    ("perfect", "💯", "Perfect score", "Get every answer right in a quiz", lambda a: a["perfect"]),
+    ("collector", "🎒", "Skill collector", "Unlock 3 skills", lambda a: a["skills"] >= 3),
+    ("streak3", "🔥", "On fire", "Learn 3 days in a row", lambda a: a["streak"] >= 3),
+    ("streak7", "⚡", "Unstoppable", "Learn 7 days in a row", lambda a: a["streak"] >= 7),
+    ("certified", "🎓", "Graduate", "Earn your first certificate", lambda a: a["certs"] >= 1),
+    ("certified3", "🏆", "Triple graduate", "Earn 3 certificates", lambda a: a["certs"] >= 3),
+    ("job_ready", "💼", "Job ready", "Unlock the job board", lambda a: a["jobs"]),
+]
+
+
+def achievements(lessons, levels, perfect, skills, certs, jobs, streak):
+    a = {"lessons": lessons, "levels": levels, "perfect": perfect, "skills": skills, "certs": certs, "jobs": jobs, "streak": streak}
+    points = lessons * 10 + levels * 25 + certs * 100
+    rank = [r for r in RANKS if points >= r[0]][-1]
+    nxt = next((r for r in RANKS if r[0] > points), None)
+    return {"points": points, "rank": rank[1], "rank_emoji": rank[2], "streak": streak,
+            "next_rank": nxt[1] if nxt else None, "next_at": nxt[0] if nxt else None,
+            "badges": [{"id": b[0], "emoji": b[1], "name": b[2], "desc": b[3], "earned": bool(b[4](a))} for b in BADGES]}
+
+
 def build_me(email):
     user = db_select("users", {"email": f"eq.{email}", "select": "email,name,alerts,reminders,last_skill,last_lesson"})[0]
     pay_rows = db_select("payments", {"email": f"eq.{email}", "status": "eq.paid",
@@ -285,10 +326,20 @@ def build_me(email):
     for r in pay_rows:
         owned.update(expand(r["skill"]))
     progress = {}
-    for r in db_select("progress", {"email": f"eq.{email}", "select": "skill,lesson"}):
+    active_days, lessons_done = set(), 0
+    for r in db_select("progress", {"email": f"eq.{email}", "select": "skill,lesson,done_ts"}):
         progress.setdefault(r["skill"], []).append(r["lesson"])
-    quiz = {}
-    for r in db_select("quiz_results", {"email": f"eq.{email}", "select": "skill,level,score,total,passed"}):
+        lessons_done += 1
+        if r.get("done_ts"):
+            active_days.add(_day(r["done_ts"]))
+    quiz, perfect, passed_levels = {}, False, set()
+    for r in db_select("quiz_results", {"email": f"eq.{email}", "select": "skill,level,score,total,passed,ts"}):
+        if r.get("ts"):
+            active_days.add(_day(r["ts"]))
+        if r["total"] and r["score"] == r["total"]:
+            perfect = True
+        if r["passed"]:
+            passed_levels.add((r["skill"], r["level"]))
         cur = quiz.setdefault(r["skill"], {}).get(r["level"])
         ratio = r["score"] / r["total"] if r["total"] else 0
         if cur is None or ratio > cur["ratio"]:
@@ -296,12 +347,16 @@ def build_me(email):
                                             "passed": bool(r["passed"]) or bool(cur and cur["passed"])}
         elif r["passed"]:
             cur["passed"] = True
-    certs = db_select("certificates", {"email": f"eq.{email}", "select": "id,skill,ts"})
+    certs = db_select("certificates", {"email": f"eq.{email}", "select": "id,skill,ts,name,photo"})
+    for c_ in certs:
+        c_["has_photo"] = bool(c_.pop("photo", None))
     jobs_unlocked = is_admin(email) or bool(db_select("job_access", {"email": f"eq.{email}", "select": "email"}))
     receipts = [{"skill": r["skill"], "amount": r["amount"], "receipt": r.get("receipt") or "",
                  "ts": r["created_ts"], "note": r.get("result_desc") or ""}
                 for r in pay_rows if r["amount"] and r["amount"] > 0][:20]
+    stats = achievements(lessons_done, len(passed_levels), perfect, len(owned), len(certs), jobs_unlocked, streak_of(active_days))
     return {
+        "stats": stats,
         "email": user["email"], "name": user["name"], "alerts": bool(user["alerts"]),
         "is_admin": is_admin(email), "skills": sorted(owned), "progress": progress,
         "quiz": quiz, "certs": certs, "receipts": receipts, "jobs_unlocked": jobs_unlocked,
@@ -928,6 +983,23 @@ def quiz_submit(email, b):
     return jsonify(passed=passed, me=build_me(email))
 
 
+PHOTO_RE = re.compile(r"^data:image/jpeg;base64,([A-Za-z0-9+/=]+)$")
+
+
+def valid_photo(data):
+    """A small JPEG sent by the app (it shrinks the picture first). We check the size and that it really is a JPEG."""
+    if not isinstance(data, str) or len(data) > 220000:
+        return False
+    m = PHOTO_RE.match(data)
+    if not m:
+        return False
+    try:
+        raw = base64.b64decode(m.group(1), validate=True)
+    except Exception:
+        return False
+    return 3000 <= len(raw) <= 160000 and raw[:3] == b"\xff\xd8\xff" and raw[-2:] == b"\xff\xd9"
+
+
 @app.post("/cert/issue")
 @need_user
 def cert_issue(email, b):
@@ -939,6 +1011,8 @@ def cert_issue(email, b):
     existing = db_select("certificates", {"email": f"eq.{email}", "skill": f"eq.{skill}", "select": "*"})
     if existing:
         return jsonify(cert=existing[0], me=build_me(email))
+    if not valid_photo(b.get("photo")):
+        return jsonify(error="Please add a clear photo of your face. It is printed on your certificate."), 400
     legal = re.sub(r"\s+", " ", (b.get("legal_name") or "")).strip()
     words = legal.split(" ")
     if not (2 <= len(words) <= 3) or not all(re.fullmatch(r"[A-Za-z][A-Za-z'.\-]{1,29}", w) for w in words):
@@ -950,16 +1024,42 @@ def cert_issue(email, b):
                                                             "passed": "eq.true", "select": "level"})}
     if not all(l in passed for l in levels):
         return jsonify(error="Pass every level quiz first."), 400
-    cert = {"id": "SA-" + uid()[:8].upper(), "email": email, "name": legal, "skill": skill, "ts": now()}
+    cert = {"id": "SA-" + uid()[:8].upper(), "email": email, "name": legal, "skill": skill, "ts": now(), "photo": b.get("photo")}
     db_insert("certificates", cert)
+    cert.pop("photo", None)
     return jsonify(cert=cert, me=build_me(email))
+
+
+@app.post("/cert/get")
+@need_user
+def cert_get(email, b):
+    """The student's own certificate with its photo."""
+    rows = db_select("certificates", {"email": f"eq.{email}", "skill": f"eq.{b.get('skill')}", "select": "id,name,skill,ts,photo"})
+    if not rows:
+        return jsonify(error="No certificate yet."), 404
+    return jsonify(cert=rows[0])
+
+
+@app.post("/cert/photo")
+@need_user
+def cert_photo(email, b):
+    """For certificates issued before photos were required: add the photo once. It cannot be swapped afterwards."""
+    rows = db_select("certificates", {"email": f"eq.{email}", "skill": f"eq.{b.get('skill')}", "select": "id,photo"})
+    if not rows:
+        return jsonify(error="No certificate yet."), 404
+    if rows[0].get("photo"):
+        return jsonify(error="Your certificate already has a photo."), 409
+    if not valid_photo(b.get("photo")):
+        return jsonify(error="Please add a clear photo of your face."), 400
+    db_update("certificates", {"id": rows[0]["id"]}, {"photo": b.get("photo")})
+    return jsonify(ok=True, me=build_me(email))
 
 
 @app.post("/cert/verify")
 @need_app
 def cert_verify():
     cid = (body().get("id") or "").strip().upper()
-    rows = db_select("certificates", {"id": f"eq.{cid}", "select": "id,name,skill,ts"}) if cid else []
+    rows = db_select("certificates", {"id": f"eq.{cid}", "select": "id,name,skill,ts,photo"}) if cid else []
     if not rows:
         return jsonify(error="No certificate with that number."), 404
     return jsonify(cert=rows[0])
