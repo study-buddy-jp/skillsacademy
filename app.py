@@ -23,7 +23,13 @@ st.markdown("""
 #MainMenu, footer, header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
 [data-testid="stStatusWidget"], .stDeployButton, [class*="viewerBadge"], [class*="_profileContainer"],
 [class*="_profilePreview"], [class*="StyledProfile"], [data-testid="appCreatorAvatar"] { display: none !important; visibility: hidden !important; }
-.stApp { background: #F3F7FF; }
+.stApp { background: linear-gradient(180deg,#C9DBFF 0%,#DCD3FF 100%); background-attachment: fixed; }
+/* Dark text everywhere, even when the laptop is in dark mode, so nothing disappears into the background. */
+.stApp, .stApp [data-testid="stMarkdownContainer"], .stApp [data-testid="stMarkdownContainer"] p,
+.stApp [data-testid="stMarkdownContainer"] li, .stApp label, .stApp [data-testid="stWidgetLabel"] p { color:#0F172A; }
+.stApp [data-testid="stCaptionContainer"], .stApp [data-testid="stCaptionContainer"] p { color:#334155; }
+.stApp [data-testid="stExpander"] { background:#FFFFFF; border-radius:14px; }
+.stApp [data-testid="stExpander"] * { color:#0F172A; }
 .block-container { max-width: 1100px; padding-top: 1rem; }
 div[data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 0.5rem !important; }
 div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] { min-width: 0 !important; }
