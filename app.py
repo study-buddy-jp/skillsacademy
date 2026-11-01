@@ -542,7 +542,7 @@ ss = st.session_state
 for _k, _v in {"open_group": None, "page": "home", "track": None, "bundle": None, "token": None, "me": None,
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
                "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None,
-               "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None}.items():
+               "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None, "cert_full": {}}.items():
     ss.setdefault(_k, _v)
 
 ABOUT_PROMPT = (
@@ -1004,7 +1004,22 @@ def quizzes_tab(name):
             ss.quiz_result[qkey] = {"attempt": attempt, "answers": idx, "score": score}
             st.rerun()
 
-def certificate_html(name, skill, cid, ts):
+GOWN_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 122" width="96" height="98"><path d="M26 120 L36 78 Q60 92 84 78 L94 120 Z" fill="#1E3A8A"/><path d="M48 82 L60 108 L72 82 Q60 90 48 82Z" fill="#F59E0B"/><rect x="52" y="68" width="16" height="14" rx="6" fill="#E8B98E"/><circle cx="60" cy="58" r="17" fill="#F1C9A5"/><path d="M52 64 Q60 71 68 64" stroke="#8B4A2B" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="54" cy="58" r="2" fill="#3B2300"/><circle cx="66" cy="58" r="2" fill="#3B2300"/><path d="M43 43 v5 q17 8 34 0 v-5 l-17 6z" fill="#1F2937"/><polygon points="60,16 102,31 60,46 18,31" fill="#111827"/><path d="M60 31 L98 33 L98 54" stroke="#F59E0B" stroke-width="2.4" fill="none"/><rect x="95" y="52" width="6" height="12" rx="2" fill="#F59E0B"/><rect x="74" y="98" width="34" height="11" rx="5.5" fill="#FFF3B0" stroke="#B8860B" stroke-width="1.5"/><rect x="87" y="98" width="8" height="11" fill="#DC2626"/></svg>'''
+
+def grad_svg(photo, uid="g"):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 172" width="124" height="164" style="display:block;margin:4px auto 0 auto;">'
+            f'<defs><clipPath id="{uid}c"><circle cx="65" cy="80" r="52"/></clipPath></defs>'
+            '<circle cx="65" cy="80" r="56" fill="#B8860B"/>'
+            f'<image href="{photo}" x="13" y="28" width="104" height="104" preserveAspectRatio="xMidYMid slice" clip-path="url(#{uid}c)"/>'
+            '<path d="M6 172 Q10 126 40 116 Q65 134 90 116 Q120 126 124 172 Z" fill="#1E3A8A"/>'
+            '<path d="M52 118 L65 136 L78 118 Q65 126 52 118Z" fill="#FFFFFF"/>'
+            '<path d="M46 120 L65 172 L84 120 L78 118 L65 160 L52 118Z" fill="#F59E0B"/>'
+            '<path d="M30 33 Q65 52 100 33 L100 44 Q65 62 30 44Z" fill="#1F2937"/>'
+            '<polygon points="65,4 120,23 65,42 10,23" fill="#111827"/>'
+            '<path d="M65 23 L112 26 L112 60" stroke="#F59E0B" stroke-width="2.6" fill="none"/><rect x="108.5" y="58" width="7" height="14" rx="2" fill="#F59E0B"/>'
+            '</svg>')
+
+def certificate_html(name, skill, cid, ts, photo=None):
     date = datetime.fromtimestamp(int(ts), EAT).strftime("%d %B %Y")
     gold = "linear-gradient(135deg,#B8860B,#FFD966,#B8860B)"
     confetti = ("radial-gradient(circle at 8% 12%,#F59E0B 0 4px,transparent 5px),"
@@ -1018,6 +1033,7 @@ def certificate_html(name, skill, cid, ts):
         f'<div style="background:#FFFBEB;background-image:{confetti};border:3px solid #1E3A8A;border-radius:12px;'
         'padding:30px 22px 26px 22px;text-align:center;color:#1E3A8A;position:relative;">'
         '<div style="font-size:1.6rem;letter-spacing:6px;color:#B8860B;">✦ ✦ ✦</div>'
+        + (grad_svg(photo, "gp") if photo else f'<div style="margin-top:2px;">{GOWN_SVG}</div>') +
         f'<div style="font-size:.95rem;letter-spacing:4px;font-weight:700;margin-top:4px;">{html.escape(APP_NAME.upper())}</div>'
         '<div style="font-size:2.1rem;font-weight:800;margin:10px 0 2px 0;color:#1E3A8A;">Certificate of Completion</div>'
         f'<div style="height:4px;width:140px;margin:8px auto 14px auto;border-radius:4px;background:{gold};"></div>'
@@ -1040,17 +1056,68 @@ def certificate_html(name, skill, cid, ts):
         f'<div style="flex:1;text-align:center;"><div style="font-weight:700;">{html.escape(APP_NAME)}</div>'
         '<div style="border-top:2px solid #1E3A8A;margin:4px 14px 0 14px;padding-top:2px;font-size:.8rem;color:#64748B;">Academy team</div></div>'
         '</div>'
-        f'<div style="margin-top:16px;font-size:.8rem;color:#64748B;">Certificate no. <b>{html.escape(cid)}</b> · '
-        'Check it on our home page under "Check a certificate"</div>'
+        f'<div style="margin-top:16px;font-size:.8rem;color:#64748B;">Certificate no. <b>{html.escape(cid)}</b></div>'
         '<div style="font-size:1.6rem;letter-spacing:6px;color:#B8860B;margin-top:6px;">✦ ✦ ✦</div>'
         '</div></div>'
     )
+
+def prep_photo(raw):
+    """Shrink a picked or taken photo to a small square JPEG so it is quick to send and store. Returns a data URL or None."""
+    try:
+        from PIL import Image, ImageOps
+        import io, base64
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        w, h = im.size
+        side = min(w, h)
+        im = im.crop(((w - side) // 2, (h - side) // 3 if h > w else 0, (w - side) // 2 + side, ((h - side) // 3 if h > w else 0) + side))
+        im = im.resize((320, 320))
+        for q in (82, 70, 58, 46):
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=q)
+            if len(buf.getvalue()) <= 110000:
+                break
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return None
+
+def photo_picker(key):
+    """Upload or take a photo. Returns the prepared data URL or None."""
+    st.markdown("**Your photo**")
+    st.caption("Add a clear, recent photo of your own face (no hats or sunglasses). It is printed on your certificate and shown when "
+               "someone checks your certificate number.")
+    up = st.file_uploader("Upload a photo", type=["jpg", "jpeg", "png"], key=f"{key}_up")
+    cam = st.camera_input("Or take a photo now", key=f"{key}_cam")
+    pick = up or cam
+    if not pick:
+        return None
+    data = prep_photo(pick.getvalue())
+    if not data:
+        st.error("That picture could not be read. Please try another photo.")
+        return None
+    st.image(pick, width=140, caption="This is how it will look")
+    return data
 
 def certificate_tab(name):
     done, total, passed, levels = skill_progress(name)
     cert = next((c for c in (ss.me or {}).get("certs", []) if c["skill"] == name), None)
     if cert:
-        card = certificate_html(cert.get("name") or ss.me["name"], name, cert["id"], cert["ts"])
+        full = ss.cert_full.get(name)
+        if full is None:
+            _c, _d = api("POST", "/cert/get", {"skill": name})
+            full = _d.get("cert") if _c == 200 else {}
+            ss.cert_full[name] = full
+        if not cert.get("has_photo"):
+            st.warning("Your certificate needs your photo. Add it now so it can be published.")
+            ph = photo_picker(f"late_{name}")
+            if ph and st.button("Save my photo", key=f"late_save_{name}", type="primary"):
+                code, d = api("POST", "/cert/photo", {"skill": name, "photo": ph})
+                if code == 200:
+                    update_me(d)
+                    ss.cert_full.pop(name, None)
+                    st.rerun()
+                else:
+                    st.error(d.get("error", "Could not save the photo."))
+        card = certificate_html(cert.get("name") or full.get("name") or ss.me["name"], name, cert["id"], cert["ts"], full.get("photo"))
         st.markdown(card, unsafe_allow_html=True)
         doc = ("<!doctype html><html><head><meta charset='utf-8'><title>Certificate</title></head>"
                "<body style='background:#F3F7FF;padding:30px;'>" + card + "</body></html>")
@@ -1065,15 +1132,24 @@ def certificate_tab(name):
         st.markdown("**Your name on the certificate**")
         legal = st.text_input("Your two or three legal names, as on your ID", value=ss.me["name"], key=f"legal_{name}")
         st.caption("Check the spelling. Your certificate cannot be changed after it is issued.")
+        photo = photo_picker(f"cert_{name}")
+        agree = st.checkbox("I agree that my photo and names are printed on my certificate and shown when someone checks my certificate number.",
+                            key=f"agree_{name}")
         if st.button("🏅 Get my certificate", key=f"cert_{name}", type="primary"):
             _, lessons = get_details(name)
-            code, d = api("POST", "/cert/issue", {"skill": name, "lessons": lesson_ids(name), "levels": list(lessons),
-                                                  "legal_name": legal})
-            if code == 200:
-                update_me(d)
-                st.rerun()
+            if not photo:
+                st.error("Please add your photo first. Certificates are published with a real photo of the student.")
+            elif not agree:
+                st.error("Please tick the box to agree.")
             else:
-                st.error(d.get("error", "Could not issue the certificate."))
+                code, d = api("POST", "/cert/issue", {"skill": name, "lessons": lesson_ids(name), "levels": list(lessons),
+                                                      "legal_name": legal, "photo": photo})
+                if code == 200:
+                    update_me(d)
+                    ss.cert_full.pop(name, None)
+                    st.rerun()
+                else:
+                    st.error(d.get("error", "Could not issue the certificate."))
     else:
         st.info("Finish every lesson (mark each one complete) and pass every level quiz to earn your certificate.")
 
@@ -1550,6 +1626,12 @@ def home_page():
                 if code == 200:
                     c = d["cert"]
                     st.success(f"Valid. {c['name']} completed {c['skill']} on {fmt_ts(c['ts'])[:11]}.")
+                    if c.get("photo"):
+                        try:
+                            import base64 as _b64
+                            st.image(_b64.b64decode(c["photo"].split(",", 1)[1]), width=120, caption=c["name"])
+                        except Exception:
+                            pass
                 else:
                     st.error(d.get("error", "Could not check right now."))
 
@@ -1577,6 +1659,25 @@ def learning_page():
             c1.caption(f"{d} of {t} lessons · {p} of {lv} quizzes passed")
             if c2.button("Open", key=f"open_{s}", use_container_width=True):
                 go("skill", track=s)
+    stt = ss.me.get("stats")
+    if stt:
+        st.markdown("### 🏆 My achievements")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Points", stt["points"])
+        c2.metric("Rank", f"{stt['rank_emoji']} {stt['rank']}")
+        c3.metric("Day streak", f"🔥 {stt['streak']}")
+        if stt.get("next_rank"):
+            st.progress(min(1.0, stt["points"] / stt["next_at"]))
+            st.caption(f"{stt['next_at'] - stt['points']} more points to reach {stt['next_rank']}. Lesson = 10 points, quiz level passed = 25, certificate = 100.")
+        cells = []
+        for b in stt["badges"]:
+            bg = "linear-gradient(135deg,#F59E0B,#FCD34D)" if b["earned"] else "#E2E8F0"
+            col = "#3B2300" if b["earned"] else "#64748B"
+            cells.append(f'<div style="flex:1 1 140px;background:{bg};color:{col};border-radius:14px;padding:10px;text-align:center;'
+                         f'{"" if b["earned"] else "filter:grayscale(1);opacity:.75;"}">'
+                         f'<div style="font-size:1.6rem;">{b["emoji"] if b["earned"] else "🔒"}</div>'
+                         f'<div style="font-weight:800;">{html.escape(b["name"])}</div><div style="font-size:.78rem;">{html.escape(b["desc"])}</div></div>')
+        st.markdown('<div style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px 0;">' + "".join(cells) + "</div>", unsafe_allow_html=True)
     certs = ss.me.get("certs", [])
     if certs:
         st.markdown("### 🏅 My certificates")
