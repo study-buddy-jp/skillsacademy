@@ -515,6 +515,8 @@ def fmt_ts(ts):
 
 
 def display_name(skill):
+    if skill.startswith("PROD:"):
+        return (ss.get("prod_titles") or {}).get(skill[5:], "your purchase")
     return f"the {skill[7:]} bundle" if skill.startswith("BUNDLE:") else skill
 
 
@@ -550,7 +552,8 @@ ss = st.session_state
 for _k, _v in {"open_group": None, "page": "home", "track": None, "bundle": None, "token": None, "me": None,
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
                "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None,
-               "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None, "cert_full": {}}.items():
+               "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None, "cert_full": {}, "store": None, "prod_titles": {},
+               "admin_products": None}.items():
     ss.setdefault(_k, _v)
 
 ABOUT_PROMPT = (
@@ -664,7 +667,7 @@ if not ss.get("restored"):
         else:
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
-    if _pg in ("learning", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
+    if _pg in ("learning", "store", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
         if _pg in ("learning", "jobs", "admin") and not ss.me:
             _pg = None
         if _pg:
@@ -821,7 +824,7 @@ def card_mode():
     except Exception:
         return ""
 
-def payment_box(name, kes):
+def payment_box(name, kes, usd=None):
     if not PAYMENT_URL:
         code_box(name, expanded=True)
         return
@@ -852,6 +855,9 @@ def payment_box(name, kes):
                         refresh_me()
                         if name.startswith("BUNDLE:"):
                             go("learning")
+                        if name.startswith("PROD:"):
+                            ss.store = None
+                            go("store")
                         st.rerun()
                     if d.get("status") == "failed":
                         st.error(d.get("message") or "The payment was not completed.")
@@ -862,7 +868,7 @@ def payment_box(name, kes):
     mode = card_mode()
     if mode:
         st.caption("Outside Kenya, or prefer a card? Pay with Visa or Mastercard.")
-        usd_price = BUNDLES[name[7:]][0] if name.startswith("BUNDLE:") else price_of(name)[0]
+        usd_price = usd if usd is not None else (BUNDLES[name[7:]][0] if name.startswith("BUNDLE:") else price_of(name)[0])
         picks = [("KES", f"💳 Card · KES {kes:,}"), ("USD", f"💳 Card · {fmt_usd(usd_price)}")] if mode == "BOTH" else \
                 [(mode, "💳 Pay with card")]
         cols = st.columns(len(picks))
@@ -892,6 +898,9 @@ def payment_box(name, kes):
                             refresh_me()
                             if name.startswith("BUNDLE:"):
                                 go("learning")
+                            if name.startswith("PROD:"):
+                                ss.store = None
+                                go("store")
                             st.rerun()
                         if d.get("status") == "failed":
                             st.error(d.get("message") or "The card payment was not completed.")
@@ -1841,6 +1850,101 @@ def account_page():
                 else:
                     st.error(d.get("error", "Could not create the account."))
 
+KIND_EMOJI = {"Template pack": "🗂️", "Ebook or PDF guide": "📘", "Code template": "💻", "Prompt pack": "✨",
+              "Video course": "🎬", "Printable or planner": "🖨️", "Other": "📦"}
+
+def open_product(pid, key):
+    if st.button("⬇️ Open / download", key=key, type="primary", use_container_width=True):
+        code, d = api("POST", "/store/get", {"id": pid})
+        if code == 200 and d.get("url"):
+            st.link_button("➡️ Tap here to get it", d["url"], use_container_width=True)
+            st.caption("This link works for a short time. If it expires, tap the button again.")
+        else:
+            st.error(d.get("error", "Could not open it."))
+
+def store_page():
+    st.markdown("## 🛍️ Digital store")
+    st.caption("Templates, ebooks, code kits, prompt packs, video courses and printables. Pay once, download any time.")
+    if not PAYMENT_URL:
+        st.info("The store is not switched on yet.")
+        return
+    if st.button("Refresh", key="store_refresh") or ss.get("store") is None:
+        code, d = api("POST", "/store/list")
+        ss.store = d.get("products", []) if code == 200 else []
+        ss.prod_titles = {p["id"]: p["title"] for p in ss.store}
+    items = ss.store or []
+    if not items:
+        st.info("New products are coming soon. Check back later.")
+        return
+    receipt_banner()
+    kinds = ["All"] + sorted({p["kind"] for p in items})
+    pick = st.radio("Show", kinds, horizontal=True, key="store_kind", label_visibility="collapsed")
+    mine = [p for p in items if p["owned"]]
+    if mine and pick == "All":
+        st.markdown("#### ✅ Your purchases")
+        for p in mine:
+            with st.container(border=True):
+                st.markdown(f"{KIND_EMOJI.get(p['kind'], '📦')} **{p['title']}**")
+                open_product(p["id"], f"op_{p['id']}")
+        st.markdown("#### More products")
+    for p in items:
+        if p["owned"] or (pick != "All" and p["kind"] != pick):
+            continue
+        with st.container(border=True):
+            st.markdown(f"{KIND_EMOJI.get(p['kind'], '📦')} **{p['title']}**")
+            st.caption(f"{p['kind']} · {fmt_usd(p['price_usd'])} / KES {p['price_kes']:,}")
+            if p["description"]:
+                st.write(p["description"])
+            with st.expander("Buy this"):
+                payment_box(f"PROD:{p['id']}", p["price_kes"], usd=p["price_usd"])
+
+def admin_store():
+    with st.expander("🛍️ Store products (templates, ebooks, courses...)"):
+        if st.button("Load my products", key="ap_load") or ss.get("admin_products") is None:
+            code, d = api("POST", "/admin/product/list")
+            ss.admin_products = d.get("products", []) if code == 200 else []
+            ss.admin_kinds = d.get("kinds", ["Other"]) if code == 200 else ["Other"]
+        kinds = ss.get("admin_kinds") or ["Other"]
+        st.markdown("**Add a product**")
+        t = st.text_input("Title", key="ap_title", placeholder="Budget planner (Google Sheets)")
+        k = st.selectbox("Type", kinds, key="ap_kind")
+        dsc = st.text_area("Short description", key="ap_desc", height=80)
+        c1, c2 = st.columns(2)
+        pk = c1.number_input("Price in KES", min_value=10, max_value=100000, value=300, step=10, key="ap_kes")
+        pu = c2.number_input("Price in USD (0 = automatic)", min_value=0.0, max_value=1000.0, value=0.0, step=0.5, key="ap_usd")
+        link = st.text_input("Link to the product (Google Drive, Dropbox, YouTube/Vimeo...)", key="ap_link",
+                             placeholder="https://...  (leave empty if you upload a file below)")
+        up = st.file_uploader("Or upload a file (up to 15 MB)", key="ap_file")
+        st.caption("Buyers only see the link or file after paying. For videos use an unlisted YouTube or Vimeo link.")
+        if st.button("Save product", key="ap_save", type="primary"):
+            payload = {"title": t, "kind": k, "description": dsc, "price_kes": int(pk), "price_usd": float(pu), "link_url": link}
+            if up is not None:
+                import base64 as _b64
+                payload["file_b64"] = _b64.b64encode(up.getvalue()).decode()
+                payload["file_name"] = up.name
+            code, d = api("POST", "/admin/product/save", payload)
+            if code == 200:
+                st.success("Saved. It is in the store now.")
+                ss.admin_products = None
+                ss.store = None
+            else:
+                st.error(d.get("error", "Could not save."))
+        for p in ss.get("admin_products") or []:
+            with st.container(border=True):
+                st.markdown(f"{KIND_EMOJI.get(p['kind'], '📦')} **{p['title']}** · KES {p['price_kes']:,} / {fmt_usd(p['price_usd'])} · {p['sales']} sold"
+                            + ("" if p["active"] else " · 🚫 hidden"))
+                a, b_ = st.columns(2)
+                if a.button("Hide / show", key=f"aph_{p['id']}"):
+                    api("POST", "/admin/product/toggle", {"id": p["id"]})
+                    ss.admin_products = None
+                    ss.store = None
+                    st.rerun()
+                if b_.button("Delete", key=f"apd_{p['id']}"):
+                    api("POST", "/admin/product/delete", {"id": p["id"]})
+                    ss.admin_products = None
+                    ss.store = None
+                    st.rerun()
+
 def jobs_page():
     st.markdown("## 💼 Freelance job board")
     if not PAYMENT_URL or not signed_in():
@@ -1945,6 +2049,7 @@ def admin_page():
                 api("POST", "/admin/job/delete", {"id": j["id"]})
                 ss.jobs = None
                 st.rerun()
+    admin_store()
     st.markdown("#### Skill videos")
     st.caption("Upload your video to YouTube as Unlisted, then paste its link here. Students see it only after they unlock that skill.")
     vs = st.selectbox("Skill", ALL_SKILLS, key="vid_skill")
@@ -2083,7 +2188,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-nav = [("home", "🏠 Home"), ("learning", "📚 My learning"), ("jobs", "💼 Jobs"),
+nav = [("home", "🏠 Home"), ("learning", "📚 My learning"), ("store", "🛍️ Store"), ("jobs", "💼 Jobs"),
        ("account", f"👤 {ss.me['name'].split()[0]}" if signed_in() else "👤 Sign in")]
 if signed_in() and ss.me.get("is_admin"):
     nav.append(("admin", "🛠 Admin"))
@@ -2195,6 +2300,8 @@ elif page == "bundle" and ss.bundle:
     bundle_page(ss.bundle)
 elif page == "learning":
     learning_page()
+elif page == "store":
+    store_page()
 elif page == "jobs":
     jobs_page()
 elif page == "account":
