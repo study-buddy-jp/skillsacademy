@@ -238,7 +238,7 @@ function gradSvg(photo) {
 }
 function certHtml(c) {
   const date = new Date(c.ts * 1000).toLocaleDateString("en-GB", { timeZone: "Africa/Nairobi", day: "2-digit", month: "long", year: "numeric" });
-  return `<div class="cert"><div class="cs">✦ ✦ ✦</div><div>${c.photo ? gradSvg(c.photo) : GOWN}</div><div class="ca">SKILLS ACADEMY</div><div class="ct">Certificate of Completion</div><div class="cl"></div>
+  return `<div class="cert"><div class="cs">✦ ✦ ✦</div><div>${c.photo ? gradSvg(c.photo) : GOWN}</div><div><img class="clogo" src="logo.png" alt="Skills Academy"></div><div class="ct">Certificate of Completion</div><div class="cl"></div>
   <div class="cg">🎉 Congratulations! 🎉</div><div class="cm">This certificate is proudly presented to</div><div class="cn">${esc(c.name)}</div>
   <div class="cm">for completing every lesson and passing every level quiz in</div><div class="cp">${esc(c.skill)}</div>
   <div class="cm small">Well done on your hard work, discipline and dedication. Keep learning and keep growing!</div>
