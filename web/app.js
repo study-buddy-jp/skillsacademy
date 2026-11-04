@@ -53,16 +53,16 @@ function group(i) {
   if (g.bundle) h += `<button class="btn" data-act="bundle" data-k="${esc(g.bundle.key)}">🎁 All ${g.skills.length} together: ${usd(g.bundle.usd)} / ${kes(g.bundle.kes)} (save ${kes(g.bundle.save)})</button>`;
   return h;
 }
-function payBox(label, item, price) {
+function payBox(label, item, price, usdAmt, kesAmt) {
   if (!S.me) return `<div class="card"><h3>${esc(label)} ${price}</h3><p class="mut">Create a free account or sign in to pay.</p><a class="btn" href="#/signin">Sign in or create account</a></div>`;
   return `<div class="card"><h3>Unlock ${esc(label)} for ${price}</h3>${flash()}<label>M-Pesa phone number<input type="tel" id="phone" placeholder="0712345678" autocomplete="tel"></label>
-  <button class="btn" data-act="pay" data-item="${esc(item)}" id="paybtn">Pay with M-Pesa</button><div id="paystat" class="mut">You will get a prompt on your phone. Enter your M-Pesa PIN to finish.</div></div>`;
+  <button class="btn" data-act="pay" data-item="${esc(item)}" id="paybtn">Pay with M-Pesa</button>${S.card ? `<p class="mut">Outside Kenya, or prefer a card? Visa or Mastercard.</p>` + (S.card === "BOTH" ? `<button class="btn alt" data-act="card" data-cur="KES" data-item="${esc(item)}">💳 Card · ${kes(kesAmt)}</button><button class="btn alt" data-act="card" data-cur="USD" data-item="${esc(item)}">💳 Card · ${usd(usdAmt)}</button>` : `<button class="btn alt" data-act="card" data-cur="${S.card}" data-item="${esc(item)}">💳 Pay with card</button>`) : ""}<div id="paystat" class="mut">You will get a prompt on your phone. Enter your M-Pesa PIN to finish.</div></div>`;
 }
 function skill(n) {
   const s = findSkill(n); if (!s) return "<p>Not found.</p>";
   let h = `<button class="link" data-act="home">← Back</button><h2>${s.emoji} ${esc(s.name)}</h2><p>${esc(s.tagline)}</p>`;
   if (own(n)) h += outline(n);
-  else h += payBox(s.name, s.name, `${usd(s.usd)} / ${kes(s.kes)}`);
+  else h += payBox(s.name, s.name, `${usd(s.usd)} / ${kes(s.kes)}`, s.usd, s.kes);
   return h;
 }
 function lessonsLink(n) {
@@ -71,7 +71,7 @@ function lessonsLink(n) {
 }
 function bundle(k) {
   const b = S.cat.bundles.find(x => x.key === k); if (!b) return "<p>Not found.</p>";
-  return `<button class="link" data-act="home">← Back</button><h2>🎁 ${esc(b.key)}</h2><p>${b.count} skills together. You save ${kes(b.save)}.</p>` + payBox(b.key + " bundle", "BUNDLE:" + b.key, `${usd(b.usd)} / ${kes(b.kes)}`);
+  return `<button class="link" data-act="home">← Back</button><h2>🎁 ${esc(b.key)}</h2><p>${b.count} skills together. You save ${kes(b.save)}.</p>` + payBox(b.key + " bundle", "BUNDLE:" + b.key, `${usd(b.usd)} / ${kes(b.kes)}`, b.usd, b.kes);
 }
 function achievements() {
   const t = S.me.stats; if (!t) return "";
@@ -321,6 +321,13 @@ document.addEventListener("click", async e => {
   else if (a === "sendcode") { S.fe = val("f_email"); const [c, d] = await api("POST", "/forgot", { email: S.fe }); S.mode = "forgot"; if (c === 200) S.msg = d.message || "If that email has an account, a code was sent."; else S.err = d.error || "Could not send the code."; render(); }
   else if (a === "reset") { const [c, d] = await api("POST", "/reset", { email: val("f_email"), code: val("f_code"), password: val("f_pw") }); if (c === 200) { S.mode = "in"; S.msg = "Password changed. Please sign in."; } else S.err = d.error || "Could not reset the password."; render(); }
   else if (a === "signout") { await api("POST", "/logout"); store(null); S.me = null; nav("#/"); render(); }
+  else if (a === "card") {
+    t.disabled = true; $("#paystat").textContent = "Opening the secure card page...";
+    const [c, d] = await api("POST", "/pay/card", { skill: t.dataset.item, back: "app", currency: t.dataset.cur });
+    if (c === 200 && d.already_paid) { const [c2, me] = await api("POST", "/me"); if (c2 === 200) S.me = me; S.msg = "You already own this."; nav("#/learning"); render(); }
+    else if (c === 200 && d.url) { try { localStorage.setItem("sa_ref", d.checkout_id); } catch (e) {} location.href = d.url; }
+    else { S.err = d.error || "Could not start the card payment."; render(); }
+  }
   else if (a === "pay") {
     t.disabled = true; $("#paystat").textContent = "Sending the M-Pesa prompt...";
     const [c, d] = await api("POST", "/pay", { skill: t.dataset.item, phone: val("phone") });
@@ -344,5 +351,16 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
   S.cat = await (await fetch("catalog.json")).json();
   S.det = await (await fetch("details.json")).json();
   if (S.token) { const [c, me] = await api("POST", "/me"); if (c === 200) S.me = me; else if (c === 401) store(null); }
+  try { const h = await fetch("/health").then(r => r.json()); S.card = h.card_ready ? (h.card_currency || "KES") : ""; } catch (e) {}
   render();
+  let ref = ""; try { ref = localStorage.getItem("sa_ref") || ""; } catch (e) {}
+  if (ref && S.me) { try { localStorage.removeItem("sa_ref"); } catch (e) {} pollCard(ref); }
 })();
+async function pollCard(ref) {
+  for (let i = 0; i < 20; i++) {
+    const [c, d] = await api("GET", "/status/" + ref);
+    if (c === 200 && d.status === "paid") { const [c2, me] = await api("POST", "/me"); if (c2 === 200) S.me = me; S.msg = "Payment received. You can start learning now."; nav("#/learning"); render(); return; }
+    if (c === 200 && d.status === "failed") { S.err = d.message || "The card payment did not go through."; render(); return; }
+    await new Promise(r => setTimeout(r, 3000));
+  }
+}
