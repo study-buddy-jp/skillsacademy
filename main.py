@@ -55,6 +55,9 @@ MAIL_FROM_NAME = env("MAIL_FROM_NAME", "Skills Academy")
 CRON_KEY = env("CRON_KEY")                  # secret for the daily reminder link (optional)
 GEMINI_API_KEY = env("GEMINI_API_KEY")        # lets the phone app write lessons and quizzes
 GEMINI_MODEL = env("GEMINI_MODEL", "gemini-flash-latest")
+PAYSTACK_SECRET = env("PAYSTACK_SECRET_KEY")   # sk_live_... or sk_test_... from the Paystack dashboard
+CARD_CURRENCY = env("CARD_CURRENCY", "KES").upper()   # KES (default) or USD, if USD is switched on in Paystack
+PAYSTACK = "https://api.paystack.co"
 APP_URL = env("APP_URL")                    # your Streamlit address, used in emails
 
 # ---- Skills and prices (must match app.py; the server decides every price) ----
@@ -84,6 +87,17 @@ for _s in QUICK:
     PRICES_KES[_s] = 150
 for _k, _v in BUNDLE_KES.items():
     PRICES_KES["BUNDLE:" + _k] = _v
+
+# Card prices in US dollars (used only when CARD_CURRENCY=USD). Must match the dollar prices shown in the app.
+USD_GROUP = {"Money skills": 3.10, "Freelance writing": 1.90, "Creative skills": 1.55, "Tech skills": 0.80, "Quick": 1.15}
+BUNDLE_USD = {"Money skills": 10, "Freelance writing": 4.60, "Creative skills": 5, "Tech skills": 6.20, "All skills": 26}
+PRICES_USD = {}
+for _grp, _lst in (("Money skills", MONEY), ("Freelance writing", WRITING), ("Creative skills", CREATIVE),
+                   ("Tech skills", TECH), ("Quick", QUICK)):
+    for _s in _lst:
+        PRICES_USD[_s] = USD_GROUP[_grp]
+for _k, _v in BUNDLE_USD.items():
+    PRICES_USD["BUNDLE:" + _k] = _v
 
 
 def expand(skill):
@@ -492,7 +506,8 @@ def health():
     missing = [name for name, value in needed.items() if not value]
     return jsonify(ok=not missing, missing=missing, test_mode=bool(TEST_AMOUNT),
                    admin_email_set=bool(ADMIN_EMAIL), owner_code_set=bool(OWNER_CODE),
-                   gift_codes=len(ACCESS_CODES), job_emails_ready=email_enabled())
+                   gift_codes=len(ACCESS_CODES), job_emails_ready=email_enabled(), card_ready=bool(PAYSTACK_SECRET),
+                   card_currency=CARD_CURRENCY)
 
 
 # ---------------- The installable web app ----------------
@@ -827,6 +842,113 @@ def callback(token):
     return jsonify(ResultCode=0, ResultDesc="Accepted")
 
 
+# ---------------- Card payments (Paystack) ----------------
+def card_price(skill, cur=None):
+    """(currency, amount in the smallest unit). The server always decides the price."""
+    cur = cur or ("KES" if CARD_CURRENCY == "BOTH" else CARD_CURRENCY)
+    if cur == "USD":
+        return "USD", int(round(PRICES_USD[skill] * 100))
+    return "KES", int(PRICES_KES[skill]) * 100
+
+
+def paystack_call(method, path, payload=None):
+    r = requests.request(method, PAYSTACK + path, json=payload, timeout=25,
+                         headers={"Authorization": f"Bearer {PAYSTACK_SECRET}"})
+    return r.json()
+
+
+@app.post("/pay/card")
+@need_user
+def pay_card(email, b):
+    skill = b.get("skill")
+    if not PAYSTACK_SECRET:
+        return jsonify(error="Card payments are not switched on yet."), 503
+    if skill not in PRICES_KES:
+        return jsonify(error="Unknown skill."), 400
+    back = "app" if b.get("back") == "app" else "paid"
+    want = (b.get("currency") or "").upper()
+    if CARD_CURRENCY == "BOTH":
+        cur_want = want if want in ("KES", "USD") else "KES"
+    else:
+        cur_want = CARD_CURRENCY if CARD_CURRENCY in ("KES", "USD") else "KES"
+    try:
+        owned = entitlements(email)
+        if all(s in owned for s in expand(skill)):
+            return jsonify(already_paid=True)
+        since = now() - 600
+        recent = db_select("payments", {"email": f"eq.{email}", "phone": "like.card*", "created_ts": f"gte.{since}",
+                                        "select": "checkout_id"})
+        if len(recent) >= 5:
+            return jsonify(error="Too many attempts. Please wait a few minutes and try again."), 429
+        cur, amount = card_price(skill, cur_want)
+        ref = "SA" + uid()[:16].upper()
+        callback_url = f"{PUBLIC_URL}/app/#/learning" if back == "app" else f"{PUBLIC_URL}/paid"
+        data = paystack_call("POST", "/transaction/initialize", {
+            "email": email, "amount": amount, "currency": cur, "reference": ref,
+            "callback_url": callback_url, "metadata": {"skill": skill},
+        })
+    except Exception:
+        app.logger.exception("Could not start card payment")
+        return jsonify(error="Could not reach the card service. Please try again."), 502
+    if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
+        app.logger.error("Paystack rejected: %s", data)
+        return jsonify(error="The card payment could not start. Please try again."), 502
+    db_insert("payments", {"checkout_id": ref, "phone": "card-usd" if cur == "USD" else "card", "skill": skill, "amount": int(PRICES_KES[skill]),
+                           "status": "pending", "created_ts": now(), "email": email})
+    return jsonify(checkout_id=ref, url=data["data"]["authorization_url"], currency=cur)
+
+
+def settle_card(ref):
+    """Ask Paystack what happened to this payment and record it. Safe to call many times."""
+    rows = db_select("payments", {"checkout_id": f"eq.{ref}", "select": "*"})
+    if not rows or not str(rows[0].get("phone")).startswith("card") or rows[0]["status"] != "pending":
+        return
+    row = rows[0]
+    data = paystack_call("GET", f"/transaction/verify/{ref}")
+    d = data.get("data") or {}
+    if not data.get("status"):
+        return
+    st_ = d.get("status")
+    if st_ == "success":
+        cur, amount = card_price(row["skill"], "USD" if row["phone"] == "card-usd" else "KES")
+        if d.get("currency") != cur or int(d.get("amount") or 0) < amount:
+            db_update("payments", {"checkout_id": ref}, {"status": "failed", "result_desc": "Amount paid was too low"})
+            return
+        db_update("payments", {"checkout_id": ref}, {"status": "paid", "result_desc": "Paid by card",
+                                                      "receipt": "PS-" + ref})
+    elif st_ in ("failed", "reversed"):
+        db_update("payments", {"checkout_id": ref}, {"status": "failed", "result_desc": "The card payment was not completed."})
+
+
+@app.post("/paystack/webhook")
+def paystack_webhook():
+    raw = request.get_data()
+    sig = request.headers.get("x-paystack-signature", "")
+    good = hmac.new(PAYSTACK_SECRET.encode(), raw, hashlib.sha512).hexdigest() if PAYSTACK_SECRET else ""
+    if not PAYSTACK_SECRET or not hmac.compare_digest(sig, good):
+        return "", 401
+    try:
+        ev = json.loads(raw or b"{}")
+    except ValueError:
+        ev = {}
+    ref = ((ev.get("data") or {}) if isinstance(ev, dict) else {}).get("reference")
+    if ev.get("event") == "charge.success" and ref:
+        try:
+            settle_card(ref)
+        except Exception:
+            app.logger.exception("Could not record card payment")
+    return "", 200
+
+
+@app.get("/paid")
+def paid_page():
+    return ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            "<body style='font-family:sans-serif;text-align:center;padding:40px 20px;color:#1E3A8A'>"
+            "<h2>Thank you!</h2><p>If your payment went through, your skill unlocks in a few seconds.</p>"
+            "<p>Go back to the Skills Academy tab. You can close this one.</p>"
+            + (f"<p><a href='{esc(APP_URL)}'>Open Skills Academy</a></p>" if APP_URL else "") + "</body>")
+
+
 @app.get("/status/<checkout_id>")
 @need_app
 def status(checkout_id):
@@ -834,6 +956,15 @@ def status(checkout_id):
     if not rows:
         return jsonify(error="Not found"), 404
     row = rows[0]
+
+    if row["status"] == "pending" and str(row.get("phone")).startswith("card"):
+        try:
+            settle_card(checkout_id)
+            row = db_select("payments", {"checkout_id": f"eq.{checkout_id}", "select": "*"})[0]
+        except Exception:
+            app.logger.exception("Card verify failed")
+        return jsonify(status=row["status"], skill=row["skill"], amount=row["amount"],
+                       receipt=row.get("receipt") or "", message=row.get("result_desc") or "")
 
     # If the confirmation has not arrived yet (for example the service was asleep),
     # ask M-Pesa directly.
