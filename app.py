@@ -812,6 +812,15 @@ def code_box(name, expanded=False):
                     ss.local_fails += 1
                     st.error(f"That code is not valid. {max(0, 3 - ss.local_fails)} attempt(s) left.")
 
+@st.cache_data(ttl=300, show_spinner=False)
+def card_mode():
+    """"" when cards are off, otherwise KES, USD or BOTH (from the service)."""
+    try:
+        h = requests.get(f"{PAYMENT_URL}/health", timeout=8).json()
+        return (h.get("card_currency") or "KES") if h.get("card_ready") else ""
+    except Exception:
+        return ""
+
 def payment_box(name, kes):
     if not PAYMENT_URL:
         code_box(name, expanded=True)
@@ -850,6 +859,46 @@ def payment_box(name, kes):
                 else:
                     st.warning("We have not received your payment yet. If money was deducted, open 'Already paid?' below in a minute.")
 
+    mode = card_mode()
+    if mode:
+        st.caption("Outside Kenya, or prefer a card? Pay with Visa or Mastercard.")
+        usd_price = BUNDLES[name[7:]][0] if name.startswith("BUNDLE:") else price_of(name)[0]
+        picks = [("KES", f"💳 Card · KES {kes:,}"), ("USD", f"💳 Card · {fmt_usd(usd_price)}")] if mode == "BOTH" else \
+                [(mode, "💳 Pay with card")]
+        cols = st.columns(len(picks))
+        for col, (cur, label) in zip(cols, picks):
+            if col.button(label, key=f"card_{cur}_{name}", use_container_width=True):
+                ss.card_try = (name, cur)
+        if ss.get("card_try") and ss.card_try[0] == name:
+            cur = ss.card_try[1]
+            ss.card_try = None
+            code, data = api("POST", "/pay/card", {"skill": name, "currency": cur})
+            if code != 200:
+                st.error(data.get("error", "Card payment could not start."))
+            elif data.get("already_paid"):
+                refresh_me()
+                st.rerun()
+            else:
+                checkout_id = data["checkout_id"]
+                st.link_button("➡️ Open the secure card page", data["url"], type="primary")
+                st.info("Pay on the secure page that opens, then come back here. This page unlocks your skill by itself.")
+                with st.spinner("Waiting for your card payment..."):
+                    for _ in range(100):
+                        time.sleep(3)
+                        _, d = api("GET", f"/status/{checkout_id}")
+                        if d.get("status") == "paid":
+                            ss.flash = {"skill": name, "receipt": d.get("receipt", ""), "amount": d.get("amount", kes),
+                                        "ts": int(time.time())}
+                            refresh_me()
+                            if name.startswith("BUNDLE:"):
+                                go("learning")
+                            st.rerun()
+                        if d.get("status") == "failed":
+                            st.error(d.get("message") or "The card payment was not completed.")
+                            break
+                    else:
+                        st.warning("We have not received your payment yet. If money was taken, wait a minute and refresh this page.")
+
     with st.expander("Already paid? Restore your access"):
         rp = st.text_input("Phone number you paid with", key=f"rp_{name}")
         rr = st.text_input("M-Pesa confirmation code (from your SMS)", key=f"rr_{name}")
@@ -872,9 +921,9 @@ def receipt_banner(context=None):
     with st.container(border=True):
         st.success(f"🎉 Payment received. You unlocked {display_name(f['skill'])}.")
         st.markdown(
-            f"**Receipt:** KES {int(f['amount']):,} · M-Pesa code **{f['receipt'] or 'sent by SMS'}** · {fmt_ts(f['ts'])}"
+            f"**Receipt:** KES {int(f['amount']):,} · payment code **{f['receipt'] or 'sent by SMS'}** · {fmt_ts(f['ts'])}"
         )
-        st.caption("Keep your M-Pesa code. You can also find this receipt under My learning.")
+        st.caption("Keep your payment code. You can also find this receipt under My learning.")
         nxt = [s for s in RELATED.get(f["skill"], []) if not owned(s)][:3]
         if nxt:
             st.markdown("**What to learn next**")
