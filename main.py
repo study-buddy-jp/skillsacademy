@@ -374,6 +374,9 @@ def email_enabled():
 def send_email(to, subject, html):
     if not email_enabled():
         return False
+    if PUBLIC_URL:
+        html = (f'<div style="text-align:center;margin-bottom:12px"><img src="{PUBLIC_URL}/app/logo.png" '
+                f'alt="{esc(MAIL_FROM_NAME)}" height="56" style="height:56px"></div>' + html)
     try:
         r = requests.post(
             "https://api.brevo.com/v3/smtp/email",
