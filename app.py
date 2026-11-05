@@ -1643,6 +1643,17 @@ def home_page():
                 ".st-key-tile_skills button *{color:#1E3A8A !important;font-weight:800;}"
                 ".st-key-tile_store button *{color:#92400E !important;font-weight:800;}"
                 "</style>", unsafe_allow_html=True)
+    st.markdown("### 🔥 In demand right now")
+    st.caption("Skills clients and employers are hiring for in 2026.")
+    pop = ["Training AI", "Video editing", "Python", "Cyber security", "Digital marketing", "Graphic design"]
+    for r in range(0, len(pop), 3):
+        for col, t in zip(st.columns(3), pop[r:r + 3]):
+            with col.container(border=True):
+                st.markdown(f"**{EMOJI[t]} {t}**")
+                st.caption(TAGLINES.get(t, ""))
+                st.caption(f"{fmt_usd(price_of(t)[0])} / KES {price_of(t)[1]}")
+                if st.button("View", key=f"pop_{t}", use_container_width=True):
+                    go("skill", track=t)
     t1, t2 = st.columns(2)
     with t1.container(key="tile_skills"):
         st.markdown("### 📚 Learn a skill")
@@ -1654,15 +1665,6 @@ def home_page():
         st.markdown("Templates, ebooks, planners, prompt packs and code kits. Pay once and download.")
         if st.button("Open the store", key="tile_st_btn", use_container_width=True):
             go("store")
-    st.markdown("### ⭐ Popular skills")
-    pop = ["Python", "Affiliate marketing", "Digital marketing", "Graphic design", "Web development", "Writing for freelancing"]
-    for r in range(0, len(pop), 3):
-        for col, t in zip(st.columns(3), pop[r:r + 3]):
-            with col.container(border=True):
-                st.markdown(f"**{EMOJI[t]} {t}**")
-                st.caption(f"{fmt_usd(price_of(t)[0])} / KES {price_of(t)[1]}")
-                if st.button("View", key=f"pop_{t}", use_container_width=True):
-                    go("skill", track=t)
     if PAYMENT_URL:
         if ss.get("store") is None:
             code, d = api("POST", "/store/list")
