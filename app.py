@@ -66,7 +66,7 @@ h1, h2, h3 { color: #1E3A8A; }
 
 # ---------- Menu and prices ----------
 GROUPS = {
-    "💰 Money skills": ["Forex trading", "Affiliate marketing", "Digital marketing", "Data entry"],
+    "💰 Money skills": ["Affiliate marketing", "Digital marketing", "Data entry"],
     "✍️ Freelance writing": ["Writing for freelancing", "Transcribing", "Copywriting"],
     "🎨 Creative skills": ["Video editing", "Graphic design", "Social media management", "Advertising and ads"],
     "💻 Tech skills": ["Training AI", "Python", "HTML", "JavaScript", "CSS", "Web development",
@@ -75,7 +75,7 @@ GROUPS = {
 }
 # Kenya shillings for each skill. The dollar price is worked out from it (about KES 129 to the dollar).
 SKILL_KES = {
-    "Forex trading": 500, "Affiliate marketing": 400, "Digital marketing": 400, "Data entry": 300,
+    "Affiliate marketing": 400, "Digital marketing": 400, "Data entry": 300,
     "Writing for freelancing": 300, "Transcribing": 250, "Copywriting": 350,
     "Video editing": 400, "Graphic design": 400, "Social media management": 300, "Advertising and ads": 300,
     "Training AI": 300, "Python": 350, "HTML": 150, "JavaScript": 250, "CSS": 150, "Web development": 350,
@@ -87,7 +87,7 @@ def usd_of(kes):
 QUICK = set(GROUPS["⚡ Quick tips"])
 
 EMOJI = {
-    "Forex trading": "📈", "Affiliate marketing": "🔗",
+    "Affiliate marketing": "🔗",
     "Digital marketing": "📣", "Data entry": "⌨️",
     "Writing for freelancing": "✍️", "Transcribing": "🎧", "Copywriting": "📝",
     "Video editing": "🎬", "Graphic design": "🎨",
@@ -98,7 +98,6 @@ EMOJI = {
     "Content creation tips": "💡",
 }
 TAGLINES = {
-    "Forex trading": "Understand how currency markets work, manage risk, and practice safely.",
     "Affiliate marketing": "Earn commissions by recommending products people already want.",
     "Digital marketing": "Get customers online with content, search, email and social media.",
     "Data entry": "Enter, clean and organise data accurately for clients.",
@@ -128,16 +127,6 @@ def _d(poss, l1, l2, l3, l4):
     return {"possibilities": poss, "lessons": dict(zip(LEVELS, [l1, l2, l3, l4]))}
 
 DETAILS = {
-    "Forex trading": _d(
-        ["Understand how currency markets work and why prices move",
-         "Learn to read charts and basic price patterns",
-         "Practise risk management and position sizing on a demo account",
-         "Build a trading journal and a rules-based plan",
-         "Explore careers around markets: analysis, education, fintech support"],
-        ["What forex is: pairs, pips and lots", "How brokers work and how to spot scams", "Opening and using a demo account"],
-        ["Reading candlestick charts", "Support, resistance and trends", "Risk per trade and stop losses"],
-        ["Building a written trading plan", "Economic news and market sessions", "Journaling and reviewing your trades"],
-        ["Trading psychology and discipline", "Backtesting a strategy on a demo account", "Protecting your capital and knowing when to stop"]),
     "Affiliate marketing": _d(
         ["Recommend products and earn a commission per sale or lead",
          "Build a niche audience on TikTok, YouTube, Instagram or a blog",
@@ -462,7 +451,6 @@ PAY = {
 }
 
 RELATED = {
-    "Forex trading": ["Affiliate marketing", "Content creation tips", "Data entry"],
     "Affiliate marketing": ["Digital marketing", "Content creation tips", "Copywriting"],
     "Digital marketing": ["Social media management", "Advertising and ads", "Copywriting"],
     "Data entry": ["Transcribing", "Writing for freelancing", "Python"],
@@ -489,9 +477,9 @@ RELATED = {
 # Bundles: (US dollars, Kenya shillings). The server holds the real prices.
 GROUP_KEY = {"💰 Money skills": "Money skills", "✍️ Freelance writing": "Freelance writing",
              "🎨 Creative skills": "Creative skills", "💻 Tech skills": "Tech skills"}
-BUNDLES = {"Money skills": (usd_of(1300), 1300), "Freelance writing": (usd_of(700), 700),
+BUNDLES = {"Money skills": (usd_of(900), 900), "Freelance writing": (usd_of(700), 700),
            "Creative skills": (usd_of(1100), 1100), "Tech skills": (usd_of(2200), 2200),
-           "All skills": (usd_of(5400), 5400)}
+           "All skills": (usd_of(5000), 5000)}
 ALL_SKILLS = [t for items in GROUPS.values() for t in items]
 EAT = timezone(timedelta(hours=3))
 
@@ -569,9 +557,6 @@ ABOUT_PROMPT = (
 
 def special_rules(track):
     p = ""
-    if track == "Forex trading":
-        p += ("Teach concepts and risk management only. Do not give trade signals, buy or sell calls or predictions. "
-              "Remind learners that most retail traders lose money and to practise on demo accounts. ")
     if track in ("Ethical hacking", "Cyber security"):
         p += ("Teach only legal, defensive and permission-based security. Never help attack, access or damage "
               "anyone else's systems, accounts or data, and never write malware or working exploits. "
@@ -587,11 +572,6 @@ def coach_prompt(track, lesson=None, text=None):
         "If it is relevant, warn learners about scams that ask them to pay first. "
         "Use Kenyan examples (KES, M-Pesa, Nairobi and local businesses) where natural. "
     )
-    if track == "Forex trading":
-        p += (
-            "Teach concepts and risk management only. Do not give trade signals, buy or sell calls or predictions. "
-            "Remind learners that most retail traders lose money and to practise on demo accounts. "
-        )
     if track in ("Ethical hacking", "Cyber security"):
         p += (
             "Teach only legal, defensive and permission-based security. Never help attack, access or damage "
@@ -1233,9 +1213,7 @@ def sales_page(name):
         st.write("Full details for this skill are coming soon.")
     if not is_quick:
         st.markdown("### What it can pay")
-        if name == "Forex trading":
-            st.warning("Forex trading is risky and most retail traders lose money. We teach concepts, risk management and demo practice. We do not give trading signals or promise profits. Most people should not expect income from it.")
-        else:
+        if True:
             pay = PAY.get(name)
             if pay:
                 st.markdown(f"**In Kenya:** {pay['kenya']}")
@@ -1306,13 +1284,7 @@ def build_scenes(name):
                + " ".join(p.rstrip(".") + "." for p in poss[:4]),
     })
     if not quick:
-        if name == "Forex trading":
-            sc.append({"title": "An honest word on money",
-                       "bullets": ["Risky: most retail traders lose money", "We teach concepts and risk management",
-                                   "Practise on a demo account", "No signals. No promises."],
-                       "say": "Let me be honest about money. Forex trading is risky, and most retail traders lose money. "
-                              "We teach how markets work, risk management and demo practice. We never give signals or promise profit."})
-        else:
+        if True:
             d = PAY[name]
             sc.append({"title": "What it can pay",
                        "bullets": [first_sentence(d["kenya"]), first_sentence(d["world"]), "Estimates, not promises"],
@@ -1674,7 +1646,7 @@ def home_page():
     t1, t2 = st.columns(2)
     with t1.container(key="tile_skills"):
         st.markdown("### 📚 Learn a skill")
-        st.markdown("22 skills, from Python and Forex to design and writing. Lessons, quizzes and a certificate.")
+        st.markdown("21 skills, from Python and web design to writing and marketing. Lessons, quizzes and a certificate.")
         if st.button("Browse skills", key="tile_sk_btn", use_container_width=True):
             go("skills")
     with t2.container(key="tile_store"):
@@ -1683,7 +1655,7 @@ def home_page():
         if st.button("Open the store", key="tile_st_btn", use_container_width=True):
             go("store")
     st.markdown("### ⭐ Popular skills")
-    pop = ["Python", "Forex trading", "Digital marketing", "Graphic design", "Web development", "Writing for freelancing"]
+    pop = ["Python", "Affiliate marketing", "Digital marketing", "Graphic design", "Web development", "Writing for freelancing"]
     for r in range(0, len(pop), 3):
         for col, t in zip(st.columns(3), pop[r:r + 3]):
             with col.container(border=True):
@@ -1998,6 +1970,44 @@ def admin_store():
                 ss.store = None
             else:
                 st.error(d.get("error", "Could not save."))
+        st.markdown("---")
+        st.markdown("**Bulk import (many products in one go)**")
+        st.caption("Upload one zip that has a manifest.json and the product files. Products whose title already exists are skipped.")
+        bz = st.file_uploader("Import zip", type=["zip"], key="ap_bulk")
+        if bz is not None and st.button("Import all products", key="ap_bulk_go", type="primary"):
+            import zipfile, io, base64 as _b64
+            try:
+                zf = zipfile.ZipFile(io.BytesIO(bz.getvalue()))
+                items = json.loads(zf.read("manifest.json").decode("utf-8"))
+            except Exception:
+                st.error("That zip has no readable manifest.json.")
+                items = []
+            have = {(p["title"] or "").strip().lower() for p in (ss.get("admin_products") or [])}
+            bar = st.progress(0.0)
+            for i, it in enumerate(items):
+                title = (it.get("title") or "").strip()
+                if title.lower() in have:
+                    st.info(f"Skipped (already in store): {title}")
+                else:
+                    payload = {"title": title, "kind": it.get("kind", "Other"), "description": it.get("description", ""),
+                               "price_kes": int(it.get("price_kes", 300)), "price_usd": float(it.get("price_usd", 0)),
+                               "link_url": it.get("link_url", "")}
+                    fn = it.get("file")
+                    try:
+                        if fn:
+                            payload["file_b64"] = _b64.b64encode(zf.read(fn)).decode()
+                            payload["file_name"] = os.path.basename(fn)
+                    except KeyError:
+                        st.error(f"File missing in zip for: {title}")
+                        continue
+                    code, d = api("POST", "/admin/product/save", payload)
+                    if code == 200:
+                        st.success(f"Added: {title}")
+                    else:
+                        st.error(f"{title}: {d.get('error', 'could not save')}")
+                bar.progress((i + 1) / max(1, len(items)))
+            ss.admin_products = None
+            ss.store = None
         for p in ss.get("admin_products") or []:
             with st.container(border=True):
                 st.markdown(f"{KIND_EMOJI.get(p['kind'], '📦')} **{p['title']}** · KES {p['price_kes']:,} / {fmt_usd(p['price_usd'])} · {p['sales']} sold"
@@ -2179,7 +2189,7 @@ def admin_skills():
                         for lid_, txt in data["lessons"].items():
                             items.append({"skill": data["skill"], "lesson": lid_, "text": txt})
                     else:
-                        # Plain text: first line "SKILL: Forex trading", then each lesson starts with a line "=== Level 1: Zero · Lesson title ==="
+                        # Plain text: first line "SKILL: Python", then each lesson starts with a line "=== Level 1: Zero · Lesson title ==="
                         lines = raw.replace("\r\n", "\n").split("\n")
                         sk_ = lines[0].split(":", 1)[1].strip()
                         cur, buf = None, []
