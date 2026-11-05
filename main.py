@@ -61,7 +61,7 @@ PAYSTACK = "https://api.paystack.co"
 APP_URL = env("APP_URL")                    # your Streamlit address, used in emails
 
 # ---- Skills and prices (must match app.py; the server decides every price) ----
-MONEY = ["Forex trading", "Affiliate marketing", "Digital marketing", "Data entry"]
+MONEY = ["Affiliate marketing", "Digital marketing", "Data entry"]
 WRITING = ["Writing for freelancing", "Transcribing", "Copywriting"]
 CREATIVE = ["Video editing", "Graphic design", "Social media management", "Advertising and ads"]
 TECH = ["Training AI", "Python", "HTML", "JavaScript", "CSS", "Web development",
@@ -71,12 +71,12 @@ ALL_SKILLS = MONEY + WRITING + CREATIVE + TECH + QUICK
 
 GROUP_SKILLS = {"Money skills": MONEY, "Freelance writing": WRITING,
                 "Creative skills": CREATIVE, "Tech skills": TECH, "All skills": ALL_SKILLS}
-BUNDLE_KES = {"Money skills": 1300, "Freelance writing": 700, "Creative skills": 1100,
-              "Tech skills": 2200, "All skills": 5400}
+BUNDLE_KES = {"Money skills": 900, "Freelance writing": 700, "Creative skills": 1100,
+              "Tech skills": 2200, "All skills": 5000}
 
 # One price per skill (Kenya shillings). Must match SKILL_KES in app.py: the server decides every price.
 SKILL_KES = {
-    "Forex trading": 500, "Affiliate marketing": 400, "Digital marketing": 400, "Data entry": 300,
+    "Affiliate marketing": 400, "Digital marketing": 400, "Data entry": 300,
     "Writing for freelancing": 300, "Transcribing": 250, "Copywriting": 350,
     "Video editing": 400, "Graphic design": 400, "Social media management": 300, "Advertising and ads": 300,
     "Training AI": 300, "Python": 350, "HTML": 150, "JavaScript": 250, "CSS": 150, "Web development": 350,
@@ -1452,9 +1452,6 @@ def lesson_ids(skill):
 
 def special_rules(track):
     p = ""
-    if track == "Forex trading":
-        p += ("Teach concepts and risk management only. Do not give trade signals, buy or sell calls or predictions. "
-              "Remind learners that most retail traders lose money and to practise on demo accounts. ")
     if track in ("Ethical hacking", "Cyber security"):
         p += ("Teach only legal, defensive and permission-based security. Never help attack, access or damage "
               "anyone else's systems, accounts or data, and never write malware or working exploits. "
