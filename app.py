@@ -1711,8 +1711,19 @@ def home_page():
                 ".st-key-tile_store button *{color:#92400E !important;font-weight:800;}"
                 "</style>", unsafe_allow_html=True)
     st.markdown("### 🔥 In demand right now")
-    st.caption("Skills clients and employers are hiring for in 2026.")
-    pop = ["Training AI", "Video editing", "Python", "Cyber security", "Digital marketing", "Graphic design"]
+    st.caption("Ranked by growth in 2026 — fastest-growing at the top.")
+    pop = [
+        "AI video generation",    # +329% Upwork 2026
+        "AI integration",         # +178%
+        "AI data annotation",     # +154%
+        "AI chatbot development", # +71%
+        "Training AI",
+        "Video editing",
+        "Cyber security",
+        "Digital marketing",
+        "Python",
+        "Graphic design",
+    ]
     for r in range(0, len(pop), 3):
         for col, t in zip(st.columns(3), pop[r:r + 3]):
             with col.container(border=True):
