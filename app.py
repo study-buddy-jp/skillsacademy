@@ -73,14 +73,17 @@ GROUPS = {
                        "App development", "Coding basics", "Cyber security", "Ethical hacking"],
     "⚡ Quick tips": ["Content creation tips"],
 }
-# (US dollars, Kenya shillings) for each skill in the group
-PRICES = {
-    "💰 Money skills": (3.10, 400),
-    "✍️ Freelance writing": (1.90, 250),
-    "🎨 Creative skills": (1.55, 200),
-    "💻 Tech skills": (0.80, 100),
-    "⚡ Quick tips": (1.15, 150),
+# Kenya shillings for each skill. The dollar price is worked out from it (about KES 129 to the dollar).
+SKILL_KES = {
+    "Forex trading": 500, "Affiliate marketing": 400, "Digital marketing": 400, "Data entry": 300,
+    "Writing for freelancing": 300, "Transcribing": 250, "Copywriting": 350,
+    "Video editing": 400, "Graphic design": 400, "Social media management": 300, "Advertising and ads": 300,
+    "Training AI": 300, "Python": 350, "HTML": 150, "JavaScript": 250, "CSS": 150, "Web development": 350,
+    "App development": 350, "Coding basics": 150, "Cyber security": 350, "Ethical hacking": 400,
+    "Content creation tips": 150,
 }
+def usd_of(kes):
+    return round(kes / 129 * 20) / 20
 QUICK = set(GROUPS["⚡ Quick tips"])
 
 EMOJI = {
@@ -357,10 +360,8 @@ def fmt_usd(v):
     return f"${v:.2f}" if v != int(v) else f"${int(v)}"
 
 def price_of(track):
-    for group, items in GROUPS.items():
-        if track in items:
-            return PRICES[group]
-    return PRICES["💻 Tech skills"]
+    kes = SKILL_KES.get(track, 300)
+    return (usd_of(kes), kes)
 
 def get_details(name):
     d = DETAILS.get(name, {})
@@ -488,8 +489,9 @@ RELATED = {
 # Bundles: (US dollars, Kenya shillings). The server holds the real prices.
 GROUP_KEY = {"💰 Money skills": "Money skills", "✍️ Freelance writing": "Freelance writing",
              "🎨 Creative skills": "Creative skills", "💻 Tech skills": "Tech skills"}
-BUNDLES = {"Money skills": (10, 1300), "Freelance writing": (4.60, 600), "Creative skills": (5, 650),
-           "Tech skills": (6.20, 800), "All skills": (26, 3400)}
+BUNDLES = {"Money skills": (usd_of(1300), 1300), "Freelance writing": (usd_of(700), 700),
+           "Creative skills": (usd_of(1100), 1100), "Tech skills": (usd_of(2200), 2200),
+           "All skills": (usd_of(5400), 5400)}
 ALL_SKILLS = [t for items in GROUPS.values() for t in items]
 EAT = timezone(timedelta(hours=3))
 
@@ -667,7 +669,7 @@ if not ss.get("restored"):
         else:
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
-    if _pg in ("learning", "store", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
+    if _pg in ("skills", "learning", "store", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
         if _pg in ("learning", "jobs", "admin") and not ss.me:
             _pg = None
         if _pg:
@@ -742,7 +744,7 @@ def run_chat(chat_key, instruction, placeholder, limit=None, opener=None):
           if (el.length) el[el.length-1].scrollIntoView({block:'end', behavior:'smooth'});
         } catch(e) {} }, 250);</script>""", height=0)
     if limited:
-        st.info("That's the end of the free preview. Open a skill from the menu above to start learning.")
+        st.info("That's the end of the free preview. Open Skills in the menu to start learning.")
 
 def carousel():
     base = []
@@ -932,7 +934,7 @@ def receipt_banner(context=None):
         st.markdown(
             f"**Receipt:** KES {int(f['amount']):,} · payment code **{f['receipt'] or 'sent by SMS'}** · {fmt_ts(f['ts'])}"
         )
-        st.caption("Keep your payment code. You can also find this receipt under My learning.")
+        st.caption("Keep your payment code. You can also find this receipt under My library.")
         nxt = [s for s in RELATED.get(f["skill"], []) if not owned(s)][:3]
         if nxt:
             st.markdown("**What to learn next**")
@@ -1636,7 +1638,7 @@ def bundle_page(key):
     have = [s for s in items if owned(s)]
     if len(have) == len(items):
         st.success("You already own every skill in this bundle.")
-        if st.button("Open My learning", key="bundle_learn"):
+        if st.button("Open My library", key="bundle_learn"):
             go("learning")
         return
     if have:
@@ -1660,6 +1662,49 @@ def continue_button(key):
 
 def home_page():
     continue_button("continue_home")
+    st.markdown("<style>"
+                ".st-key-tile_skills,.st-key-tile_store{border-radius:18px;padding:18px 18px 8px 18px;color:#fff;}"
+                ".st-key-tile_skills{background:linear-gradient(135deg,#1E3A8A,#2563EB);}"
+                ".st-key-tile_store{background:linear-gradient(135deg,#B45309,#F59E0B);}"
+                ".st-key-tile_skills *,.st-key-tile_store *{color:#fff !important;}"
+                ".st-key-tile_skills button,.st-key-tile_store button{background:#fff !important;border:0 !important;}"
+                ".st-key-tile_skills button *{color:#1E3A8A !important;font-weight:800;}"
+                ".st-key-tile_store button *{color:#92400E !important;font-weight:800;}"
+                "</style>", unsafe_allow_html=True)
+    t1, t2 = st.columns(2)
+    with t1.container(key="tile_skills"):
+        st.markdown("### 📚 Learn a skill")
+        st.markdown("22 skills, from Python and Forex to design and writing. Lessons, quizzes and a certificate.")
+        if st.button("Browse skills", key="tile_sk_btn", use_container_width=True):
+            go("skills")
+    with t2.container(key="tile_store"):
+        st.markdown("### 🛍️ Digital store")
+        st.markdown("Templates, ebooks, planners, prompt packs and code kits. Pay once and download.")
+        if st.button("Open the store", key="tile_st_btn", use_container_width=True):
+            go("store")
+    st.markdown("### ⭐ Popular skills")
+    pop = ["Python", "Forex trading", "Digital marketing", "Graphic design", "Web development", "Writing for freelancing"]
+    for r in range(0, len(pop), 3):
+        for col, t in zip(st.columns(3), pop[r:r + 3]):
+            with col.container(border=True):
+                st.markdown(f"**{EMOJI[t]} {t}**")
+                st.caption(f"{fmt_usd(price_of(t)[0])} / KES {price_of(t)[1]}")
+                if st.button("View", key=f"pop_{t}", use_container_width=True):
+                    go("skill", track=t)
+    if PAYMENT_URL:
+        if ss.get("store") is None:
+            code, d = api("POST", "/store/list")
+            ss.store = d.get("products", []) if code == 200 else []
+            ss.prod_titles = {p["id"]: p["title"] for p in ss.store}
+        newest = [p for p in (ss.store or []) if not p["owned"]][:3]
+        if newest:
+            st.markdown("### 🆕 New in the store")
+            for col, p in zip(st.columns(len(newest)), newest):
+                with col.container(border=True):
+                    st.markdown(f"**{KIND_EMOJI.get(p['kind'], '📦')} {p['title']}**")
+                    st.caption(f"{p['kind']} · KES {p['price_kes']:,}")
+                    if st.button("See it", key=f"np_{p['id']}", use_container_width=True):
+                        go("store")
     carousel()
     st.markdown(
         '<div class="trust"><div>✅ Zero to Pro lessons</div><div>📝 Assignments and quizzes</div>'
@@ -1702,7 +1747,7 @@ def home_page():
                     st.error(d.get("error", "Could not check right now."))
 
 def learning_page():
-    st.markdown("## 📚 My learning")
+    st.markdown("## 🗂️ My library")
     if not PAYMENT_URL:
         st.info("Accounts are not connected yet.")
         return
@@ -1712,10 +1757,17 @@ def learning_page():
             go_account()
         return
     receipt_banner()
+    tab_c, tab_d = st.tabs(["📚 Courses", "⬇️ Downloads"])
+    with tab_c:
+        library_courses()
+    with tab_d:
+        library_downloads()
+
+def library_courses():
     continue_button("continue_learn")
     mine = [s for s in ALL_SKILLS if owned(s)]
     if not mine:
-        st.info("You have not unlocked any skill yet. Pick one from the menu above.")
+        st.info("You have not unlocked any skill yet. Open Skills in the menu and pick one.")
     for s in mine:
         d, t, p, lv = skill_progress(s)
         with st.container(border=True):
@@ -1754,6 +1806,24 @@ def learning_page():
         with st.expander("My receipts"):
             for r in rec:
                 st.markdown(f"- {fmt_ts(r['ts'])} · {display_name(r['skill'])} · KES {int(r['amount']):,} · {r['receipt'] or 'no code'}")
+
+
+def library_downloads():
+    if ss.get("store") is None or st.button("Refresh my downloads", key="dl_refresh"):
+        code, d = api("POST", "/store/list")
+        ss.store = d.get("products", []) if code == 200 else []
+        ss.prod_titles = {p["id"]: p["title"] for p in ss.store}
+    mine = [p for p in (ss.store or []) if p["owned"]]
+    if not mine:
+        st.info("Things you buy in the store appear here, ready to download any time.")
+        if st.button("Open the store", key="dl_store"):
+            go("store")
+        return
+    for p in mine:
+        with st.container(border=True):
+            st.markdown(f"{KIND_EMOJI.get(p['kind'], '📦')} **{p['title']}**")
+            st.caption(p["kind"])
+            open_product(p["id"], f"dlp_{p['id']}")
 
 def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
@@ -1868,10 +1938,9 @@ def store_page():
     if not PAYMENT_URL:
         st.info("The store is not switched on yet.")
         return
-    if st.button("Refresh", key="store_refresh") or ss.get("store") is None:
-        code, d = api("POST", "/store/list")
-        ss.store = d.get("products", []) if code == 200 else []
-        ss.prod_titles = {p["id"]: p["title"] for p in ss.store}
+    code, d = api("POST", "/store/list")   # always fresh, so new products and purchases show at once
+    ss.store = d.get("products", []) if code == 200 else []
+    ss.prod_titles = {p["id"]: p["title"] for p in ss.store}
     items = ss.store or []
     if not items:
         st.info("New products are coming soon. Check back later.")
@@ -1899,7 +1968,7 @@ def store_page():
                 payment_box(f"PROD:{p['id']}", p["price_kes"], usd=p["price_usd"])
 
 def admin_store():
-    with st.expander("🛍️ Store products (templates, ebooks, courses...)"):
+    with st.container():
         if st.button("Load my products", key="ap_load") or ss.get("admin_products") is None:
             code, d = api("POST", "/admin/product/list")
             ss.admin_products = d.get("products", []) if code == 200 else []
@@ -1965,7 +2034,7 @@ def jobs_page():
             else:
                 st.error(d.get("error", "Could not unlock the job board."))
         st.caption("No certificate yet? Finish all the lessons and pass every level quiz in any skill to earn one. You will find the number on your certificate.")
-        if st.button("Go to My learning", key="jobs_learn"):
+        if st.button("Go to My library", key="jobs_learn"):
             go("learning")
         return
     if st.button("Refresh", key="jobs_refresh") or ss.jobs is None:
@@ -1982,17 +2051,7 @@ def jobs_page():
             st.link_button("Open job", j["link"])
     st.caption("Always check that a job is real. Never pay anyone to get a job.")
 
-def admin_page():
-    st.markdown("## 🛠 Owner dashboard")
-    if not (signed_in() and ss.me.get("is_admin")):
-        st.error("This page is for the owner only.")
-        return
-    if st.button("Refresh numbers", key="admin_refresh") or ss.admin is None:
-        code, d = api("POST", "/admin/stats")
-        ss.admin = d if code == 200 else None
-        if code != 200:
-            st.error(d.get("error", "Could not load the numbers."))
-    s = ss.admin
+def admin_overview(s):
     if s:
         a = st.columns(4)
         a[0].metric("Revenue (all)", f"KES {s['revenue_total']:,}")
@@ -2015,11 +2074,32 @@ def admin_page():
         st.dataframe([{"When": fmt_ts(r["when"]), "Phone": r["phone"], "Skill": r["skill"], "KES": r["amount"],
                        "Status": r["status"], "Account": r["email"]} for r in s["recent"]],
                      use_container_width=True, hide_index=True)
+        st.caption("Revenue counts paid M-Pesa sales only (gift and owner codes are not counted). Test payments of KES 1 are counted too.")
+
+
+def admin_students(s):
+    if s:
         st.markdown("#### Newest students")
         st.dataframe([{"Name": r["name"], "Email": r["email"], "Joined": fmt_ts(r["when"])} for r in s["new_users"]],
                      use_container_width=True, hide_index=True)
-        st.caption("Revenue counts paid M-Pesa sales only (gift and owner codes are not counted). Test payments of KES 1 are counted too.")
+    with st.expander("📧 Study reminders"):
+        st.caption("Emails learners who own a skill, have not finished it and have been away 3 days or more. "
+                   "Nobody gets more than one a week. You can also set this to run by itself every day (see the setup notes).")
+        c1, c2 = st.columns(2)
+        if c1.button("How many would get one?", key="rem_preview"):
+            code, d = api("POST", "/admin/remind", {"send": False})
+            st.info(f"{d.get('due', 0)} learners are due a reminder." if code == 200 else d.get("error", "Failed."))
+        if c2.button("Send reminders now", key="rem_send"):
+            code, d = api("POST", "/admin/remind", {"send": True})
+            if code != 200:
+                st.error(d.get("error", "Failed."))
+            elif not d.get("email_ready"):
+                st.warning("Email is not set up yet (Brevo details missing on Render), so nothing was sent.")
+            else:
+                st.success(f"Sent {d['sent']} reminders ({d['due']} were due).")
 
+
+def admin_jobs(s):
     st.markdown("#### Post a freelance job")
     if s and not s.get("job_emails_ready"):
         st.warning("Email sending is not set up yet (BREVO_API_KEY and MAIL_FROM on Render). Jobs will still show on the job board.")
@@ -2049,7 +2129,8 @@ def admin_page():
                 api("POST", "/admin/job/delete", {"id": j["id"]})
                 ss.jobs = None
                 st.rerun()
-    admin_store()
+
+def admin_skills():
     st.markdown("#### Skill videos")
     st.caption("Upload your video to YouTube as Unlisted, then paste its link here. Students see it only after they unlock that skill.")
     vs = st.selectbox("Skill", ALL_SKILLS, key="vid_skill")
@@ -2166,21 +2247,30 @@ def admin_page():
             if failed:
                 st.error("Why it failed: " + (why or "unknown"))
 
-    with st.expander("📧 Study reminders"):
-        st.caption("Emails learners who own a skill, have not finished it and have been away 3 days or more. "
-                   "Nobody gets more than one a week. You can also set this to run by itself every day (see the setup notes).")
-        c1, c2 = st.columns(2)
-        if c1.button("How many would get one?", key="rem_preview"):
-            code, d = api("POST", "/admin/remind", {"send": False})
-            st.info(f"{d.get('due', 0)} learners are due a reminder." if code == 200 else d.get("error", "Failed."))
-        if c2.button("Send reminders now", key="rem_send"):
-            code, d = api("POST", "/admin/remind", {"send": True})
-            if code != 200:
-                st.error(d.get("error", "Failed."))
-            elif not d.get("email_ready"):
-                st.warning("Email is not set up yet (Brevo details missing on Render), so nothing was sent.")
-            else:
-                st.success(f"Sent {d['sent']} reminders ({d['due']} were due).")
+
+def admin_page():
+    st.markdown("## 🛠 Owner dashboard")
+    if not (signed_in() and ss.me.get("is_admin")):
+        st.error("This page is for the owner only.")
+        return
+    if st.button("Refresh numbers", key="admin_refresh") or ss.admin is None:
+        code, d = api("POST", "/admin/stats")
+        ss.admin = d if code == 200 else None
+        if code != 200:
+            st.error(d.get("error", "Could not load the numbers."))
+    s = ss.admin
+
+    t_over, t_skills, t_store, t_jobs, t_stu = st.tabs(["📊 Overview", "📚 Skills and lessons", "🛍️ Store", "💼 Jobs", "👥 Students"])
+    with t_over:
+        admin_overview(s)
+    with t_skills:
+        admin_skills()
+    with t_store:
+        admin_store()
+    with t_jobs:
+        admin_jobs(s)
+    with t_stu:
+        admin_students(s)
 
 # ---------- Page frame ----------
 st.markdown(
@@ -2188,7 +2278,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-nav = [("home", "🏠 Home"), ("learning", "📚 My learning"), ("store", "🛍️ Store"), ("jobs", "💼 Jobs"),
+nav = [("home", "🏠 Home"), ("skills", "📚 Skills"), ("store", "🛍️ Store"), ("jobs", "💼 Jobs"), ("learning", "🗂️ My library"),
        ("account", f"👤 {ss.me['name'].split()[0]}" if signed_in() else "👤 Sign in")]
 if signed_in() and ss.me.get("is_admin"):
     nav.append(("admin", "🛠 Admin"))
@@ -2210,34 +2300,40 @@ for _i, _c in enumerate(GROUP_COLORS[:len(GROUPS)]):
     )
 st.markdown("<style>" + "".join(_rules) + "</style>", unsafe_allow_html=True)
 
-group_names = list(GROUPS)
-for r in range(0, len(group_names), 3):
-    row = group_names[r:r + 3]
-    cols = st.columns(len(row))
-    for col, group in zip(cols, row):
-        is_open = ss.open_group == group
-        arrow = "▲" if is_open else "▼"
-        if col.button(f"{group} {arrow}", key=f"g_{group_names.index(group)}", use_container_width=True,
-                      type="primary" if is_open else "secondary"):
-            ss.open_group = None if is_open else group
-            st.rerun()
-    if ss.open_group in row:
-        group = ss.open_group
-        items = GROUPS[group]
-        with st.container(border=True, key=f"panel_{group_names.index(group)}"):
-            usd, kes = PRICES[group]
-            st.caption(f"Each skill in this group: {fmt_usd(usd)} / KES {kes}. One payment unlocks everything in that skill.")
-            for i in range(0, len(items), 2):
-                pair = st.columns(2)
-                for pc, t in zip(pair, items[i:i + 2]):
-                    if pc.button(f"{EMOJI[t]} {t}", key=f"t_{t}", use_container_width=True):
-                        go("skill", track=t)
-            if group in GROUP_KEY:
-                k = GROUP_KEY[group]
-                bu, bk = BUNDLES[k]
-                if st.button(f"🎁 All {len(items)} together: {fmt_usd(bu)} / KES {bk:,} (save KES {bundle_total(k) - bk:,})",
-                             key=f"gb_{k}", use_container_width=True):
-                    go("bundle", bundle=k)
+def skills_page():
+    st.markdown("## 📚 Skills")
+    st.caption("Pick a group, then a skill. Each skill has lessons from zero to pro, quizzes and a certificate.")
+    if ss.open_group is None:
+        ss.open_group = list(GROUPS)[0]
+    group_names = list(GROUPS)
+    for r in range(0, len(group_names), 3):
+        row = group_names[r:r + 3]
+        cols = st.columns(len(row))
+        for col, group in zip(cols, row):
+            is_open = ss.open_group == group
+            arrow = "▲" if is_open else "▼"
+            if col.button(f"{group} {arrow}", key=f"g_{group_names.index(group)}", use_container_width=True,
+                          type="primary" if is_open else "secondary"):
+                ss.open_group = None if is_open else group
+                st.rerun()
+        if ss.open_group in row:
+            group = ss.open_group
+            items = GROUPS[group]
+            with st.container(border=True, key=f"panel_{group_names.index(group)}"):
+                st.caption("Each skill has its own price. One payment unlocks everything in that skill.")
+                for i in range(0, len(items), 2):
+                    pair = st.columns(2)
+                    for pc, t in zip(pair, items[i:i + 2]):
+                        if pc.button(f"{EMOJI[t]} {t} · KES {price_of(t)[1]}", key=f"t_{t}", use_container_width=True):
+                            go("skill", track=t)
+                if group in GROUP_KEY:
+                    k = GROUP_KEY[group]
+                    bu, bk = BUNDLES[k]
+                    if st.button(f"🎁 All {len(items)} together: {fmt_usd(bu)} / KES {bk:,} (save KES {bundle_total(k) - bk:,})",
+                                 key=f"gb_{k}", use_container_width=True):
+                        go("bundle", bundle=k)
+
+
 
 
 # ---------- Deterrents against copying and screenshots ----------
@@ -2284,6 +2380,8 @@ _sync_address()
 page = ss.page
 if page == "home":
     home_page()
+elif page == "skills":
+    skills_page()
 elif page == "skill" and ss.track:
     if st.button("← Back to home", key="back_home"):
         go("home")
