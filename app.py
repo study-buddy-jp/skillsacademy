@@ -69,7 +69,8 @@ GROUPS = {
     "💰 Money skills": ["Affiliate marketing", "Digital marketing", "Data entry"],
     "✍️ Freelance writing": ["Writing for freelancing", "Transcribing", "Copywriting"],
     "🎨 Creative skills": ["Video editing", "Graphic design", "Social media management", "Advertising and ads"],
-    "💻 Tech skills": ["Training AI", "Python", "HTML", "JavaScript", "CSS", "Web development",
+    "💻 Tech skills": ["Training AI", "AI integration", "AI video generation", "AI data annotation", "AI chatbot development",
+                       "Python", "HTML", "JavaScript", "CSS", "Web development",
                        "App development", "Coding basics", "Cyber security", "Ethical hacking"],
     "⚡ Quick tips": ["Content creation tips"],
 }
@@ -78,7 +79,8 @@ SKILL_KES = {
     "Affiliate marketing": 400, "Digital marketing": 400, "Data entry": 300,
     "Writing for freelancing": 300, "Transcribing": 250, "Copywriting": 350,
     "Video editing": 400, "Graphic design": 400, "Social media management": 300, "Advertising and ads": 300,
-    "Training AI": 300, "Python": 350, "HTML": 150, "JavaScript": 250, "CSS": 150, "Web development": 350,
+    "Training AI": 300, "AI integration": 400, "AI video generation": 400, "AI data annotation": 300, "AI chatbot development": 450,
+    "Python": 350, "HTML": 150, "JavaScript": 250, "CSS": 150, "Web development": 350,
     "App development": 350, "Coding basics": 150, "Cyber security": 350, "Ethical hacking": 400,
     "Content creation tips": 150,
 }
@@ -92,7 +94,8 @@ EMOJI = {
     "Writing for freelancing": "✍️", "Transcribing": "🎧", "Copywriting": "📝",
     "Video editing": "🎬", "Graphic design": "🎨",
     "Social media management": "📱", "Advertising and ads": "📢",
-    "Training AI": "🤖", "Python": "🐍", "HTML": "🌐", "JavaScript": "⚡", "CSS": "🖌️",
+    "Training AI": "🤖", "AI integration": "🔌", "AI video generation": "🎥", "AI data annotation": "🏷️", "AI chatbot development": "💬",
+    "Python": "🐍", "HTML": "🌐", "JavaScript": "⚡", "CSS": "🖌️",
     "Web development": "💻", "App development": "📲", "Coding basics": "🧩",
     "Cyber security": "🛡️", "Ethical hacking": "🕵️",
     "Content creation tips": "💡",
@@ -109,6 +112,10 @@ TAGLINES = {
     "Social media management": "Run accounts for brands: content, schedules and growth.",
     "Advertising and ads": "Plan and run ads on Meta, Google, TikTok and more.",
     "Training AI": "Learn how AI models are trained, evaluated and improved.",
+    "AI integration": "Connect AI tools and APIs into real products and workflows.",
+    "AI video generation": "Create and edit videos using AI tools like Runway, Pika and CapCut AI.",
+    "AI data annotation": "Label images, text and audio to train machine learning models.",
+    "AI chatbot development": "Build and deploy chatbots using no-code and AI platforms.",
     "Python": "Learn programming from your first line to real projects.",
     "HTML": "Build the structure of web pages.",
     "JavaScript": "Make web pages interactive.",
@@ -327,6 +334,46 @@ DETAILS = {
         ["Networking and Linux basics", "How websites work and common web weaknesses", "Practising on legal training platforms"],
         ["Vulnerability scanning and reading results", "Writing clear security reports", "Capture-the-flag games"],
         ["Responsible disclosure and bug bounty basics", "Certification paths", "Building a career: portfolio and ethics"]),
+    "AI integration": _d(
+        ["Connect AI APIs (OpenAI, Gemini, Claude) into websites and apps",
+         "Build automation workflows using tools like Make, Zapier and n8n",
+         "Add AI features to existing products without deep coding",
+         "Freelance as an AI integration specialist",
+         "Build internal tools that use AI for real businesses"],
+        ["What AI integration means and what clients pay for", "How APIs work: requests, keys and responses", "Connecting a simple AI API in a no-code tool"],
+        ["Building a prompt-powered automation with Make or n8n", "Reading and using API documentation", "Error handling and testing your integration"],
+        ["Integrating AI into a website or Telegram bot", "Storing and processing AI responses", "Pricing and scoping client projects"],
+        ["Building a full AI-powered product", "Deploying and maintaining integrations", "Selling integration services on Upwork and locally"]),
+    "AI video generation": _d(
+        ["Generate videos with AI tools like Runway, Pika, Kling and CapCut AI",
+         "Create content for clients: ads, explainers, social clips",
+         "Edit and polish AI-generated footage",
+         "Build a portfolio and charge per video or retainer",
+         "Combine AI generation with voiceover and music"],
+        ["Overview of AI video tools in 2026 and what each does well", "Your first generated clip: prompt, settings and download", "What clients actually need: formats and lengths"],
+        ["Writing effective video prompts for consistent results", "Adding voiceover, captions and music", "Fixing AI artefacts and stabilising footage"],
+        ["Building a repeatable workflow for client projects", "Batch-generating variations for ads", "Exporting for TikTok, YouTube Shorts and Instagram Reels"],
+        ["Building a video agency or freelance service", "Pricing video packages", "Staying current as tools evolve"]),
+    "AI data annotation": _d(
+        ["Label images, text and audio for AI training datasets",
+         "Work for annotation platforms like Scale AI, Remotasks, Appen",
+         "Earn from home with no technical background needed",
+         "Grow into quality assurance and team lead roles",
+         "Understand how your work shapes AI models"],
+        ["What data annotation is and why AI companies need it", "Types of tasks: image boxes, text labels, audio clips", "Signing up and passing platform tests"],
+        ["Accuracy, speed and consistency: the three things platforms measure", "Working through a real image labelling task", "Audio and text annotation tasks"],
+        ["Spotting ambiguous cases and using guidelines correctly", "Improving your accuracy score", "Reaching higher-paid task tiers"],
+        ["Quality assurance and reviewing other annotators' work", "Leading a small annotation team", "Moving into AI training roles"]),
+    "AI chatbot development": _d(
+        ["Build chatbots for businesses using no-code and AI platforms",
+         "Create customer service, sales and FAQ bots",
+         "Deploy on WhatsApp, Telegram, websites and Facebook Messenger",
+         "Charge for setup and monthly management",
+         "Connect chatbots to business systems like CRMs and spreadsheets"],
+        ["What chatbots do and why businesses buy them", "No-code platforms: ManyChat, Tidio, Botpress and others", "Building your first WhatsApp or Telegram bot"],
+        ["Designing conversation flows and fallback replies", "Connecting a knowledge base so the bot answers real questions", "Testing and fixing your bot"],
+        ["Integrating AI so the bot handles open questions", "Connecting to Google Sheets, email or a CRM", "Handing off to a human agent"],
+        ["Pricing and packaging chatbot services", "Maintaining and improving deployed bots", "Building a chatbot portfolio and finding clients"]),
     "Content creation tips": {
         "possibilities": [
             "Quick, practical tips for making content people watch and share",
@@ -412,6 +459,22 @@ PAY = {
         "About KES 15,000 to 60,000 a month depending on platform, task difficulty and hours. Standard tasks on some platforms pay KES 200 to 800 an hour.",
         "Specialised tasks such as coding review on some platforms pay $15 to $40 an hour.",
         "Work can be irregular, and platforms can close accounts or change rates without notice."),
+    "AI integration": _p(
+        "AI integration freelancers on Upwork commonly charge $25 to $75 an hour in 2026, one of the fastest-growing categories.",
+        "Local Kenyan rates are lower, but clients are growing. A single integration project can earn KES 30,000 to 150,000.",
+        "Build a portfolio of two or three working integrations to start getting clients."),
+    "AI video generation": _p(
+        "AI video editors and creators on Upwork earned $20 to $60 an hour in 2026. Demand grew over 300% year-on-year.",
+        "Local rates vary. Short social clips for businesses commonly sell for KES 5,000 to 20,000 each.",
+        "Tools change fast. Stay current and your skills stay valuable."),
+    "AI data annotation": _p(
+        "Standard annotation tasks on platforms like Remotasks pay roughly KES 5 to 30 per task. Specialised tasks pay more.",
+        "Full-time annotators earn KES 15,000 to 50,000 a month depending on speed and task type.",
+        "Accuracy is everything. A high accuracy score unlocks better-paying tasks."),
+    "AI chatbot development": _p(
+        "Chatbot setup projects for small businesses commonly range from KES 20,000 to 80,000. Monthly management fees add recurring income.",
+        "International clients on Upwork pay $500 to $3,000 for a business chatbot.",
+        "Start with a WhatsApp or Telegram bot for a local business you know."),
     "Python": _p(
         "Python is a skill, not a job title. It leads to automation gigs, data work, AI training tasks and junior developer roles.",
         "Pay depends entirely on the work you land.",
@@ -461,7 +524,11 @@ RELATED = {
     "Graphic design": ["Video editing", "Social media management", "Web development"],
     "Social media management": ["Content creation tips", "Advertising and ads", "Graphic design"],
     "Advertising and ads": ["Digital marketing", "Copywriting", "Social media management"],
-    "Training AI": ["Python", "Coding basics", "Writing for freelancing"],
+    "Training AI": ["Python", "AI data annotation", "AI integration"],
+    "AI integration": ["Python", "AI chatbot development", "Web development"],
+    "AI video generation": ["Video editing", "Content creation tips", "Social media management"],
+    "AI data annotation": ["Training AI", "Data entry", "Python"],
+    "AI chatbot development": ["AI integration", "Python", "Digital marketing"],
     "Python": ["Web development", "Training AI", "Coding basics"],
     "HTML": ["CSS", "JavaScript", "Web development"],
     "JavaScript": ["Web development", "CSS", "App development"],
@@ -1657,7 +1724,7 @@ def home_page():
     t1, t2 = st.columns(2)
     with t1.container(key="tile_skills"):
         st.markdown("### 📚 Learn a skill")
-        st.markdown("21 skills, from Python and web design to writing and marketing. Lessons, quizzes and a certificate.")
+        st.markdown("25 skills, from AI integration and video to Python, writing and marketing. Lessons, quizzes and a certificate.")
         if st.button("Browse skills", key="tile_sk_btn", use_container_width=True):
             go("skills")
     with t2.container(key="tile_store"):
