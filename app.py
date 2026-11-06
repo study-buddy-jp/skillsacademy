@@ -1709,15 +1709,15 @@ def home_page():
                 ".sa-nav button:active{background:#2563EB!important;color:#fff!important;}"
                 "</style>", unsafe_allow_html=True)
     nc1, nc2, nc3, nc4, nc5 = st.columns(5)
-    if nc1.button("🏠", key="nav_home", use_container_width=True, help="Home"):
+    if nc1.button("🏠 Home", key="hn1", use_container_width=True):
         go("home")
-    if nc2.button("📚", key="nav_skills", use_container_width=True, help="Skills"):
+    if nc2.button("📚 Skills", key="hn2", use_container_width=True):
         go("skills")
-    if nc3.button("🛍️", key="nav_store", use_container_width=True, help="Store"):
+    if nc3.button("🛍️ Store", key="hn3", use_container_width=True):
         go("store")
-    if nc4.button("📖", key="nav_learn", use_container_width=True, help="My learning"):
+    if nc4.button("📖 Learn", key="hn4", use_container_width=True):
         go("learning")
-    if nc5.button("👤", key="nav_acct", use_container_width=True, help="Account"):
+    if nc5.button("👤 Me", key="hn5", use_container_width=True):
         go("account")
     # ────────────────────────────────────────────────────────────────
     continue_button("continue_home")
