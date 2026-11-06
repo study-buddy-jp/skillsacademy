@@ -2486,6 +2486,18 @@ def protect_content():
     </script>""", height=0)
 
 protect_content()
+# Prevent Streamlit from scrolling to top on every rerun
+st.components.v1.html("""<script>
+(function(){
+  var d; try { d = window.parent.document; } catch(e){ return; }
+  if (d.__sa_noscroll) return; d.__sa_noscroll = true;
+  var obs = new MutationObserver(function(){
+    var app = d.querySelector('.main'); if(app) app.scrollTop = app.scrollTop;
+  });
+  obs.observe(d.body, {childList:true, subtree:true});
+  window.parent.addEventListener('scroll', function(e){ e.stopImmediatePropagation(); }, true);
+})();
+</script>""", height=0)
 _sync_address()
 page = ss.page
 if page == "home":
