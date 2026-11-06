@@ -1700,6 +1700,26 @@ def continue_button(key):
         go("skill", track=last["skill"])
 
 def home_page():
+    # ── Top navigation bar ──────────────────────────────────────────
+    st.markdown("<style>"
+                ".sa-nav{display:flex;gap:6px;margin-bottom:16px;}"
+                ".sa-nav button{flex:1;padding:8px 4px!important;font-size:13px!important;"
+                "border-radius:10px!important;border:1.5px solid #2563EB!important;"
+                "background:#fff!important;color:#2563EB!important;font-weight:700!important;}"
+                ".sa-nav button:active{background:#2563EB!important;color:#fff!important;}"
+                "</style>", unsafe_allow_html=True)
+    nc1, nc2, nc3, nc4, nc5 = st.columns(5)
+    if nc1.button("🏠", key="nav_home", use_container_width=True, help="Home"):
+        go("home")
+    if nc2.button("📚", key="nav_skills", use_container_width=True, help="Skills"):
+        go("skills")
+    if nc3.button("🛍️", key="nav_store", use_container_width=True, help="Store"):
+        go("store")
+    if nc4.button("📖", key="nav_learn", use_container_width=True, help="My learning"):
+        go("learning")
+    if nc5.button("👤", key="nav_acct", use_container_width=True, help="Account"):
+        go("account")
+    # ────────────────────────────────────────────────────────────────
     continue_button("continue_home")
     st.markdown("<style>"
                 ".st-key-tile_skills,.st-key-tile_store{border-radius:18px;padding:18px 18px 8px 18px;color:#fff;}"
