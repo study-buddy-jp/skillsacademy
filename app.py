@@ -771,22 +771,27 @@ def run_chat(chat_key, instruction, placeholder, limit=None, opener=None):
         }
     c = store[chat_key]
     limited = limit is not None and c["n"] >= limit
-    if opener and not c["msgs"]:
+    # Messages are drawn in a box ABOVE the input, so the newest message sits right over the typing bar.
+    box = st.container()
+    prompt = None if limited else st.chat_input(placeholder)
+    if prompt:
+        send(c, prompt)
+    elif opener and not c["msgs"]:
         send(c, opener, show=False)
-    # Show previous messages
-    for m in c["msgs"]:
-        with st.chat_message(m["role"]):
-            st.write(m["text"])
+    limited = limit is not None and c["n"] >= limit
+    with box:
+        for m in c["msgs"]:
+            with st.chat_message(m["role"]):
+                st.write(m["text"])
+    if prompt:
+        # bring the typing bar back into view under the newest answer
+        st.components.v1.html("""<script>
+        setTimeout(function(){ try {
+          var d = window.parent.document, el = d.querySelectorAll('[data-testid="stChatInput"]');
+          if (el.length) el[el.length-1].scrollIntoView({block:'end', behavior:'smooth'});
+        } catch(e) {} }, 250);</script>""", height=0)
     if limited:
         st.info("That's the end of the free preview. Open Skills in the menu to start learning.")
-        return
-    # Input at the bottom of the chat area (not pinned to page bottom)
-    with st.form(key=f"chat_form_{chat_key}", clear_on_submit=True):
-        col_i, col_b = st.columns([5, 1])
-        user_input = col_i.text_input("", placeholder=placeholder, label_visibility="collapsed")
-        submitted = col_b.form_submit_button("Send", use_container_width=True)
-    if submitted and user_input.strip():
-        send(c, user_input.strip())
 
 def carousel():
     base = []
@@ -1511,7 +1516,7 @@ def lessons_page(name):
     d, t, p, lv = skill_progress(name)
     st.progress(d / t if t else 0.0)
     st.caption(f"{d} of {t} lessons done · {p} of {lv} quizzes passed")
-    tabv, tab1, tab2, tab3 = st.tabs(["🎬 Intro", "📖 Lessons", "📝 Quiz", "🏅 Certificate"])
+    tabv, tab1, tab2, tab3 = st.tabs(["🎬 Intro video", "📖 Lessons", "📝 Quizzes", "🏅 Certificate"])
     with tabv:
         video_tab(name)
     with tab1:
@@ -1825,7 +1830,6 @@ def learning_page():
         return
     receipt_banner()
     tab_c, tab_d = st.tabs(["📚 Courses", "⬇️ Downloads"])
-
     with tab_c:
         library_courses()
     with tab_d:
@@ -1940,7 +1944,7 @@ def account_page():
             ss.quiz_result, ss.quiz_cache = {}, {}
             go("home")
         return
-    t1, t2 = st.tabs(["Sign in", "Register"])
+    t1, t2 = st.tabs(["Sign in", "Create account"])
     with t1:
         with st.form("login_form"):
             em = st.text_input("Email")
@@ -2366,7 +2370,7 @@ def admin_page():
             st.error(d.get("error", "Could not load the numbers."))
     s = ss.admin
 
-    t_over, t_skills, t_store, t_jobs, t_stu = st.tabs(["📊 Overview", "📚 Skills", "🛍️ Store", "💼 Jobs", "👥 Students"])
+    t_over, t_skills, t_store, t_jobs, t_stu = st.tabs(["📊 Overview", "📚 Skills and lessons", "🛍️ Store", "💼 Jobs", "👥 Students"])
     with t_over:
         admin_overview(s)
     with t_skills:
