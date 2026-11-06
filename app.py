@@ -2384,8 +2384,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-nav = [("home", "🏠"), ("skills", "📚"), ("store", "🛍️"), ("jobs", "💼"), ("learning", "🗂️"),
-       ("account", f"👤" if signed_in() else "👤")]
+nav = [("home", "🏠 Home"), ("skills", "📚 Skills"), ("store", "🛍️ Store"), ("jobs", "💼 Jobs"), ("learning", "🗂️ My library"),
+       ("account", f"👤 {ss.me['name'].split()[0]}" if signed_in() else "👤 Sign in")]
 if signed_in() and ss.me.get("is_admin"):
     nav.append(("admin", "🛠 Admin"))
 for col, (pg, label) in zip(st.columns(len(nav)), nav):
