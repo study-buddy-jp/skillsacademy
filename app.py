@@ -26,13 +26,13 @@ if not ss._token_loaded:
     saved_token = st.query_params.get("_t", "")
     if saved_token and not ss.token and PAYMENT_URL:
         try:
-            r = requests.post(f"{PAYMENT_URL}/auth/me",
+            r = requests.post(f"{PAYMENT_URL}/me",
                               json={"token": saved_token},
                               headers={"X-App-Token": APP_TOKEN}, timeout=15)
             d = r.json()
-            if r.status_code == 200 and d.get("user"):
+            if r.status_code == 200 and d.get("me"):
                 ss.token = saved_token
-                ss.me = d["user"]
+                ss.me = d["me"]
         except Exception:
             pass
 
@@ -79,15 +79,15 @@ def signed_in():
     return bool(ss.token and ss.me)
 
 def api(method, path, payload=None):
-    body = dict(payload or {})
+    bod = dict(payload or {})
     if ss.token:
-        body["token"] = ss.token
+        bod["token"] = ss.token
     if not PAYMENT_URL:
         return 0, {"error": "Service not connected."}
     try:
         r = requests.request(
             method, f"{PAYMENT_URL}{path}",
-            json=body if method == "POST" else None,
+            json=bod if method == "POST" else None,
             headers={"X-App-Token": APP_TOKEN},
             timeout=90
         )
@@ -96,7 +96,7 @@ def api(method, path, payload=None):
         return 0, {"error": f"Could not reach the service: {e}"}
 
 def owned_items():
-    return (ss.me or {}).get("owned", [])
+    return (ss.me or {}).get("skills", [])
 
 def owned(item_key):
     return item_key in owned_items()
@@ -216,33 +216,36 @@ def payment_box(item_key, kes):
             st.warning("Enter your M-Pesa phone number.")
         else:
             with st.spinner("Sending M-Pesa prompt to your phone…"):
-                code, d = api("POST", "/pay/initiate", {"item": item_key, "phone": clean_phone})
-            if code == 200:
+                code, d = api("POST", "/pay", {"skill": item_key, "phone": clean_phone})
+            if code == 200 and d.get("checkout_id"):
                 st.success("✅ M-Pesa prompt sent! Enter your PIN on your phone.")
                 st.info("After entering your PIN, click **Confirm payment** below.")
+                ss[f"checkout_{item_key}"] = d["checkout_id"]
                 ss[f"pending_{item_key}"] = True
                 st.rerun()
+            elif d.get("already_paid"):
+                st.success("✅ Already paid! Go to Downloads.")
             else:
-                err = d.get("error", "Could not send prompt. Try again.")
-                st.error(f"❌ {err}")
-                # Debug info
-                st.caption(f"Debug — item: `{item_key}` | code: {code}")
+                st.error(d.get("error", "Could not send prompt. Try again."))
 
     if ss.get(f"pending_{item_key}"):
         st.info("✅ Prompt sent — enter your PIN on your phone, then confirm below.")
-        c1, c2 = st.columns(2)
-        rp = c1.text_input("Phone you paid with", key=f"rp_{item_key}")
-        rr = c2.text_input("M-Pesa SMS code (optional)", key=f"rr_{item_key}")
+        checkout_id = ss.get(f"checkout_{item_key}", "")
         if st.button("✅ Confirm payment", key=f"conf_{item_key}", type="primary", use_container_width=True):
             with st.spinner("Verifying…"):
-                code, d = api("POST", "/pay/verify", {"item": item_key, "phone": rp, "ref": rr})
-            if code == 200:
+                code, d = api("GET", f"/status/{checkout_id}")
+            if code == 200 and d.get("status") == "paid":
                 st.success("🎉 Payment confirmed! Go to Downloads to get your papers.")
                 ss[f"pending_{item_key}"] = False
-                ss.me = d.get("user", ss.me)
+                # Refresh user profile to get new owned items
+                c2, d2 = api("POST", "/me", {})
+                if c2 == 200 and d2.get("me"):
+                    ss.me = d2["me"]
                 st.rerun()
+            elif code == 200 and d.get("status") == "pending":
+                st.warning("Payment not confirmed yet. Wait a moment and try again.")
             else:
-                st.error(d.get("error", "Could not verify. Try again or contact support."))
+                st.error(d.get("message") or d.get("error") or "Could not verify. Try again.")
 
 # ── Home page ─────────────────────────────────────────────────────────
 def home_page():
@@ -261,7 +264,6 @@ def home_page():
         <div>
             <span class="stat-pill">📅 2015 – 2026</span>
             <span class="stat-pill">📖 12 Subjects</span>
-            <span class="stat-pill">📲 M-Pesa</span>
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -435,7 +437,7 @@ def account_page():
     if not PAYMENT_URL:
         st.info("Accounts not connected yet."); return
     if signed_in():
-        st.success(f"Signed in as **{ss.me.get('name','')}**")
+        st.success(f"Signed in as **{ss.me.get('name') or ss.me.get('email','')}**")
         st.caption(ss.me.get('email',''))
         if st.button("Sign out", key="signout"):
             ss.token = None; ss.me = None
@@ -448,11 +450,10 @@ def account_page():
         pw = st.text_input("Password", type="password", key="si_pw")
         if st.button("Sign in", key="si_btn", type="primary", use_container_width=True):
             with st.spinner("Signing in…"):
-                code, d = api("POST", "/auth/login", {"email": em, "password": pw})
-            if code == 200 and d.get("user"):
-                tok = d["user"].get("token") or d.get("token", "")
-                ss.token = tok; ss.me = d["user"]
-                st.query_params["_t"] = tok
+                code, d = api("POST", "/login", {"email": em, "password": pw})
+            if code == 200 and d.get("token"):
+                ss.token = d["token"]; ss.me = d.get("me", {})
+                st.query_params["_t"] = d["token"]
                 go(ss.get("return_to") or "home")
             else:
                 st.error(d.get("error", "Sign in failed."))
@@ -466,11 +467,10 @@ def account_page():
             elif len(pw2) < 8: st.error("Password too short.")
             else:
                 with st.spinner("Creating account…"):
-                    code, d = api("POST", "/auth/register", {"name": nm, "email": em2, "password": pw2})
-                if code == 200 and d.get("user"):
-                    tok = d["user"].get("token") or d.get("token", "")
-                    ss.token = tok; ss.me = d["user"]
-                    st.query_params["_t"] = tok
+                    code, d = api("POST", "/signup", {"name": nm, "email": em2, "password": pw2, "adult": True})
+                if code == 200 and d.get("token"):
+                    ss.token = d["token"]; ss.me = d.get("me", {})
+                    st.query_params["_t"] = d["token"]
                     go("home")
                 else:
                     st.error(d.get("error", "Registration failed."))
