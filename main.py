@@ -35,8 +35,8 @@ SUBJECTS = [
     "History & Government", "Geography", "CRE",
     "Business Studies", "Agriculture", "Computer Studies",
 ]
-PRICES = {"past": 200, "ONGOING": 300, "combo": 450}
-BUNDLE_ALL_KES = 2500
+PRICES = {"past": 200, "prediction": 450}
+BUNDLE_ALL_KES = 3500
 
 def price_of(item_key):
     """Return KES price for an item key like 'Mathematics::past' or 'BUNDLE::all'."""
@@ -44,7 +44,7 @@ def price_of(item_key):
         return BUNDLE_ALL_KES
     parts = item_key.split("::")
     if len(parts) == 2:
-        _, ptype = parts
+        subj, ptype = parts
         return PRICES.get(ptype, 0)
     return 0
 
@@ -201,7 +201,7 @@ def pay_initiate():
     item = b.get("item", "")
     kes  = price_of(item)
     if kes == 0:
-        return jsonify(error="Unknown item."), 400
+        return jsonify(error=f"Unknown item: '{item}'. Check subject name and type."), 400
     phone = normalize_phone(b.get("phone", ""))
     if not phone:
         return jsonify(error="Enter a valid Safaricom number."), 400
