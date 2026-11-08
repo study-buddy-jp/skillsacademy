@@ -82,16 +82,6 @@ SKILL_KES = {
     "Training AI": 300, "Python": 350, "HTML": 150, "JavaScript": 250, "CSS": 150, "Web development": 350,
     "App development": 350, "Coding basics": 150, "Cyber security": 350, "Ethical hacking": 400,
     "Content creation tips": 150,
-    # KCSE Revision Hub papers
-    "Mathematics::past": 200, "English::past": 200, "Kiswahili::past": 200,
-    "Biology::past": 200, "Chemistry::past": 200, "Physics::past": 200,
-    "History & Government::past": 200, "Geography::past": 200, "CRE::past": 200,
-    "Business Studies::past": 200, "Agriculture::past": 200, "Computer Studies::past": 200,
-    "Mathematics::prediction": 450, "English::prediction": 450, "Kiswahili::prediction": 450,
-    "Biology::prediction": 450, "Chemistry::prediction": 450, "Physics::prediction": 450,
-    "History & Government::prediction": 450, "Geography::prediction": 450, "CRE::prediction": 450,
-    "Business Studies::prediction": 450, "Agriculture::prediction": 450, "Computer Studies::prediction": 450,
-    "BUNDLE::all": 3500,
 }
 
 
