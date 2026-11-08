@@ -125,7 +125,8 @@ def user_dict(user, token=None):
     d = {"id": user["id"], "name": user["name"], "email": user["email"],
          "is_admin": user["email"].lower() == ADMIN_EMAIL,
          "owned": owned_items(user)}
-    if token: d["token"] = token
+    if token:
+        d["token"] = token   # inside user dict so app can read d["user"]["token"]
     return d
 
 # ---- Email ----
@@ -165,7 +166,7 @@ def auth_register():
     token = make_token(user_id)
     send_email(email, name, f"Welcome to {MAIL_FROM_NAME}",
                f"<p>Hi {name},</p><p>Your account is ready. Visit {APP_URL} to browse papers.</p>")
-    return jsonify(user=user_dict(user, token))
+    return jsonify(token=token, user=user_dict(user))
 
 @app.route("/auth/login", methods=["POST"])
 @need_app
@@ -178,7 +179,7 @@ def auth_login():
         return jsonify(error="Wrong email or password."), 401
     user  = rows[0]
     token = make_token(user["id"])
-    return jsonify(user=user_dict(user, token))
+    return jsonify(token=token, user=user_dict(user))
 
 @app.route("/auth/me", methods=["POST"])
 @need_app
