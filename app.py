@@ -8,7 +8,7 @@ import json
 
 st.set_page_config(page_title="KCSE Revision Hub", page_icon="📚", layout="centered")
 
-APP_NAME = "KCSE Revision Hub"
+APP_NAME = "KCSE papers 2026"
 
 # ---------- Secrets ----------
 def get_secret(k):
@@ -38,14 +38,12 @@ SUBJECTS = [
 # Papers available per subject
 PAPER_TYPES = {
     "past":       "Past Papers (2015 – 2024)",
-    "prediction": "2026 Prediction Paper",
-    "combo":      "Past Papers + 2026 Prediction (Save KES 50)",
+    "prediction": "KCSE 2026 Papers",
 }
 
 PRICES = {   # KES
     "past":       200,
-    "prediction": 300,
-    "combo":      450,
+    "prediction": 450,
 }
 
 EMOJI = {
@@ -86,7 +84,7 @@ TAGLINES = {
     "Computer Studies": "Paper 1 & 2 — theory and practicals.",
 }
 
-ALL_SUBJECTS_COMBO_KES = 2500   # all subjects past + prediction bundle
+ALL_SUBJECTS_COMBO_KES = 3500   # all subjects past + 2026 prediction bundle
 
 # ---------- Helpers ----------
 def go(page):
@@ -362,8 +360,9 @@ def account_page():
         if st.button("Sign in", key="si_btn", type="primary", use_container_width=True):
             with st.spinner("Signing in…"):
                 code, d = api("POST", "/auth/login", {"email": em, "password": pw})
-            if code == 200:
-                ss.token = d["token"]; ss.me = d["user"]; go(ss.get("return_to") or "home")
+            if code == 200 and d.get("user"):
+                ss.token = d["user"].get("token") or d.get("token", "")
+                ss.me = d["user"]; go(ss.get("return_to") or "home")
             else:
                 st.error(d.get("error", "Sign in failed."))
     with t2:
@@ -379,8 +378,9 @@ def account_page():
             else:
                 with st.spinner("Creating account…"):
                     code, d = api("POST", "/auth/register", {"name": nm, "email": em2, "password": pw2})
-                if code == 200:
-                    ss.token = d["token"]; ss.me = d["user"]; go("home")
+                if code == 200 and d.get("user"):
+                    ss.token = d["user"].get("token") or d.get("token", "")
+                    ss.me = d["user"]; go("home")
                 else:
                     st.error(d.get("error", "Registration failed."))
 
