@@ -212,7 +212,8 @@ def payment_box(item_key, kes):
             with st.spinner("Sending M-Pesa prompt to your phone…"):
                 code, d = api("POST", "/pay/initiate", {"item": item_key, "kes": kes, "phone": phone.strip()})
             if code == 200:
-                st.success("✅ M-Pesa prompt sent! Enter your PIN on your phone.")
+                st.success("✅ M-Pesa prompt sent to your phone! Check your phone now and enter your PIN.")
+                st.info("Once you enter your PIN, come back here and click **Confirm payment** below.")
                 ss[f"pending_{item_key}"] = True
                 st.rerun()
             else:
