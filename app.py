@@ -1,5 +1,5 @@
 """
-KCSE Revision Hub — revision papers and 2026 prediction papers selling site.
+KCSE Revision Hub — revision papers and 2026 KCSE papers selling site.
 Payments via M-Pesa (Paystack STK push), accounts on Render + Supabase.
 """
 import streamlit as st
