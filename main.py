@@ -1,324 +1,454 @@
 """
-KCSE Revision Hub — backend service.
-Runs on Render. All secrets come from Render's Environment settings.
+KCSE Revision Hub — revision papers selling site.
+M-Pesa payments only. Professional education layout.
 """
-import hashlib, hmac, json, os, re, secrets, time, uuid
-from functools import wraps
+import streamlit as st
 import requests
-from flask import Flask, jsonify, request
-from werkzeug.security import check_password_hash, generate_password_hash
 
-app = Flask(__name__)
+st.set_page_config(page_title="KCSE Revision Hub", page_icon="📚", layout="centered")
 
-def env(k, default=""):
-    return os.environ.get(k, default).strip()
+def get_secret(k):
+    try: return st.secrets.get(k, "")
+    except: return ""
 
-# ---- Secrets (set these in Render Environment) ----
-APP_TOKEN       = env("APP_TOKEN")
-SUPABASE_URL    = env("SUPABASE_URL").rstrip("/")
-SUPABASE_KEY    = env("SUPABASE_KEY")
-PAYSTACK_SECRET = env("PAYSTACK_SECRET_KEY")
-PUBLIC_URL      = env("PUBLIC_URL").rstrip("/")
-ADMIN_EMAIL     = env("ADMIN_EMAIL").lower()
-BREVO_API_KEY   = env("BREVO_API_KEY")
-MAIL_FROM       = env("MAIL_FROM")
-MAIL_FROM_NAME  = env("MAIL_FROM_NAME", "KCSE Revision Hub")
-APP_URL         = env("APP_URL")
-TEST_AMOUNT     = env("TEST_AMOUNT")   # set "1" while testing
+PAYMENT_URL = get_secret("PAYMENT_URL").rstrip("/")
+APP_TOKEN   = get_secret("APP_TOKEN")
 
-PAYSTACK = "https://api.paystack.co"
+ss = st.session_state
+for _k, _v in {"page": "home", "me": None, "token": None,
+               "subject": None, "paper_type": None, "return_to": None,
+               "_token_loaded": False}.items():
+    ss.setdefault(_k, _v)
 
-# ---- KCSE paper prices (must match kcse_app.py) ----
+# ── Persist token in localStorage so login survives reruns ────────────
+st.components.v1.html("""
+<script>
+(function(){
+  var d; try { d = window.parent.document; } catch(e){ return; }
+  // On load: read saved token and send it to Streamlit via URL param trick
+  var saved = null;
+  try { saved = localStorage.getItem('kcse_token'); } catch(e){}
+  if (saved) {
+    // Write to a hidden input Streamlit can read via query params
+    var url = new URL(window.parent.location.href);
+    if (!url.searchParams.get('_t')) {
+      url.searchParams.set('_t', saved);
+      window.parent.history.replaceState({}, '', url.toString());
+    }
+  }
+  // Listen for token set events from Streamlit
+  window.addEventListener('message', function(e){
+    if (e.data && e.data.type === 'kcse_set_token') {
+      try { localStorage.setItem('kcse_token', e.data.token); } catch(x){}
+    }
+    if (e.data && e.data.type === 'kcse_clear_token') {
+      try { localStorage.removeItem('kcse_token'); } catch(x){}
+    }
+  });
+})();
+</script>""", height=0)
+
+# Restore token from query params if not in session
+if not ss._token_loaded:
+    ss._token_loaded = True
+    params = st.query_params
+    saved_token = params.get("_t", "")
+    if saved_token and not ss.token and PAYMENT_URL:
+        code, d = None, {}
+        try:
+            import requests as _r
+            r = _r.post(f"{PAYMENT_URL}/auth/me",
+                        json={"token": saved_token},
+                        headers={"X-App-Token": APP_TOKEN}, timeout=15)
+            code, d = r.status_code, r.json()
+        except Exception:
+            pass
+        if code == 200 and d.get("user"):
+            ss.token = saved_token
+            ss.me = d["user"]
+
+# ── Data ─────────────────────────────────────────────────────────────
 SUBJECTS = [
     "Mathematics", "English", "Kiswahili",
     "Biology", "Chemistry", "Physics",
     "History & Government", "Geography", "CRE",
     "Business Studies", "Agriculture", "Computer Studies",
 ]
+EMOJI = {
+    "Mathematics": "🔢", "English": "📝", "Kiswahili": "🗣️",
+    "Biology": "🧬", "Chemistry": "⚗️", "Physics": "⚡",
+    "History & Government": "🏛️", "Geography": "🌍", "CRE": "✝️",
+    "Business Studies": "💼", "Agriculture": "🌱", "Computer Studies": "💻",
+}
+PAPERS = {
+    "Mathematics":          ["Paper 1", "Paper 2"],
+    "English":              ["Paper 1 (Comprehension)", "Paper 2 (Grammar & Oral)", "Paper 3 (Essay)"],
+    "Kiswahili":            ["Karatasi 1 (Ufahamu)", "Karatasi 2 (Lugha & Insha)", "Karatasi 3 (Fasihi)"],
+    "Biology":              ["Paper 1 (Theory)", "Paper 2 (Theory)", "Paper 3 (Practical)"],
+    "Chemistry":            ["Paper 1 (Theory)", "Paper 2 (Theory)", "Paper 3 (Practical)"],
+    "Physics":              ["Paper 1 (Theory)", "Paper 2 (Theory)", "Paper 3 (Practical)"],
+    "History & Government": ["Paper 1 (Kenya History)", "Paper 2 (Africa & World)"],
+    "Geography":            ["Paper 1 (Physical)", "Paper 2 (Human)"],
+    "CRE":                  ["Paper 1 (Old Testament)", "Paper 2 (New Testament)"],
+    "Business Studies":     ["Paper 1 (Commerce)", "Paper 2 (Accounting)"],
+    "Agriculture":          ["Paper 1 (Theory)", "Paper 2 (Theory)", "Paper 3 (Practical)"],
+    "Computer Studies":     ["Paper 1 (Theory)", "Paper 2 (Practical)"],
+}
+PAPER_TYPES = {
+    "past":       "Past Papers (2015 – 2026)",
+    "prediction": "Ongoing 2026 KCSE Papers",
+}
 PRICES = {"past": 200, "prediction": 450}
-BUNDLE_ALL_KES = 3500
+BUNDLE_KES = 3500
 
-def price_of(item_key):
-    """Return KES price for an item key like 'Mathematics::past' or 'BUNDLE::all'."""
-    if item_key == "BUNDLE::all":
-        return BUNDLE_ALL_KES
-    parts = item_key.split("::")
-    if len(parts) == 2:
-        subj, ptype = parts
-        return PRICES.get(ptype, 0)
-    return 0
+# ── Helpers ───────────────────────────────────────────────────────────
+def go(page):
+    ss.page = page
+    st.rerun()
 
-# ---- Supabase helpers ----
-def db_headers():
-    h = {"apikey": SUPABASE_KEY, "Content-Type": "application/json",
-         "Authorization": f"Bearer {SUPABASE_KEY}"}
-    return h
+def signed_in():
+    return bool(ss.token and ss.me)
 
-def _url(table):
-    return f"{SUPABASE_URL}/rest/v1/{table}"
-
-def db_select(table, params=None):
-    r = requests.get(_url(table), headers=db_headers(), params=params or {}, timeout=15)
-    r.raise_for_status(); return r.json()
-
-def db_insert(table, row):
-    r = requests.post(_url(table), headers=db_headers(), json=row, timeout=15)
-    r.raise_for_status()
-
-def db_update(table, match, fields):
-    params = {k: f"eq.{v}" for k, v in match.items()}
-    r = requests.patch(_url(table), headers=db_headers(), params=params, json=fields, timeout=15)
-    r.raise_for_status()
-
-def now(): return int(time.time())
-def uid(): return uuid.uuid4().hex
-
-# ---- Auth helpers ----
-def authorized():
-    sent = request.headers.get("X-App-Token", "")
-    return bool(APP_TOKEN and hmac.compare_digest(sent, APP_TOKEN))
-
-def need_app(fn):
-    @wraps(fn)
-    def wrapper(*a, **kw):
-        if not authorized():
-            return jsonify(error="unauthorized"), 401
-        return fn(*a, **kw)
-    return wrapper
-
-def body(): return request.get_json(silent=True) or {}
-
-def normalize_phone(raw):
-    digits = re.sub(r"\D", "", raw or "")
-    if len(digits) == 10 and digits.startswith("0"):
-        digits = "254" + digits[1:]
-    elif len(digits) == 9 and digits[0] in "17":
-        digits = "254" + digits
-    return digits if re.fullmatch(r"254[17]\d{8}", digits) else None
-
-# ---- Token helpers ----
-def make_token(user_id):
-    raw = secrets.token_hex(32)
-    hashed = hashlib.sha256(raw.encode()).hexdigest()
-    db_insert("kcse_tokens", {"id": uid(), "user_id": user_id,
-                               "token_hash": hashed, "created_at": now()})
-    return raw
-
-def resolve_token(raw):
-    if not raw: return None
-    hashed = hashlib.sha256(raw.encode()).hexdigest()
-    rows = db_select("kcse_tokens", {"token_hash": f"eq.{hashed}", "select": "user_id"})
-    if not rows: return None
-    uid_ = rows[0]["user_id"]
-    rows2 = db_select("kcse_users", {"id": f"eq.{uid_}"})
-    return rows2[0] if rows2 else None
-
-def user_from_body():
-    token = body().get("token", "")
-    return resolve_token(token)
-
-def owned_items(user):
-    rows = db_select("kcse_purchases", {"user_id": f"eq.{user['id']}", "select": "item_key"})
-    return [r["item_key"] for r in rows]
-
-def user_dict(user, token=None):
-    d = {"id": user["id"], "name": user["name"], "email": user["email"],
-         "is_admin": user["email"].lower() == ADMIN_EMAIL,
-         "owned": owned_items(user)}
-    if token:
-        d["token"] = token   # inside user dict so app can read d["user"]["token"]
-    return d
-
-# ---- Email ----
-def send_email(to_email, to_name, subject, html):
-    if not BREVO_API_KEY: return
+def api(method, path, payload=None):
+    body = dict(payload or {})
+    if ss.token: body["token"] = ss.token
     try:
-        requests.post("https://api.brevo.com/v3/smtp/email",
-                      headers={"api-key": BREVO_API_KEY, "Content-Type": "application/json"},
-                      json={"sender": {"name": MAIL_FROM_NAME, "email": MAIL_FROM},
-                            "to": [{"email": to_email, "name": to_name}],
-                            "subject": subject, "htmlContent": html}, timeout=15)
+        r = requests.request(method, f"{PAYMENT_URL}{path}",
+                             json=body if method == "POST" else None,
+                             headers={"X-App-Token": APP_TOKEN}, timeout=90)
+        return r.status_code, (r.json() if r.content else {})
     except Exception:
-        pass
+        return 0, {"error": "Could not reach the service. Try again."}
 
-# ===================================================================
-# Auth endpoints
-# ===================================================================
+def owned_items():
+    return (ss.me or {}).get("owned", [])
 
-@app.route("/auth/register", methods=["POST"])
-@need_app
-def auth_register():
-    b = body()
-    name  = (b.get("name") or "").strip()
-    email = (b.get("email") or "").strip().lower()
-    pw    = b.get("password", "")
-    if not name or not email or not pw:
-        return jsonify(error="Name, email and password are required."), 400
-    if len(pw) < 8:
-        return jsonify(error="Password must be at least 8 characters."), 400
-    existing = db_select("kcse_users", {"email": f"eq.{email}"})
-    if existing:
-        return jsonify(error="An account with that email already exists."), 409
-    user_id = uid()
-    db_insert("kcse_users", {"id": user_id, "name": name, "email": email,
-                              "pw_hash": generate_password_hash(pw), "created_at": now()})
-    user = db_select("kcse_users", {"id": f"eq.{user_id}"})[0]
-    token = make_token(user_id)
-    send_email(email, name, f"Welcome to {MAIL_FROM_NAME}",
-               f"<p>Hi {name},</p><p>Your account is ready. Visit {APP_URL} to browse papers.</p>")
-    return jsonify(token=token, user=user_dict(user))
+def owned(item_key):
+    return item_key in owned_items()
 
-@app.route("/auth/login", methods=["POST"])
-@need_app
-def auth_login():
-    b = body()
-    email = (b.get("email") or "").strip().lower()
-    pw    = b.get("password", "")
-    rows  = db_select("kcse_users", {"email": f"eq.{email}"})
-    if not rows or not check_password_hash(rows[0]["pw_hash"], pw):
-        return jsonify(error="Wrong email or password."), 401
-    user  = rows[0]
-    token = make_token(user["id"])
-    return jsonify(token=token, user=user_dict(user))
+def fmt_kes(v): return f"KES {v:,}"
 
-@app.route("/auth/me", methods=["POST"])
-@need_app
-def auth_me():
-    user = user_from_body()
-    if not user: return jsonify(error="Not signed in."), 401
-    return jsonify(user=user_dict(user))
+# ── Global styles ─────────────────────────────────────────────────────
+st.markdown("""
+<style>
+/* Clean education theme */
+.main { background: #F8FAFC; }
+h1 { color: #1E3A8A !important; }
+h2 { color: #1E40AF !important; }
+h3 { color: #1D4ED8 !important; }
 
-# ===================================================================
-# Payment endpoints
-# ===================================================================
+/* Nav bar */
+div[data-testid="stHorizontalBlock"] button {
+    border-radius: 8px !important;
+    font-weight: 600 !important;
+    font-size: 12px !important;
+    padding: 6px 2px !important;
+}
 
-@app.route("/pay/initiate", methods=["POST"])
-@need_app
-def pay_initiate():
-    b    = body()
-    user = user_from_body()
-    if not user: return jsonify(error="Not signed in."), 401
-    item = b.get("item", "")
-    kes  = price_of(item)
-    if kes == 0:
-        return jsonify(error=f"Unknown item: '{item}'. Check subject name and type."), 400
-    phone = normalize_phone(b.get("phone", ""))
-    if not phone:
-        return jsonify(error="Enter a valid Safaricom number."), 400
-    amount = int(TEST_AMOUNT) if TEST_AMOUNT else kes
-    # Paystack STK push
-    try:
-        r = requests.post(f"{PAYSTACK}/charge",
-                          headers={"Authorization": f"Bearer {PAYSTACK_SECRET}",
-                                   "Content-Type": "application/json"},
-                          json={"email": user["email"],
-                                "amount": amount * 100,   # kobo / cents
-                                "currency": "KES",
-                                "mobile_money": {"phone": f"+{phone}", "provider": "mpesa"},
-                                "metadata": {"item": item, "user_id": user["id"]}},
-                          timeout=30)
-        d = r.json()
-    except Exception as e:
-        return jsonify(error=f"Could not reach Paystack: {e}"), 502
-    if d.get("status") and d.get("data", {}).get("status") in ("pending", "pay_offline", "send_birthday_code"):
-        ref = d["data"].get("reference", "")
-        db_insert("kcse_pending", {"id": uid(), "user_id": user["id"], "item_key": item,
-                                    "ref": ref, "kes": kes, "created_at": now()})
-        return jsonify(ok=True, ref=ref)
-    return jsonify(error=d.get("message", "Paystack error — try again.")), 400
+/* Subject cards */
+.subj-card {
+    background: #fff;
+    border: 1px solid #DBEAFE;
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 10px;
+}
+.badge-past {
+    background: #EFF6FF;
+    color: #1D4ED8;
+    border-radius: 20px;
+    padding: 2px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+.badge-2026 {
+    background: #FEF3C7;
+    color: #92400E;
+    border-radius: 20px;
+    padding: 2px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+.hero {
+    background: linear-gradient(135deg, #1E3A8A, #2563EB);
+    border-radius: 16px;
+    padding: 24px 20px;
+    color: white;
+    text-align: center;
+    margin-bottom: 20px;
+}
+</style>
+""", unsafe_allow_html=True)
 
-@app.route("/pay/verify", methods=["POST"])
-@need_app
-def pay_verify():
-    b    = body()
-    user = user_from_body()
-    if not user: return jsonify(error="Not signed in."), 401
-    item  = b.get("item", "")
-    phone = b.get("phone", "")
-    ref   = (b.get("ref") or "").strip().upper()
-    # Try to find the pending row by ref or by user+item
-    rows = db_select("kcse_pending", {"user_id": f"eq.{user['id']}", "item_key": f"eq.{item}"})
-    if not rows:
-        return jsonify(error="No pending payment found for this item."), 404
-    # Verify via Paystack if we have a ref
-    pending_ref = rows[0].get("ref", "")
-    if pending_ref:
-        try:
-            r = requests.get(f"{PAYSTACK}/transaction/verify/{pending_ref}",
-                             headers={"Authorization": f"Bearer {PAYSTACK_SECRET}"}, timeout=20)
-            d = r.json()
-            status = d.get("data", {}).get("status", "")
-        except Exception:
-            status = ""
-        if status != "success":
-            return jsonify(error="Payment not confirmed yet. Wait a moment and try again."), 402
-    # Grant access
-    db_insert("kcse_purchases", {"id": uid(), "user_id": user["id"],
-                                  "item_key": item, "created_at": now()})
-    db_update("kcse_pending", {"user_id": user["id"], "item_key": item}, {"done": True})
-    send_email(user["email"], user["name"], "Your KCSE papers are ready",
-               f"<p>Hi {user['name']},</p><p>Payment confirmed! "
-               f"Sign in at {APP_URL} and go to My Downloads to get your papers.</p>")
-    return jsonify(ok=True, user=user_dict(user))
+# ── Nav bar ───────────────────────────────────────────────────────────
+def nav_bar():
+    c1, c2, c3, c4 = st.columns(4)
+    if c1.button("🏠\nHome",     key="nb1", use_container_width=True): go("home")
+    if c2.button("📚\nPapers",   key="nb2", use_container_width=True): go("papers")
+    if c3.button("⬇️\nDownloads",key="nb3", use_container_width=True): go("library")
+    if c4.button("👤\nAccount",  key="nb4", use_container_width=True): go("account")
+    st.divider()
 
-# ===================================================================
-# Store / download
-# ===================================================================
+# ── M-Pesa payment box ────────────────────────────────────────────────
+def payment_box(item_key, kes):
+    if not PAYMENT_URL:
+        st.info("Payments not connected yet.")
+        return
+    if not signed_in():
+        st.warning("Sign in first to pay.")
+        if st.button("Sign in / Register", key=f"si_{item_key}", type="primary", use_container_width=True):
+            ss.return_to = ss.page; go("account")
+        return
 
-@app.route("/store/download", methods=["POST"])
-@need_app
-def store_download():
-    b    = body()
-    user = user_from_body()
-    if not user: return jsonify(error="Not signed in."), 401
-    item = b.get("item", "")
-    if item not in owned_items(user):
-        return jsonify(error="You have not purchased this item."), 403
-    # Look up the download URL from kcse_papers table
-    rows = db_select("kcse_papers", {"item_key": f"eq.{item}", "select": "download_url"})
-    if not rows or not rows[0].get("download_url"):
-        return jsonify(error="Download not ready yet. Contact support."), 404
-    return jsonify(url=rows[0]["download_url"])
+    st.markdown(f"### 💳 Pay with M-Pesa")
+    st.markdown(f"**Amount: {fmt_kes(kes)}**")
+    phone = st.text_input("Your Safaricom number", placeholder="0712 345 678", key=f"ph_{item_key}")
 
-# ===================================================================
-# Admin
-# ===================================================================
+    if st.button(f"📲 Send M-Pesa prompt — {fmt_kes(kes)}", key=f"pay_{item_key}",
+                 type="primary", use_container_width=True):
+        if not phone.strip():
+            st.warning("Enter your M-Pesa phone number.")
+        else:
+            with st.spinner("Sending M-Pesa prompt to your phone…"):
+                code, d = api("POST", "/pay/initiate", {"item": item_key, "kes": kes, "phone": phone.strip()})
+            if code == 200:
+                st.success("✅ M-Pesa prompt sent to your phone! Check your phone now and enter your PIN.")
+                st.info("Once you enter your PIN, come back here and click **Confirm payment** below.")
+                ss[f"pending_{item_key}"] = True
+                st.rerun()
+            else:
+                st.error(d.get("error", "Could not send prompt. Try again."))
 
-@app.route("/admin/papers", methods=["GET"])
-@need_app
-def admin_papers():
-    user = user_from_body()
-    if not user or user["email"].lower() != ADMIN_EMAIL:
-        return jsonify(error="Admin only."), 403
-    rows = db_select("kcse_papers", {})
-    return jsonify(papers=rows)
+    if ss.get(f"pending_{item_key}"):
+        st.info("After entering your PIN, click **Confirm payment** below.")
+        c1, c2 = st.columns(2)
+        rp = c1.text_input("Phone you paid with", key=f"rp_{item_key}")
+        rr = c2.text_input("M-Pesa SMS code", key=f"rr_{item_key}")
+        if st.button("✅ Confirm payment", key=f"conf_{item_key}", type="primary", use_container_width=True):
+            with st.spinner("Verifying payment…"):
+                code, d = api("POST", "/pay/verify", {"item": item_key, "phone": rp, "ref": rr})
+            if code == 200:
+                st.success("🎉 Payment confirmed! Go to Downloads to get your papers.")
+                ss[f"pending_{item_key}"] = False
+                ss.me = d.get("user", ss.me)
+                st.rerun()
+            else:
+                st.error(d.get("error", "Could not verify. Contact support."))
 
-@app.route("/admin/paper/save", methods=["POST"])
-@need_app
-def admin_paper_save():
-    user = user_from_body()
-    if not user or user["email"].lower() != ADMIN_EMAIL:
-        return jsonify(error="Admin only."), 403
-    b = body()
-    item_key     = b.get("item_key", "")
-    download_url = b.get("download_url", "")
-    if not item_key or not download_url:
-        return jsonify(error="item_key and download_url required."), 400
-    existing = db_select("kcse_papers", {"item_key": f"eq.{item_key}"})
-    if existing:
-        db_update("kcse_papers", {"item_key": item_key}, {"download_url": download_url})
-    else:
-        db_insert("kcse_papers", {"id": uid(), "item_key": item_key,
-                                   "download_url": download_url, "created_at": now()})
-    return jsonify(ok=True)
+# ── Home page ─────────────────────────────────────────────────────────
+def home_page():
+    nav_bar()
+    # Hero
+    st.markdown("""
+    <div class="hero">
+        <h1 style="color:white;font-size:26px;margin:0">📚 KCSE Revision Hub</h1>
+        <p style="margin:8px 0 4px;font-size:15px">Past Papers 2015–2026 &nbsp;|&nbsp; Ongoing 2026 KCSE Papers</p>
+        <p style="margin:0;font-size:13px;opacity:0.85">All 12 subjects · Pay via M-Pesa · Download instantly</p>
+    </div>
+    """, unsafe_allow_html=True)
 
-# ===================================================================
-# Health
-# ===================================================================
+    # Stats row
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Subjects", "12")
+    c2.metric("Paper sets", "24+")
+    c3.metric("Years", "2015–2026")
 
-@app.route("/health")
-def health():
-    return jsonify(ok=True, service="KCSE Revision Hub")
+    # Popular subjects
+    st.markdown("### 🔥 Popular Subjects")
+    hot = ["Mathematics", "Biology", "Chemistry", "Physics", "English", "Kiswahili"]
+    cols = st.columns(3)
+    for i, subj in enumerate(hot):
+        with cols[i % 3].container(border=True):
+            st.markdown(f"**{EMOJI[subj]} {subj}**")
+            st.caption(f"{len(PAPERS[subj])} papers")
+            st.caption(f"From {fmt_kes(PRICES['past'])}")
+            if st.button("Open", key=f"h_{subj}", use_container_width=True):
+                ss.subject = subj; go("subject")
 
-if __name__ == "__main__":
-    app.run(debug=False)
+    # Bundle
+    st.markdown("### 🎁 Full Bundle — Best Value")
+    with st.container(border=True):
+        st.markdown("**All 12 subjects · Past Papers + Ongoing 2026 KCSE Papers**")
+        st.caption("Best value for Form 4 students preparing for KCSE 2026")
+        c1, c2 = st.columns([2, 1])
+        c1.markdown(f"**{fmt_kes(BUNDLE_KES)}** _(save over KES 1,900)_")
+        if c2.button("Buy all", key="home_bundle", type="primary", use_container_width=True):
+            go("bundle")
+
+    # Browse all
+    st.markdown("### 📋 All Subjects")
+    cols2 = st.columns(3)
+    for i, subj in enumerate(SUBJECTS):
+        if cols2[i % 3].button(f"{EMOJI[subj]} {subj}", key=f"all_{subj}", use_container_width=True):
+            ss.subject = subj; go("subject")
+
+# ── Papers listing ────────────────────────────────────────────────────
+def papers_page():
+    nav_bar()
+    st.markdown("## 📚 All Subjects")
+    for subj in SUBJECTS:
+        with st.expander(f"{EMOJI[subj]} {subj} — {len(PAPERS[subj])} papers"):
+            for p in PAPERS[subj]:
+                st.markdown(f"- {p}")
+            c1, c2 = st.columns(2)
+            if c1.button(f"Past Papers · {fmt_kes(PRICES['past'])}", key=f"pp_{subj}", use_container_width=True):
+                ss.subject = subj; ss.paper_type = "past"; go("buy")
+            if c2.button(f"2026 Papers · {fmt_kes(PRICES['prediction'])}", key=f"pr_{subj}", use_container_width=True):
+                ss.subject = subj; ss.paper_type = "prediction"; go("buy")
+
+# ── Subject page ──────────────────────────────────────────────────────
+def subject_page():
+    nav_bar()
+    subj = ss.get("subject", "")
+    if not subj: go("papers"); return
+    if st.button("← Back", key="subj_back"): go("papers")
+    st.markdown(f"## {EMOJI.get(subj,'📄')} {subj}")
+
+    # Papers list
+    with st.container(border=True):
+        st.markdown("**Papers included in each set:**")
+        for p in PAPERS.get(subj, []):
+            st.markdown(f"- {p}")
+
+    st.markdown("---")
+    for ptype, label in PAPER_TYPES.items():
+        kes = PRICES[ptype]
+        item_key = f"{subj}::{ptype}"
+        with st.container(border=True):
+            badge = "badge-past" if ptype == "past" else "badge-2026"
+            st.markdown(f'<span class="{badge}">{label}</span>', unsafe_allow_html=True)
+            st.markdown(f"**{fmt_kes(kes)}**")
+            if owned(item_key):
+                st.success("✅ Purchased")
+                if st.button("⬇️ Download", key=f"dl_{item_key}", type="primary", use_container_width=True):
+                    ss.dl_item = item_key; go("library")
+            else:
+                if st.button(f"Buy — {fmt_kes(kes)}", key=f"buy_{item_key}", type="primary", use_container_width=True):
+                    ss.subject = subj; ss.paper_type = ptype; go("buy")
+
+# ── Buy page ──────────────────────────────────────────────────────────
+def buy_page():
+    nav_bar()
+    subj  = ss.get("subject", "")
+    ptype = ss.get("paper_type", "past")
+    if not subj: go("papers"); return
+    if st.button("← Back", key="buy_back"): go("subject")
+
+    label = PAPER_TYPES[ptype]
+    kes   = PRICES[ptype]
+    item_key = f"{subj}::{ptype}"
+
+    st.markdown(f"## {EMOJI.get(subj,'📄')} {subj}")
+    st.markdown(f"**{label}**")
+    st.caption(f"Includes: {', '.join(PAPERS.get(subj, []))}")
+    st.divider()
+
+    if owned(item_key):
+        st.success("You already own this. Go to Downloads.")
+        if st.button("⬇️ My Downloads", type="primary", use_container_width=True): go("library")
+        return
+    payment_box(item_key, kes)
+
+# ── Bundle page ───────────────────────────────────────────────────────
+def bundle_page():
+    nav_bar()
+    if st.button("← Back", key="bun_back"): go("home")
+    st.markdown("## 🎁 Full Bundle — All 12 Subjects")
+    st.markdown(
+        "**Past Papers (2015–2026)** + **Ongoing 2026 KCSE Papers** for all 12 subjects.\n\n"
+        f"**{fmt_kes(BUNDLE_KES)}** — save over KES 1,900 vs buying separately."
+    )
+    if owned("BUNDLE::all"):
+        st.success("You own the full bundle! Go to Downloads.")
+        if st.button("⬇️ My Downloads", type="primary", use_container_width=True): go("library")
+        return
+    payment_box("BUNDLE::all", BUNDLE_KES)
+
+# ── Library ───────────────────────────────────────────────────────────
+def library_page():
+    nav_bar()
+    st.markdown("## ⬇️ My Downloads")
+    if not PAYMENT_URL:
+        st.info("Accounts not connected yet."); return
+    if not signed_in():
+        st.info("Sign in to see your purchased papers.")
+        if st.button("Sign in", type="primary"): go("account")
+        return
+    items = owned_items()
+    if not items:
+        st.info("No purchases yet.")
+        if st.button("Browse papers", type="primary"): go("papers")
+        return
+    for item in items:
+        parts = item.split("::")
+        if len(parts) == 2:
+            subj, ptype = parts
+            label = PAPER_TYPES.get(ptype, ptype)
+            with st.container(border=True):
+                col_l, col_r = st.columns([3, 1])
+                col_l.markdown(f"**{EMOJI.get(subj,'📄')} {subj}**")
+                col_l.caption(label)
+                if col_r.button("⬇️ Get", key=f"dl_{item}", use_container_width=True, type="primary"):
+                    with st.spinner("Getting link…"):
+                        code, d = api("POST", "/store/download", {"item": item})
+                    if code == 200 and d.get("url"):
+                        st.markdown(f"[📄 Click here to download]({d['url']})")
+                    else:
+                        st.error(d.get("error", "Link not ready. Contact support."))
+
+# ── Account page ──────────────────────────────────────────────────────
+def account_page():
+    nav_bar()
+    st.markdown("## 👤 Account")
+    if not PAYMENT_URL:
+        st.info("Accounts not connected yet."); return
+    if signed_in():
+        st.success(f"Signed in as **{ss.me.get('name','')}**")
+        st.caption(ss.me.get('email',''))
+        if st.button("Sign out", key="signout"):
+            ss.token = None; ss.me = None
+            st.query_params.clear()
+            go("home")
+        return
+    t1, t2 = st.tabs(["Sign in", "Register"])
+    with t1:
+        em = st.text_input("Email", key="si_em")
+        pw = st.text_input("Password", type="password", key="si_pw")
+        if st.button("Sign in", key="si_btn", type="primary", use_container_width=True):
+            with st.spinner("Signing in…"):
+                code, d = api("POST", "/auth/login", {"email": em, "password": pw})
+            if code == 200 and d.get("user"):
+                tok = d["user"].get("token") or d.get("token", "")
+                ss.token = tok; ss.me = d["user"]
+                st.query_params["_t"] = tok
+                go(ss.get("return_to") or "home")
+            else:
+                st.error(d.get("error", "Sign in failed."))
+    with t2:
+        nm  = st.text_input("Your name", key="su_nm")
+        em2 = st.text_input("Email", key="su_em")
+        pw2 = st.text_input("Password (min 8 characters)", type="password", key="su_pw")
+        pw3 = st.text_input("Repeat password", type="password", key="su_pw2")
+        if st.button("Create account", key="su_btn", type="primary", use_container_width=True):
+            if pw2 != pw3: st.error("Passwords do not match.")
+            elif len(pw2) < 8: st.error("Password too short.")
+            else:
+                with st.spinner("Creating account…"):
+                    code, d = api("POST", "/auth/register", {"name": nm, "email": em2, "password": pw2})
+                if code == 200 and d.get("user"):
+                    tok = d["user"].get("token") or d.get("token", "")
+                    ss.token = tok; ss.me = d["user"]
+                    st.query_params["_t"] = tok
+                    go("home")
+                else:
+                    st.error(d.get("error", "Registration failed."))
+
+# ── Router ────────────────────────────────────────────────────────────
+page = ss.page
+if   page == "papers":  papers_page()
+elif page == "subject": subject_page()
+elif page == "buy":     buy_page()
+elif page == "bundle":  bundle_page()
+elif page == "library": library_page()
+elif page == "account": account_page()
+else:                   home_page()
