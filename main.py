@@ -35,7 +35,7 @@ SUBJECTS = [
     "History & Government", "Geography", "CRE",
     "Business Studies", "Agriculture", "Computer Studies",
 ]
-PRICES = {"past": 200, "prediction": 300, "combo": 450}
+PRICES = {"past": 200, "ONGOING": 300, "combo": 450}
 BUNDLE_ALL_KES = 2500
 
 def price_of(item_key):
