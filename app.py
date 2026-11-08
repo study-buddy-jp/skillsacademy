@@ -20,52 +20,21 @@ for _k, _v in {"page": "home", "me": None, "token": None,
                "_token_loaded": False}.items():
     ss.setdefault(_k, _v)
 
-# ── Persist token in localStorage so login survives reruns ────────────
-st.components.v1.html("""
-<script>
-(function(){
-  var d; try { d = window.parent.document; } catch(e){ return; }
-  // On load: read saved token and send it to Streamlit via URL param trick
-  var saved = null;
-  try { saved = localStorage.getItem('kcse_token'); } catch(e){}
-  if (saved) {
-    // Write to a hidden input Streamlit can read via query params
-    var url = new URL(window.parent.location.href);
-    if (!url.searchParams.get('_t')) {
-      url.searchParams.set('_t', saved);
-      window.parent.history.replaceState({}, '', url.toString());
-    }
-  }
-  // Listen for token set events from Streamlit
-  window.addEventListener('message', function(e){
-    if (e.data && e.data.type === 'kcse_set_token') {
-      try { localStorage.setItem('kcse_token', e.data.token); } catch(x){}
-    }
-    if (e.data && e.data.type === 'kcse_clear_token') {
-      try { localStorage.removeItem('kcse_token'); } catch(x){}
-    }
-  });
-})();
-</script>""", height=0)
-
-# Restore token from query params if not in session
+# Restore token from query params
 if not ss._token_loaded:
     ss._token_loaded = True
-    params = st.query_params
-    saved_token = params.get("_t", "")
+    saved_token = st.query_params.get("_t", "")
     if saved_token and not ss.token and PAYMENT_URL:
-        code, d = None, {}
         try:
-            import requests as _r
-            r = _r.post(f"{PAYMENT_URL}/auth/me",
-                        json={"token": saved_token},
-                        headers={"X-App-Token": APP_TOKEN}, timeout=15)
-            code, d = r.status_code, r.json()
+            r = requests.post(f"{PAYMENT_URL}/auth/me",
+                              json={"token": saved_token},
+                              headers={"X-App-Token": APP_TOKEN}, timeout=15)
+            d = r.json()
+            if r.status_code == 200 and d.get("user"):
+                ss.token = saved_token
+                ss.me = d["user"]
         except Exception:
             pass
-        if code == 200 and d.get("user"):
-            ss.token = saved_token
-            ss.me = d["user"]
 
 # ── Data ─────────────────────────────────────────────────────────────
 SUBJECTS = [
@@ -95,8 +64,8 @@ PAPERS = {
     "Computer Studies":     ["Paper 1 (Theory)", "Paper 2 (Practical)"],
 }
 PAPER_TYPES = {
-    "past":       "Past Papers (2015 – 2026)",
     "prediction": "Ongoing 2026 KCSE Papers",
+    "past":       "Past Papers (2015 – 2026)",
 }
 PRICES = {"past": 200, "prediction": 450}
 BUNDLE_KES = 3500
@@ -111,14 +80,20 @@ def signed_in():
 
 def api(method, path, payload=None):
     body = dict(payload or {})
-    if ss.token: body["token"] = ss.token
+    if ss.token:
+        body["token"] = ss.token
+    if not PAYMENT_URL:
+        return 0, {"error": "Service not connected."}
     try:
-        r = requests.request(method, f"{PAYMENT_URL}{path}",
-                             json=body if method == "POST" else None,
-                             headers={"X-App-Token": APP_TOKEN}, timeout=90)
+        r = requests.request(
+            method, f"{PAYMENT_URL}{path}",
+            json=body if method == "POST" else None,
+            headers={"X-App-Token": APP_TOKEN},
+            timeout=90
+        )
         return r.status_code, (r.json() if r.content else {})
-    except Exception:
-        return 0, {"error": "Could not reach the service. Try again."}
+    except Exception as e:
+        return 0, {"error": f"Could not reach the service: {e}"}
 
 def owned_items():
     return (ss.me or {}).get("owned", [])
@@ -131,51 +106,79 @@ def fmt_kes(v): return f"KES {v:,}"
 # ── Global styles ─────────────────────────────────────────────────────
 st.markdown("""
 <style>
-/* Clean education theme */
-.main { background: #F8FAFC; }
-h1 { color: #1E3A8A !important; }
-h2 { color: #1E40AF !important; }
-h3 { color: #1D4ED8 !important; }
+/* Clean professional education theme */
+[data-testid="stAppViewContainer"] > .main { background: #F0F4FF; }
+[data-testid="stHeader"] { background: #1E3A8A !important; }
 
-/* Nav bar */
-div[data-testid="stHorizontalBlock"] button {
-    border-radius: 8px !important;
-    font-weight: 600 !important;
-    font-size: 12px !important;
-    padding: 6px 2px !important;
+h1 { color: #1E3A8A !important; font-weight: 800 !important; }
+h2 { color: #1E40AF !important; font-weight: 700 !important; }
+h3 { color: #1D4ED8 !important; font-weight: 600 !important; }
+
+/* Nav bar buttons — pill style */
+div[data-testid="stHorizontalBlock"] > div > div > div > button {
+    border-radius: 24px !important;
+    font-weight: 700 !important;
+    font-size: 13px !important;
+    padding: 8px 4px !important;
+    border: 2px solid #CBD5E1 !important;
+    background: #fff !important;
+    color: #1E3A8A !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+div[data-testid="stHorizontalBlock"] > div > div > div > button:hover {
+    background: #EFF6FF !important;
+    border-color: #2563EB !important;
+    color: #1D4ED8 !important;
 }
 
 /* Subject cards */
 .subj-card {
     background: #fff;
-    border: 1px solid #DBEAFE;
-    border-radius: 12px;
-    padding: 14px;
+    border: 1px solid #BFDBFE;
+    border-radius: 14px;
+    padding: 16px;
     margin-bottom: 10px;
+    box-shadow: 0 1px 4px rgba(30,58,138,0.07);
 }
 .badge-past {
-    background: #EFF6FF;
-    color: #1D4ED8;
-    border-radius: 20px;
-    padding: 2px 10px;
-    font-size: 12px;
-    font-weight: 600;
+    background: #EFF6FF; color: #1D4ED8;
+    border-radius: 20px; padding: 3px 12px;
+    font-size: 12px; font-weight: 700;
+    display: inline-block; margin-bottom: 6px;
 }
 .badge-2026 {
-    background: #FEF3C7;
-    color: #92400E;
-    border-radius: 20px;
-    padding: 2px 10px;
-    font-size: 12px;
-    font-weight: 600;
+    background: #FEF3C7; color: #92400E;
+    border-radius: 20px; padding: 3px 12px;
+    font-size: 12px; font-weight: 700;
+    display: inline-block; margin-bottom: 6px;
 }
 .hero {
-    background: linear-gradient(135deg, #1E3A8A, #2563EB);
-    border-radius: 16px;
-    padding: 24px 20px;
+    background: linear-gradient(135deg, #1E3A8A 0%, #2563EB 60%, #3B82F6 100%);
+    border-radius: 20px;
+    padding: 32px 24px 28px;
     color: white;
     text-align: center;
-    margin-bottom: 20px;
+    margin-bottom: 24px;
+    box-shadow: 0 4px 20px rgba(37,99,235,0.3);
+}
+.stat-pill {
+    background: rgba(255,255,255,0.18);
+    border-radius: 30px;
+    padding: 6px 18px;
+    display: inline-block;
+    margin: 4px 4px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.section-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: #64748B;
+    margin: 20px 0 8px;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -183,10 +186,10 @@ div[data-testid="stHorizontalBlock"] button {
 # ── Nav bar ───────────────────────────────────────────────────────────
 def nav_bar():
     c1, c2, c3, c4 = st.columns(4)
-    if c1.button("🏠\nHome",     key="nb1", use_container_width=True): go("home")
-    if c2.button("📚\nPapers",   key="nb2", use_container_width=True): go("papers")
-    if c3.button("⬇️\nDownloads",key="nb3", use_container_width=True): go("library")
-    if c4.button("👤\nAccount",  key="nb4", use_container_width=True): go("account")
+    if c1.button("🏠 Home",      key="nb1", use_container_width=True): go("home")
+    if c2.button("📚 Papers",    key="nb2", use_container_width=True): go("papers")
+    if c3.button("⬇️ Downloads", key="nb3", use_container_width=True): go("library")
+    if c4.button("👤 Account",   key="nb4", use_container_width=True): go("account")
     st.divider()
 
 # ── M-Pesa payment box ────────────────────────────────────────────────
@@ -195,37 +198,43 @@ def payment_box(item_key, kes):
         st.info("Payments not connected yet.")
         return
     if not signed_in():
-        st.warning("Sign in first to pay.")
+        st.warning("Please sign in to pay.")
         if st.button("Sign in / Register", key=f"si_{item_key}", type="primary", use_container_width=True):
             ss.return_to = ss.page; go("account")
         return
 
-    st.markdown(f"### 💳 Pay with M-Pesa")
+    st.markdown("### 💳 Pay with M-Pesa")
     st.markdown(f"**Amount: {fmt_kes(kes)}**")
-    phone = st.text_input("Your Safaricom number", placeholder="0712 345 678", key=f"ph_{item_key}")
 
-    if st.button(f"📲 Send M-Pesa prompt — {fmt_kes(kes)}", key=f"pay_{item_key}",
-                 type="primary", use_container_width=True):
-        if not phone.strip():
+    with st.form(key=f"form_{item_key}"):
+        phone = st.text_input("Your Safaricom number", placeholder="e.g. 0712 345 678")
+        sent = st.form_submit_button(f"📲 Send M-Pesa prompt — {fmt_kes(kes)}", type="primary", use_container_width=True)
+
+    if sent:
+        clean_phone = phone.strip()
+        if not clean_phone:
             st.warning("Enter your M-Pesa phone number.")
         else:
             with st.spinner("Sending M-Pesa prompt to your phone…"):
-                code, d = api("POST", "/pay/initiate", {"item": item_key, "kes": kes, "phone": phone.strip()})
+                code, d = api("POST", "/pay/initiate", {"item": item_key, "phone": clean_phone})
             if code == 200:
-                st.success("✅ M-Pesa prompt sent to your phone! Check your phone now and enter your PIN.")
-                st.info("Once you enter your PIN, come back here and click **Confirm payment** below.")
+                st.success("✅ M-Pesa prompt sent! Enter your PIN on your phone.")
+                st.info("After entering your PIN, click **Confirm payment** below.")
                 ss[f"pending_{item_key}"] = True
                 st.rerun()
             else:
-                st.error(d.get("error", "Could not send prompt. Try again."))
+                err = d.get("error", "Could not send prompt. Try again.")
+                st.error(f"❌ {err}")
+                # Debug info
+                st.caption(f"Debug — item: `{item_key}` | code: {code}")
 
     if ss.get(f"pending_{item_key}"):
-        st.info("After entering your PIN, click **Confirm payment** below.")
+        st.info("✅ Prompt sent — enter your PIN on your phone, then confirm below.")
         c1, c2 = st.columns(2)
         rp = c1.text_input("Phone you paid with", key=f"rp_{item_key}")
-        rr = c2.text_input("M-Pesa SMS code", key=f"rr_{item_key}")
+        rr = c2.text_input("M-Pesa SMS code (optional)", key=f"rr_{item_key}")
         if st.button("✅ Confirm payment", key=f"conf_{item_key}", type="primary", use_container_width=True):
-            with st.spinner("Verifying payment…"):
+            with st.spinner("Verifying…"):
                 code, d = api("POST", "/pay/verify", {"item": item_key, "phone": rp, "ref": rr})
             if code == 200:
                 st.success("🎉 Payment confirmed! Go to Downloads to get your papers.")
@@ -233,54 +242,78 @@ def payment_box(item_key, kes):
                 ss.me = d.get("user", ss.me)
                 st.rerun()
             else:
-                st.error(d.get("error", "Could not verify. Contact support."))
+                st.error(d.get("error", "Could not verify. Try again or contact support."))
 
 # ── Home page ─────────────────────────────────────────────────────────
 def home_page():
     nav_bar()
-    # Hero
+
+    # Hero banner
     st.markdown("""
     <div class="hero">
-        <h1 style="color:white;font-size:26px;margin:0">📚 KCSE Revision Hub</h1>
-        <p style="margin:8px 0 4px;font-size:15px">Past Papers 2015–2026 &nbsp;|&nbsp; Ongoing 2026 KCSE Papers</p>
-        <p style="margin:0;font-size:13px;opacity:0.85">All 12 subjects · Pay via M-Pesa · Download instantly</p>
+        <div style="font-size:40px;margin-bottom:8px">📚</div>
+        <h1 style="color:white;font-size:28px;margin:0 0 10px;font-weight:800">
+            KCSE Revision Hub
+        </h1>
+        <p style="margin:0 0 14px;font-size:15px;opacity:0.9">
+            Kenya's trusted source for KCSE revision papers
+        </p>
+        <div>
+            <span class="stat-pill">📅 2015 – 2026</span>
+            <span class="stat-pill">📖 12 Subjects</span>
+            <span class="stat-pill">📲 M-Pesa</span>
+        </div>
     </div>
     """, unsafe_allow_html=True)
 
-    # Stats row
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Subjects", "12")
-    c2.metric("Paper sets", "24+")
-    c3.metric("Years", "2015–2026")
+    # What we offer
+    st.markdown('<p class="section-label">What we offer</p>', unsafe_allow_html=True)
+    col_a, col_b = st.columns(2)
+    with col_a:
+        with st.container(border=True):
+            st.markdown("#### 🔥 2026 KCSE Papers")
+            st.markdown("**KES 450** per subject")
+            st.caption("🏆 Most in demand · Ongoing 2026 prediction papers")
+    with col_b:
+        with st.container(border=True):
+            st.markdown("#### 📄 Past Papers")
+            st.markdown("**KES 200** per subject")
+            st.caption("2015–2026 · All papers included")
 
     # Popular subjects
-    st.markdown("### 🔥 Popular Subjects")
+    st.markdown('<p class="section-label">Popular subjects</p>', unsafe_allow_html=True)
     hot = ["Mathematics", "Biology", "Chemistry", "Physics", "English", "Kiswahili"]
     cols = st.columns(3)
     for i, subj in enumerate(hot):
-        with cols[i % 3].container(border=True):
-            st.markdown(f"**{EMOJI[subj]} {subj}**")
-            st.caption(f"{len(PAPERS[subj])} papers")
-            st.caption(f"From {fmt_kes(PRICES['past'])}")
-            if st.button("Open", key=f"h_{subj}", use_container_width=True):
-                ss.subject = subj; go("subject")
+        with cols[i % 3]:
+            with st.container(border=True):
+                st.markdown(f"**{EMOJI[subj]} {subj}**")
+                st.caption(f"{len(PAPERS[subj])} papers · From {fmt_kes(PRICES['past'])}")
+                if st.button("Open →", key=f"h_{subj}", use_container_width=True):
+                    ss.subject = subj; go("subject")
 
     # Bundle
-    st.markdown("### 🎁 Full Bundle — Best Value")
+    st.markdown('<p class="section-label">Best value</p>', unsafe_allow_html=True)
     with st.container(border=True):
-        st.markdown("**All 12 subjects · Past Papers + Ongoing 2026 KCSE Papers**")
-        st.caption("Best value for Form 4 students preparing for KCSE 2026")
-        c1, c2 = st.columns([2, 1])
-        c1.markdown(f"**{fmt_kes(BUNDLE_KES)}** _(save over KES 1,900)_")
-        if c2.button("Buy all", key="home_bundle", type="primary", use_container_width=True):
-            go("bundle")
+        c1, c2 = st.columns([3, 1])
+        with c1:
+            st.markdown("#### 🎁 Full Bundle — All 12 Subjects")
+            st.markdown(f"**{fmt_kes(BUNDLE_KES)}** · Save over KES 1,900")
+            st.caption("Past Papers + Ongoing 2026 KCSE Papers for every subject")
+        with c2:
+            if st.button("Buy all", key="home_bundle", type="primary", use_container_width=True):
+                go("bundle")
 
-    # Browse all
-    st.markdown("### 📋 All Subjects")
+    # All subjects grid
+    st.markdown('<p class="section-label">All 12 subjects</p>', unsafe_allow_html=True)
     cols2 = st.columns(3)
     for i, subj in enumerate(SUBJECTS):
         if cols2[i % 3].button(f"{EMOJI[subj]} {subj}", key=f"all_{subj}", use_container_width=True):
             ss.subject = subj; go("subject")
+
+    # Footer
+    st.markdown("---")
+    st.caption("📚 KCSE Revision Hub · M-Pesa payments · Download instantly after payment")
 
 # ── Papers listing ────────────────────────────────────────────────────
 def papers_page():
@@ -304,7 +337,6 @@ def subject_page():
     if st.button("← Back", key="subj_back"): go("papers")
     st.markdown(f"## {EMOJI.get(subj,'📄')} {subj}")
 
-    # Papers list
     with st.container(border=True):
         st.markdown("**Papers included in each set:**")
         for p in PAPERS.get(subj, []):
@@ -334,8 +366,8 @@ def buy_page():
     if not subj: go("papers"); return
     if st.button("← Back", key="buy_back"): go("subject")
 
-    label = PAPER_TYPES[ptype]
-    kes   = PRICES[ptype]
+    label    = PAPER_TYPES[ptype]
+    kes      = PRICES[ptype]
     item_key = f"{subj}::{ptype}"
 
     st.markdown(f"## {EMOJI.get(subj,'📄')} {subj}")
