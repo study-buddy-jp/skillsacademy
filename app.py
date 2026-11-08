@@ -16,8 +16,56 @@ APP_TOKEN   = get_secret("APP_TOKEN")
 
 ss = st.session_state
 for _k, _v in {"page": "home", "me": None, "token": None,
-               "subject": None, "paper_type": None, "return_to": None}.items():
+               "subject": None, "paper_type": None, "return_to": None,
+               "_token_loaded": False}.items():
     ss.setdefault(_k, _v)
+
+# ── Persist token in localStorage so login survives reruns ────────────
+st.components.v1.html("""
+<script>
+(function(){
+  var d; try { d = window.parent.document; } catch(e){ return; }
+  // On load: read saved token and send it to Streamlit via URL param trick
+  var saved = null;
+  try { saved = localStorage.getItem('kcse_token'); } catch(e){}
+  if (saved) {
+    // Write to a hidden input Streamlit can read via query params
+    var url = new URL(window.parent.location.href);
+    if (!url.searchParams.get('_t')) {
+      url.searchParams.set('_t', saved);
+      window.parent.history.replaceState({}, '', url.toString());
+    }
+  }
+  // Listen for token set events from Streamlit
+  window.addEventListener('message', function(e){
+    if (e.data && e.data.type === 'kcse_set_token') {
+      try { localStorage.setItem('kcse_token', e.data.token); } catch(x){}
+    }
+    if (e.data && e.data.type === 'kcse_clear_token') {
+      try { localStorage.removeItem('kcse_token'); } catch(x){}
+    }
+  });
+})();
+</script>""", height=0)
+
+# Restore token from query params if not in session
+if not ss._token_loaded:
+    ss._token_loaded = True
+    params = st.query_params
+    saved_token = params.get("_t", "")
+    if saved_token and not ss.token and PAYMENT_URL:
+        code, d = None, {}
+        try:
+            import requests as _r
+            r = _r.post(f"{PAYMENT_URL}/auth/me",
+                        json={"token": saved_token},
+                        headers={"X-App-Token": APP_TOKEN}, timeout=15)
+            code, d = r.status_code, r.json()
+        except Exception:
+            pass
+        if code == 200 and d.get("user"):
+            ss.token = saved_token
+            ss.me = d["user"]
 
 # ── Data ─────────────────────────────────────────────────────────────
 SUBJECTS = [
@@ -47,7 +95,7 @@ PAPERS = {
     "Computer Studies":     ["Paper 1 (Theory)", "Paper 2 (Practical)"],
 }
 PAPER_TYPES = {
-    "past":       "Past Papers (2015 – 2024)",
+    "past":       "Past Papers (2015 – 2026)",
     "prediction": "Ongoing 2026 KCSE Papers",
 }
 PRICES = {"past": 200, "prediction": 450}
@@ -193,7 +241,7 @@ def home_page():
     st.markdown("""
     <div class="hero">
         <h1 style="color:white;font-size:26px;margin:0">📚 KCSE Revision Hub</h1>
-        <p style="margin:8px 0 4px;font-size:15px">Past Papers 2015–2024 &nbsp;|&nbsp; Ongoing 2026 KCSE Papers</p>
+        <p style="margin:8px 0 4px;font-size:15px">Past Papers 2015–2026 &nbsp;|&nbsp; Ongoing 2026 KCSE Papers</p>
         <p style="margin:0;font-size:13px;opacity:0.85">All 12 subjects · Pay via M-Pesa · Download instantly</p>
     </div>
     """, unsafe_allow_html=True)
@@ -306,7 +354,7 @@ def bundle_page():
     if st.button("← Back", key="bun_back"): go("home")
     st.markdown("## 🎁 Full Bundle — All 12 Subjects")
     st.markdown(
-        "**Past Papers (2015–2024)** + **Ongoing 2026 KCSE Papers** for all 12 subjects.\n\n"
+        "**Past Papers (2015–2026)** + **Ongoing 2026 KCSE Papers** for all 12 subjects.\n\n"
         f"**{fmt_kes(BUNDLE_KES)}** — save over KES 1,900 vs buying separately."
     )
     if owned("BUNDLE::all"):
@@ -356,7 +404,10 @@ def account_page():
     if signed_in():
         st.success(f"Signed in as **{ss.me.get('name','')}**")
         st.caption(ss.me.get('email',''))
-        if st.button("Sign out", key="signout"): ss.token = None; ss.me = None; go("home")
+        if st.button("Sign out", key="signout"):
+            ss.token = None; ss.me = None
+            st.query_params.clear()
+            go("home")
         return
     t1, t2 = st.tabs(["Sign in", "Register"])
     with t1:
@@ -366,8 +417,10 @@ def account_page():
             with st.spinner("Signing in…"):
                 code, d = api("POST", "/auth/login", {"email": em, "password": pw})
             if code == 200 and d.get("user"):
-                ss.token = d["user"].get("token") or d.get("token", "")
-                ss.me = d["user"]; go(ss.get("return_to") or "home")
+                tok = d["user"].get("token") or d.get("token", "")
+                ss.token = tok; ss.me = d["user"]
+                st.query_params["_t"] = tok
+                go(ss.get("return_to") or "home")
             else:
                 st.error(d.get("error", "Sign in failed."))
     with t2:
@@ -382,8 +435,10 @@ def account_page():
                 with st.spinner("Creating account…"):
                     code, d = api("POST", "/auth/register", {"name": nm, "email": em2, "password": pw2})
                 if code == 200 and d.get("user"):
-                    ss.token = d["user"].get("token") or d.get("token", "")
-                    ss.me = d["user"]; go("home")
+                    tok = d["user"].get("token") or d.get("token", "")
+                    ss.token = tok; ss.me = d["user"]
+                    st.query_params["_t"] = tok
+                    go("home")
                 else:
                     st.error(d.get("error", "Registration failed."))
 
