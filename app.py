@@ -771,27 +771,22 @@ def run_chat(chat_key, instruction, placeholder, limit=None, opener=None):
         }
     c = store[chat_key]
     limited = limit is not None and c["n"] >= limit
-    # Messages are drawn in a box ABOVE the input, so the newest message sits right over the typing bar.
-    box = st.container()
-    prompt = None if limited else st.chat_input(placeholder)
-    if prompt:
-        send(c, prompt)
-    elif opener and not c["msgs"]:
+    if opener and not c["msgs"]:
         send(c, opener, show=False)
-    limited = limit is not None and c["n"] >= limit
-    with box:
-        for m in c["msgs"]:
-            with st.chat_message(m["role"]):
-                st.write(m["text"])
-    if prompt:
-        # bring the typing bar back into view under the newest answer
-        st.components.v1.html("""<script>
-        setTimeout(function(){ try {
-          var d = window.parent.document, el = d.querySelectorAll('[data-testid="stChatInput"]');
-          if (el.length) el[el.length-1].scrollIntoView({block:'end', behavior:'smooth'});
-        } catch(e) {} }, 250);</script>""", height=0)
+    # Show previous messages
+    for m in c["msgs"]:
+        with st.chat_message(m["role"]):
+            st.write(m["text"])
     if limited:
         st.info("That's the end of the free preview. Open Skills in the menu to start learning.")
+        return
+    # Input at the bottom of the chat area (not pinned to page bottom)
+    with st.form(key=f"chat_form_{chat_key}", clear_on_submit=True):
+        col_i, col_b = st.columns([5, 1])
+        user_input = col_i.text_input("", placeholder=placeholder, label_visibility="collapsed")
+        submitted = col_b.form_submit_button("Send", use_container_width=True)
+    if submitted and user_input.strip():
+        send(c, user_input.strip())
 
 def carousel():
     base = []
@@ -1709,15 +1704,15 @@ def home_page():
                 ".sa-nav button:active{background:#2563EB!important;color:#fff!important;}"
                 "</style>", unsafe_allow_html=True)
     nc1, nc2, nc3, nc4, nc5 = st.columns(5)
-    if nc1.button("🏠", key="nav_home", use_container_width=True, help="Home"):
+    if nc1.button("🏠 Home", key="hn1", use_container_width=True):
         go("home")
-    if nc2.button("📚", key="nav_skills", use_container_width=True, help="Skills"):
+    if nc2.button("📚 Skills", key="hn2", use_container_width=True):
         go("skills")
-    if nc3.button("🛍️", key="nav_store", use_container_width=True, help="Store"):
+    if nc3.button("🛍️ Store", key="hn3", use_container_width=True):
         go("store")
-    if nc4.button("📖", key="nav_learn", use_container_width=True, help="My learning"):
+    if nc4.button("📖 Learn", key="hn4", use_container_width=True):
         go("learning")
-    if nc5.button("👤", key="nav_acct", use_container_width=True, help="Account"):
+    if nc5.button("👤 Me", key="hn5", use_container_width=True):
         go("account")
     # ────────────────────────────────────────────────────────────────
     continue_button("continue_home")
