@@ -37,13 +37,13 @@ SUBJECTS = [
 
 # Papers available per subject
 PAPER_TYPES = {
-    "past":       "Past Papers (2015 – 2024)",
-    "prediction": "KCSE 2026 Papers",
+    "past":       "Past Papers (2015 – 2025)",
+    "ONGOING": "KCSE 2026 Papers",
 }
 
 PRICES = {   # KES
     "past":       200,
-    "prediction": 450,
+    "ONGOING": 450,
 }
 
 EMOJI = {
@@ -215,7 +215,7 @@ def home_page():
     st.divider()
     with st.container(border=True):
         st.markdown("### 🎁 Full Bundle — All 12 Subjects")
-        st.markdown(f"Past papers (2015–2024) **+** 2026 prediction papers for every subject.")
+        st.markdown(f"Past papers (2015–2025) **+** 2026 ONGOING papers for every subject.")
         st.markdown(f"**{fmt_kes(ALL_SUBJECTS_COMBO_KES)}** — save over KES 2,000")
         if st.button("Buy full bundle", key="buy_bundle", type="primary", use_container_width=True):
             ss.subject = None
@@ -231,7 +231,7 @@ def papers_page():
             c1, c2, c3 = st.columns(3)
             if c1.button(f"Past Papers\n{fmt_kes(PRICES['past'])}", key=f"pp_{subj}", use_container_width=True):
                 ss.subject = subj; ss.paper_type = "past"; go("buy")
-            if c2.button(f"2026 Prediction\n{fmt_kes(PRICES['prediction'])}", key=f"pred_{subj}", use_container_width=True):
+            if c2.button(f"2026 ONGOING\n{fmt_kes(PRICES['ONGOING'])}", key=f"pred_{subj}", use_container_width=True):
                 ss.subject = subj; ss.paper_type = "prediction"; go("buy")
             if c3.button(f"Both\n{fmt_kes(PRICES['combo'])}", key=f"combo_{subj}", use_container_width=True):
                 ss.subject = subj; ss.paper_type = "combo"; go("buy")
@@ -291,7 +291,7 @@ def bundle_page():
     nav_bar()
     st.markdown("## 🎁 Full Bundle — All 12 Subjects")
     st.markdown(
-        "Get **past papers (2015–2024)** and **2026 prediction papers** for all 12 KCSE subjects.\n\n"
+        "Get **past papers (2015–2025)** and **2026 ONGOING papers** for all 12 KCSE subjects.\n\n"
         f"**{fmt_kes(ALL_SUBJECTS_COMBO_KES)}** (save over KES 2,000 vs buying individually)"
     )
     if owned("BUNDLE::all"):
