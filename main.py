@@ -19,11 +19,12 @@ def env(k, default=""):
 APP_TOKEN          = env("APP_TOKEN")
 SUPABASE_URL       = env("SUPABASE_URL").rstrip("/")
 SUPABASE_KEY       = env("SUPABASE_KEY")
-DARAJA_CONSUMER_KEY    = env("DARAJA_CONSUMER_KEY")
-DARAJA_CONSUMER_SECRET = env("DARAJA_CONSUMER_SECRET")
-DARAJA_SHORTCODE   = env("DARAJA_SHORTCODE")       # paybill or till
-DARAJA_PASSKEY     = env("DARAJA_PASSKEY")
-DARAJA_CALLBACK    = env("DARAJA_CALLBACK_URL")    # e.g. https://yourapp.onrender.com/pay/callback
+CONSUMER_KEY    = env("DARAJA_CONSUMER_KEY")
+CONSUMER_SECRET = env("DARAJA_CONSUMER_SECRET")
+STORE_NUMBER    = env("DARAJA_STORE_NUMBER")   # head office number
+TILL_NUMBER     = env("DARAJA_TILL_NUMBER")    # your Buy Goods till
+DARAJA_PASSKEY  = env("DARAJA_PASSKEY")
+CALLBACK_TOKEN  = env("CALLBACK_TOKEN")        # long random text, part of callback URL
 ADMIN_EMAIL        = env("ADMIN_EMAIL").lower()
 BREVO_API_KEY      = env("BREVO_API_KEY")
 MAIL_FROM          = env("MAIL_FROM")
@@ -139,33 +140,32 @@ def send_email(to_email, to_name, subject, html):
 
 # ---- Daraja helpers ----
 def daraja_token():
-    creds = base64.b64encode(f"{DARAJA_CONSUMER_KEY}:{DARAJA_CONSUMER_SECRET}".encode()).decode()
     r = requests.get(f"{DARAJA_BASE}/oauth/v1/generate?grant_type=client_credentials",
-                     headers={"Authorization": f"Basic {creds}"}, timeout=15)
+                     auth=(CONSUMER_KEY, CONSUMER_SECRET), timeout=15)
     r.raise_for_status()
     return r.json()["access_token"]
 
 def daraja_password():
     ts = datetime.now().strftime("%Y%m%d%H%M%S")
-    raw = f"{DARAJA_SHORTCODE}{DARAJA_PASSKEY}{ts}"
+    raw = f"{STORE_NUMBER}{DARAJA_PASSKEY}{ts}"
     pwd = base64.b64encode(raw.encode()).decode()
     return pwd, ts
 
-def stk_push(phone, amount, item_key, account_ref):
+def stk_push(phone, amount, item_key):
     token = daraja_token()
     password, timestamp = daraja_password()
     amount = int(TEST_AMOUNT) if TEST_AMOUNT else int(amount)
     payload = {
-        "BusinessShortCode": DARAJA_SHORTCODE,
+        "BusinessShortCode": STORE_NUMBER,
         "Password": password,
         "Timestamp": timestamp,
-        "TransactionType": "CustomerPayBillOnline",
+        "TransactionType": "CustomerBuyGoodsOnline",
         "Amount": amount,
         "PartyA": phone,
-        "PartyB": DARAJA_SHORTCODE,
+        "PartyB": TILL_NUMBER,
         "PhoneNumber": phone,
-        "CallBackURL": DARAJA_CALLBACK or "https://example.com/callback",
-        "AccountReference": account_ref[:12],
+        "CallBackURL": f"{PUBLIC_URL}/pay/callback/{CALLBACK_TOKEN}",
+        "AccountReference": "KCSEPapers",
         "TransactionDesc": f"KCSE {item_key[:20]}",
     }
     r = requests.post(f"{DARAJA_BASE}/mpesa/stkpush/v1/processrequest",
@@ -239,7 +239,7 @@ def pay_initiate():
         return jsonify(error="Enter a valid Safaricom number (e.g. 0712345678)."), 400
     # Send STK push via Daraja
     try:
-        d = stk_push(phone, kes, item, "KCSEPapers")
+        d = stk_push(phone, kes, item)
     except Exception as e:
         return jsonify(error=f"Could not reach M-Pesa: {e}"), 502
 
@@ -253,16 +253,17 @@ def pay_initiate():
     err = d.get("errorMessage") or d.get("ResponseDescription") or "M-Pesa error. Try again."
     return jsonify(error=err), 400
 
-@app.route("/pay/callback", methods=["POST"])
-def pay_callback():
+@app.route("/pay/callback/<token>", methods=["POST"])
+def pay_callback(token):
     """Daraja sends payment result here automatically."""
+    if not CALLBACK_TOKEN or not hmac.compare_digest(token, CALLBACK_TOKEN):
+        return jsonify(ok=False), 403
     try:
         data   = request.get_json(silent=True) or {}
-        result = data.get("Body", {}).get("stkCallback", {})
+        result = (data.get("Body") or {}).get("stkCallback") or {}
         code   = result.get("ResultCode")
         checkout_id = result.get("CheckoutRequestID", "")
         if str(code) == "0":
-            # Payment successful — find pending row and grant access
             rows = db_select("kcse_pending", {"ref": f"eq.{checkout_id}", "done": "eq.false"})
             if rows:
                 row = rows[0]
@@ -298,7 +299,7 @@ def pay_verify():
             r = requests.post(f"{DARAJA_BASE}/mpesa/stkpushquery/v1/query",
                               headers={"Authorization": f"Bearer {token}",
                                        "Content-Type": "application/json"},
-                              json={"BusinessShortCode": DARAJA_SHORTCODE,
+                              json={"BusinessShortCode": STORE_NUMBER,
                                     "Password": password,
                                     "Timestamp": timestamp,
                                     "CheckoutRequestID": checkout_id}, timeout=20)
