@@ -1511,7 +1511,7 @@ def lessons_page(name):
     d, t, p, lv = skill_progress(name)
     st.progress(d / t if t else 0.0)
     st.caption(f"{d} of {t} lessons done · {p} of {lv} quizzes passed")
-    tabv, tab1, tab2, tab3 = st.tabs(["🎬 Intro video", "📖 Lessons", "📝 Quizzes", "🏅 Certificate"])
+    tabv, tab1, tab2, tab3 = st.tabs(["🎬 Intro", "📖 Lessons", "📝 Quiz", "🏅 Certificate"])
     with tabv:
         video_tab(name)
     with tab1:
@@ -1825,6 +1825,7 @@ def learning_page():
         return
     receipt_banner()
     tab_c, tab_d = st.tabs(["📚 Courses", "⬇️ Downloads"])
+
     with tab_c:
         library_courses()
     with tab_d:
@@ -1939,7 +1940,7 @@ def account_page():
             ss.quiz_result, ss.quiz_cache = {}, {}
             go("home")
         return
-    t1, t2 = st.tabs(["Sign in", "Create account"])
+    t1, t2 = st.tabs(["Sign in", "Register"])
     with t1:
         with st.form("login_form"):
             em = st.text_input("Email")
@@ -2365,7 +2366,7 @@ def admin_page():
             st.error(d.get("error", "Could not load the numbers."))
     s = ss.admin
 
-    t_over, t_skills, t_store, t_jobs, t_stu = st.tabs(["📊 Overview", "📚 Skills and lessons", "🛍️ Store", "💼 Jobs", "👥 Students"])
+    t_over, t_skills, t_store, t_jobs, t_stu = st.tabs(["📊 Overview", "📚 Skills", "🛍️ Store", "💼 Jobs", "👥 Students"])
     with t_over:
         admin_overview(s)
     with t_skills:
@@ -2383,8 +2384,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-nav = [("home", "🏠 Home"), ("skills", "📚 Skills"), ("store", "🛍️ Store"), ("jobs", "💼 Jobs"), ("learning", "🗂️ My library"),
-       ("account", f"👤 {ss.me['name'].split()[0]}" if signed_in() else "👤 Sign in")]
+nav = [("home", "🏠"), ("skills", "📚"), ("store", "🛍️"), ("jobs", "💼"), ("learning", "🗂️"),
+       ("account", f"👤" if signed_in() else "👤")]
 if signed_in() and ss.me.get("is_admin"):
     nav.append(("admin", "🛠 Admin"))
 for col, (pg, label) in zip(st.columns(len(nav)), nav):
