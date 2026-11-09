@@ -1746,6 +1746,11 @@ def home_page():
     continue_button("continue_home")
     # ── 1. Hook — motivate before anything else ──────────────────────
     why_box(compact=True)
+    st.markdown(
+        '<div class="trust"><div>✅ Zero to Pro lessons</div><div>📝 Assignments and quizzes</div>'
+        '<div>🏅 Certificate awarded when you finish</div></div>',
+        unsafe_allow_html=True,
+    )
     # ── 2. Sliding hero carousel ─────────────────────────────────────
     carousel()
     # ── 3. Two big tiles ────────────────────────────────────────────
@@ -1845,12 +1850,6 @@ def home_page():
                 f'</div>', unsafe_allow_html=True)
             if col.button("View →", key=f"pop_{t}", use_container_width=True):
                 go("skill", track=t)
-    st.markdown(
-        '<div class="trust"><div>✅ Zero to Pro lessons</div><div>📝 Assignments and quizzes</div>'
-        '<div>🏅 Certificate awarded when you finish</div></div>',
-        unsafe_allow_html=True,
-    )
-    why_box(compact=True)
     st.markdown("### 🎁 Bundles and savings")
     keys = list(BUNDLES)
     for r in range(0, len(keys), 3):
