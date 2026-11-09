@@ -1744,9 +1744,11 @@ def home_page():
         go("account")
     # ────────────────────────────────────────────────────────────────
     continue_button("continue_home")
-    # ── 1. Sliding hero carousel (top) ──────────────────────────────
+    # ── 1. Hook — motivate before anything else ──────────────────────
+    why_box(compact=True)
+    # ── 2. Sliding hero carousel ─────────────────────────────────────
     carousel()
-    # ── 2. Two big tiles ────────────────────────────────────────────
+    # ── 3. Two big tiles ────────────────────────────────────────────
     st.markdown("<style>"
                 ".st-key-tile_skills,.st-key-tile_store{border-radius:18px;padding:18px 18px 8px 18px;color:#fff;}"
                 ".st-key-tile_skills{background:linear-gradient(135deg,#1E3A8A,#2563EB);}"
