@@ -1697,11 +1697,17 @@ def continue_button(key):
 def home_page():
     # ── Top navigation bar ──────────────────────────────────────────
     st.markdown("<style>"
-                ".sa-nav{display:flex;gap:6px;margin-bottom:16px;}"
-                ".sa-nav button{flex:1;padding:8px 4px!important;font-size:13px!important;"
+                "div[data-testid='stHorizontalBlock']:has(button[kind='secondary'][data-testid='baseButton-secondary']){"
+                "gap:4px!important;}"
+                "button[key='hn1'],button[key='hn2'],button[key='hn3'],button[key='hn4'],button[key='hn5']{"
+                "white-space:nowrap!important;overflow:visible!important;}"
+                ".st-key-hn1 button,.st-key-hn2 button,.st-key-hn3 button,.st-key-hn4 button,.st-key-hn5 button{"
+                "padding:8px 2px!important;font-size:12px!important;white-space:nowrap!important;"
                 "border-radius:10px!important;border:1.5px solid #2563EB!important;"
                 "background:#fff!important;color:#2563EB!important;font-weight:700!important;}"
-                ".sa-nav button:active{background:#2563EB!important;color:#fff!important;}"
+                ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
+                ".st-key-hn4 button p,.st-key-hn5 button p{"
+                "white-space:nowrap!important;overflow:visible!important;font-size:12px!important;}"
                 "</style>", unsafe_allow_html=True)
     nc1, nc2, nc3, nc4, nc5 = st.columns(5)
     if nc1.button("🏠 Home", key="hn1", use_container_width=True):
@@ -1765,28 +1771,56 @@ def home_page():
                     if st.button("See it", key=f"np_{p['id']}", use_container_width=True):
                         go("store")
     # ── 4. In-demand skills grid ─────────────────────────────────────
-    st.markdown("### 🔥 In demand right now")
-    st.caption("Ranked by growth in 2026 — fastest-growing at the top.")
+    DEMAND_BADGES = {
+        "AI video generation": ("🔥 +329%", "#dc2626"),
+        "AI integration": ("🔥 +178%", "#ea580c"),
+        "AI data annotation": ("📈 +154%", "#d97706"),
+        "AI chatbot development": ("📈 +71%", "#65a30d"),
+        "Training AI": ("⭐ Hot", "#0284c7"),
+        "Video editing": ("⭐ Hot", "#0284c7"),
+        "Cyber security": ("🛡️ Growing", "#7c3aed"),
+        "Digital marketing": ("💼 Popular", "#0369a1"),
+        "Python": ("💻 Essential", "#0369a1"),
+        "Graphic design": ("🎨 Popular", "#0369a1"),
+    }
+    st.markdown("""
+    <style>
+    .demand-section{margin:8px 0 4px 0;}
+    .demand-header{display:flex;align-items:center;gap:10px;margin-bottom:2px;}
+    .demand-header h3{margin:0;font-size:1.15rem;}
+    .demand-card{border-radius:14px;padding:16px;margin-bottom:2px;
+      background:linear-gradient(135deg,#1e293b,#0f172a);
+      border:1px solid #334155;position:relative;overflow:hidden;}
+    .demand-card:hover{border-color:#2563EB;}
+    .demand-badge{display:inline-block;padding:2px 9px;border-radius:999px;
+      font-size:0.7rem;font-weight:800;color:#fff;margin-bottom:6px;}
+    .demand-emoji{font-size:1.6rem;margin-bottom:4px;}
+    .demand-name{font-size:1rem;font-weight:800;color:#f1f5f9;margin:2px 0;}
+    .demand-tag{font-size:0.75rem;color:#94a3b8;margin-bottom:6px;
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .demand-price{font-size:0.8rem;font-weight:700;color:#22c55e;}
+    </style>
+    """, unsafe_allow_html=True)
+    st.markdown('<div class="demand-section"><div class="demand-header"><h3>🔥 In demand right now</h3></div></div>', unsafe_allow_html=True)
     pop = [
-        "AI video generation",
-        "AI integration",
-        "AI data annotation",
-        "AI chatbot development",
-        "Training AI",
-        "Video editing",
-        "Cyber security",
-        "Digital marketing",
-        "Python",
-        "Graphic design",
+        "AI video generation", "AI integration", "AI data annotation", "AI chatbot development",
+        "Training AI", "Video editing", "Cyber security", "Digital marketing", "Python", "Graphic design",
     ]
     for r in range(0, len(pop), 3):
-        for col, t in zip(st.columns(3), pop[r:r + 3]):
-            with col.container(border=True):
-                st.markdown(f"**{EMOJI[t]} {t}**")
-                st.caption(TAGLINES.get(t, ""))
-                st.caption(f"{fmt_usd(price_of(t)[0])} / KES {price_of(t)[1]}")
-                if st.button("View", key=f"pop_{t}", use_container_width=True):
-                    go("skill", track=t)
+        cols = st.columns(3)
+        for col, t in zip(cols, pop[r:r + 3]):
+            badge_text, badge_color = DEMAND_BADGES.get(t, ("Popular", "#0369a1"))
+            usd_p, kes_p = price_of(t)
+            col.markdown(
+                f'<div class="demand-card">'
+                f'<div class="demand-badge" style="background:{badge_color}">{badge_text}</div>'
+                f'<div class="demand-emoji">{EMOJI[t]}</div>'
+                f'<div class="demand-name">{t}</div>'
+                f'<div class="demand-tag">{TAGLINES.get(t, "")}</div>'
+                f'<div class="demand-price">{fmt_usd(usd_p)} / KES {kes_p:,}</div>'
+                f'</div>', unsafe_allow_html=True)
+            if col.button("View →", key=f"pop_{t}", use_container_width=True):
+                go("skill", track=t)
     st.markdown(
         '<div class="trust"><div>✅ Zero to Pro lessons</div><div>📝 Assignments and quizzes</div>'
         '<div>🏅 Certificate awarded when you finish</div></div>',
@@ -2015,12 +2049,30 @@ def open_product(pid, key):
             st.error(d.get("error", "Could not open it."))
 
 def store_page():
-    st.markdown("## 🛍️ Digital store")
-    st.caption("Templates, ebooks, code kits, prompt packs, video courses and printables. Pay once, download any time.")
+    st.markdown("""
+    <style>
+    .store-hero{background:linear-gradient(135deg,#1e3a8a,#2563eb);border-radius:16px;
+      padding:24px 20px;margin-bottom:18px;color:#fff;}
+    .store-hero h2{margin:0 0 4px 0;font-size:1.4rem;}
+    .store-hero p{margin:0;opacity:.85;font-size:.9rem;}
+    .store-card{border-radius:14px;padding:18px;background:#1e293b;
+      border:1px solid #334155;margin-bottom:4px;}
+    .store-card:hover{border-color:#2563EB;}
+    .store-kind-badge{display:inline-block;padding:2px 10px;border-radius:999px;
+      font-size:0.7rem;font-weight:700;background:#1d4ed8;color:#bfdbfe;margin-bottom:8px;}
+    .store-title{font-size:1rem;font-weight:800;color:#f1f5f9;margin:4px 0;}
+    .store-desc{font-size:0.8rem;color:#94a3b8;margin-bottom:8px;}
+    .store-price{font-size:0.95rem;font-weight:800;color:#22c55e;}
+    .store-owned{background:#052e16;border:1px solid #166534;border-radius:14px;padding:16px;margin-bottom:4px;}
+    </style>
+    """, unsafe_allow_html=True)
+    st.markdown('<div class="store-hero"><h2>🛍️ Digital Store</h2>'
+                '<p>Templates, ebooks, code kits, prompt packs and printables — pay once, yours forever.</p></div>',
+                unsafe_allow_html=True)
     if not PAYMENT_URL:
         st.info("The store is not switched on yet.")
         return
-    code, d = api("POST", "/store/list")   # always fresh, so new products and purchases show at once
+    code, d = api("POST", "/store/list")
     ss.store = d.get("products", []) if code == 200 else []
     ss.prod_titles = {p["id"]: p["title"] for p in ss.store}
     items = ss.store or []
@@ -2029,25 +2081,29 @@ def store_page():
         return
     receipt_banner()
     kinds = ["All"] + sorted({p["kind"] for p in items})
-    pick = st.radio("Show", kinds, horizontal=True, key="store_kind", label_visibility="collapsed")
+    pick = st.radio("Filter", kinds, horizontal=True, key="store_kind", label_visibility="collapsed")
     mine = [p for p in items if p["owned"]]
     if mine and pick == "All":
         st.markdown("#### ✅ Your purchases")
         for p in mine:
-            with st.container(border=True):
-                st.markdown(f"{KIND_EMOJI.get(p['kind'], '📦')} **{p['title']}**")
+            with st.container():
+                st.markdown(f'<div class="store-owned">'
+                            f'<span style="color:#86efac;font-weight:800;">✅ {KIND_EMOJI.get(p["kind"],"📦")} {p["title"]}</span>'
+                            f'</div>', unsafe_allow_html=True)
                 open_product(p["id"], f"op_{p['id']}")
         st.markdown("#### More products")
     for p in items:
         if p["owned"] or (pick != "All" and p["kind"] != pick):
             continue
-        with st.container(border=True):
-            st.markdown(f"{KIND_EMOJI.get(p['kind'], '📦')} **{p['title']}**")
-            st.caption(f"{p['kind']} · {fmt_usd(p['price_usd'])} / KES {p['price_kes']:,}")
-            if p["description"]:
-                st.write(p["description"])
-            with st.expander("Buy this"):
-                payment_box(f"PROD:{p['id']}", p["price_kes"], usd=p["price_usd"])
+        st.markdown(
+            f'<div class="store-card">'
+            f'<span class="store-kind-badge">{KIND_EMOJI.get(p["kind"],"📦")} {p["kind"]}</span>'
+            f'<div class="store-title">{p["title"]}</div>'
+            f'<div class="store-desc">{p["description"] or ""}</div>'
+            f'<div class="store-price">{fmt_usd(p["price_usd"])} / KES {p["price_kes"]:,}</div>'
+            f'</div>', unsafe_allow_html=True)
+        with st.expander("🛒 Buy this"):
+            payment_box(f"PROD:{p['id']}", p["price_kes"], usd=p["price_usd"])
 
 def admin_store():
     with st.container():
