@@ -1653,16 +1653,34 @@ def lesson_chat(name, choice):
     run_chat(fk, coach_prompt(name, item, text), "Ask a question about this lesson")
 
 def why_box(compact=False):
-    pts = [
-        "**A fixed path from Zero to Pro**, so you always know what to learn next. A general chatbot waits for you to know what to ask.",
-        "**Lessons written for Kenya**: examples in KES and M-Pesa, with local clients and platforms in mind.",
-        "**Practice that gets checked**: an assignment in every lesson, with a score and tips, then a quiz for each level.",
-        "**A certificate** you can show clients, and **progress saved** on your account.",
-        "**Scam and risk warnings built in**, plus a freelance job board with email alerts.",
+    items = [
+        ("💰", "Skills that pay real money", "Every course teaches exactly what clients on Upwork, Fiverr and local businesses are actively hiring for right now."),
+        ("⚡", "From zero to earning in weeks", "Structured lessons, real assignments and a certificate you can show clients to prove you are ready."),
+        ("🏆", "Join 1,000+ learners already building income", "People just like you are landing their first clients using Skills Academy courses."),
+        ("🔒", "One payment, lifetime access", "Pay once, revisit any time. No monthly fees, no hidden charges, no subscriptions."),
     ]
-    st.markdown("### Why learn here, not just ask a chatbot?")
-    for t in (pts[:3] if compact else pts):
-        st.markdown(f"- {t}")
+    if compact:
+        items = items[:3]
+    st.markdown("""
+    <style>
+    .why-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:8px 0 16px 0;}
+    .why-card{background:linear-gradient(135deg,#1e3a8a 0%,#1e293b 100%);border:1px solid #2563eb;
+      border-radius:16px;padding:20px 16px;text-align:center;}
+    .why-icon{font-size:2rem;margin-bottom:8px;}
+    .why-title{font-size:.95rem;font-weight:800;color:#f1f5f9;margin-bottom:6px;}
+    .why-desc{font-size:.78rem;color:#94a3b8;line-height:1.5;}
+    .why-heading{text-align:center;font-size:1.2rem;font-weight:800;color:#f1f5f9;margin:16px 0 10px 0;}
+    </style>
+    <div class="why-heading">🚀 This is where your income journey begins</div>
+    """, unsafe_allow_html=True)
+    cols = st.columns(len(items))
+    for col, (icon, title, desc) in zip(cols, items):
+        col.markdown(
+            f'<div class="why-card">'
+            f'<div class="why-icon">{icon}</div>'
+            f'<div class="why-title">{title}</div>'
+            f'<div class="why-desc">{desc}</div>'
+            f'</div>', unsafe_allow_html=True)
 
 def bundle_page(key):
     items = bundle_items(key)
