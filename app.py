@@ -1719,28 +1719,30 @@ def continue_button(key):
 def home_page():
     # ── Top navigation bar ──────────────────────────────────────────
     st.markdown("<style>"
-                "div[data-testid='stHorizontalBlock']:has(button[kind='secondary'][data-testid='baseButton-secondary']){"
-                "gap:4px!important;}"
-                "button[key='hn1'],button[key='hn2'],button[key='hn3'],button[key='hn4'],button[key='hn5']{"
-                "white-space:nowrap!important;overflow:visible!important;}"
-                ".st-key-hn1 button,.st-key-hn2 button,.st-key-hn3 button,.st-key-hn4 button,.st-key-hn5 button{"
-                "padding:8px 2px!important;font-size:12px!important;white-space:nowrap!important;"
+                ".st-key-hn1 button,.st-key-hn2 button,.st-key-hn3 button,"
+                ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button{"
+                "padding:10px 4px!important;font-size:13px!important;font-weight:700!important;"
                 "border-radius:10px!important;border:1.5px solid #2563EB!important;"
-                "background:#fff!important;color:#2563EB!important;font-weight:700!important;}"
+                "background:#fff!important;color:#2563EB!important;width:100%!important;}"
                 ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
-                ".st-key-hn4 button p,.st-key-hn5 button p{"
-                "white-space:nowrap!important;overflow:visible!important;font-size:12px!important;}"
+                ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p{"
+                "font-size:13px!important;white-space:nowrap!important;}"
                 "</style>", unsafe_allow_html=True)
-    nc1, nc2, nc3, nc4, nc5 = st.columns(5)
-    if nc1.button("🏠 Home", key="hn1", use_container_width=True):
+    # Row 1
+    r1c1, r1c2, r1c3 = st.columns(3)
+    if r1c1.button("🏠 Home", key="hn1", use_container_width=True):
         go("home")
-    if nc2.button("📚 Skills", key="hn2", use_container_width=True):
+    if r1c2.button("📚 Skills", key="hn2", use_container_width=True):
         go("skills")
-    if nc3.button("🛍️ Store", key="hn3", use_container_width=True):
+    if r1c3.button("🛍️ Store", key="hn3", use_container_width=True):
         go("store")
-    if nc4.button("📖 Learn", key="hn4", use_container_width=True):
+    # Row 2
+    r2c1, r2c2, r2c3 = st.columns(3)
+    if r2c1.button("📖 Learn", key="hn4", use_container_width=True):
         go("learning")
-    if nc5.button("👤 Me", key="hn5", use_container_width=True):
+    if r2c2.button("💼 Jobs", key="hn5", use_container_width=True):
+        go("jobs")
+    if r2c3.button("👤 Me", key="hn6", use_container_width=True):
         go("account")
     # ────────────────────────────────────────────────────────────────
     continue_button("continue_home")
@@ -1792,13 +1794,43 @@ def home_page():
         all_store.sort(key=_store_rank)
         newest = all_store[:3]
         if newest:
-            st.markdown("### 🆕 New in the store")
-            for col, p in zip(st.columns(len(newest)), newest):
-                with col.container(border=True):
-                    st.markdown(f"**{KIND_EMOJI.get(p['kind'], '📦')} {p['title']}**")
-                    st.caption(f"{p['kind']} · KES {p['price_kes']:,}")
-                    if st.button("See it", key=f"np_{p['id']}", use_container_width=True):
-                        go("store")
+            st.markdown("""
+            <style>
+            .store-preview-wrap{margin:16px 0 8px 0;}
+            .store-preview-label{display:flex;align-items:center;gap:10px;margin-bottom:12px;}
+            .store-preview-label span{font-size:1.15rem;font-weight:800;color:#f1f5f9;}
+            .store-new-badge{background:#7c3aed;color:#fff;font-size:0.7rem;font-weight:800;
+              padding:3px 10px;border-radius:999px;}
+            .sncard{border-radius:16px;overflow:hidden;border:1px solid #334155;
+              background:linear-gradient(160deg,#1e293b,#0f172a);padding:0;}
+            .sncard-top{padding:18px 16px 12px 16px;}
+            .sncard-kind{font-size:0.7rem;font-weight:700;color:#7dd3fc;text-transform:uppercase;
+              letter-spacing:.05em;margin-bottom:6px;}
+            .sncard-title{font-size:1rem;font-weight:800;color:#f1f5f9;line-height:1.3;margin-bottom:8px;}
+            .sncard-price{font-size:1.1rem;font-weight:800;color:#22c55e;}
+            .sncard-bottom{padding:12px 16px;border-top:1px solid #1e3a5f;
+              background:linear-gradient(135deg,#1e3a8a22,#2563eb11);}
+            </style>
+            <div class="store-preview-wrap">
+              <div class="store-preview-label">
+                <span>🛍️ Hot picks from the store</span>
+                <span class="store-new-badge">NEW</span>
+              </div>
+            </div>
+            """, unsafe_allow_html=True)
+            cols = st.columns(len(newest))
+            for col, p in zip(cols, newest):
+                col.markdown(
+                    f'<div class="sncard">'
+                    f'<div class="sncard-top">'
+                    f'<div class="sncard-kind">{KIND_EMOJI.get(p["kind"],"📦")} {p["kind"]}</div>'
+                    f'<div class="sncard-title">{p["title"]}</div>'
+                    f'<div class="sncard-price">KES {p["price_kes"]:,}</div>'
+                    f'</div>'
+                    f'<div class="sncard-bottom"></div>'
+                    f'</div>', unsafe_allow_html=True)
+                if col.button("🛒 Get it now", key=f"np_{p['id']}", use_container_width=True):
+                    go("store")
     # ── 4. In-demand skills grid ─────────────────────────────────────
     DEMAND_BADGES = {
         "AI video generation": ("🔥 +329%", "#dc2626"),
