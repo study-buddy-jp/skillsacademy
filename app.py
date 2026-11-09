@@ -72,7 +72,7 @@ GROUPS = {
     "💻 Tech skills": ["Training AI", "AI integration", "AI video generation", "AI data annotation", "AI chatbot development",
                        "Python", "HTML", "JavaScript", "CSS", "Web development",
                        "App development", "Coding basics", "Cyber security", "Ethical hacking"],
-    "⚡ Quick tips": ["Content creation tips"],
+    "🎯 Content creation": ["Content creation tips"],
 }
 # Kenya shillings for each skill. The dollar price is worked out from it (about KES 129 to the dollar).
 SKILL_KES = {
@@ -90,7 +90,7 @@ SKILL_KES = {
 }
 def usd_of(kes):
     return round(kes / 129 * 20) / 20
-QUICK = set(GROUPS["⚡ Quick tips"])
+QUICK = set(GROUPS["🎯 Content creation"])
 
 EMOJI = {
     "Affiliate marketing": "🔗",
@@ -796,7 +796,7 @@ def carousel():
     base = []
     for items in GROUPS.values():
         for t in items:
-            base.append((t, EMOJI[t], TAGLINES[t], "Quick tips" if t in QUICK else "Zero to Pro"))
+            base.append((t, EMOJI[t], TAGLINES[t], "Content creation" if t in QUICK else "Zero to Pro"))
     slides = base + [base[0]]
     n = len(slides)
     step = 100 / n
