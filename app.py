@@ -771,22 +771,27 @@ def run_chat(chat_key, instruction, placeholder, limit=None, opener=None):
         }
     c = store[chat_key]
     limited = limit is not None and c["n"] >= limit
-    if opener and not c["msgs"]:
+    # Messages are drawn in a box ABOVE the input, so the newest message sits right over the typing bar.
+    box = st.container()
+    prompt = None if limited else st.chat_input(placeholder)
+    if prompt:
+        send(c, prompt)
+    elif opener and not c["msgs"]:
         send(c, opener, show=False)
-    # Show previous messages
-    for m in c["msgs"]:
-        with st.chat_message(m["role"]):
-            st.write(m["text"])
+    limited = limit is not None and c["n"] >= limit
+    with box:
+        for m in c["msgs"]:
+            with st.chat_message(m["role"]):
+                st.write(m["text"])
+    if prompt:
+        # bring the typing bar back into view under the newest answer
+        st.components.v1.html("""<script>
+        setTimeout(function(){ try {
+          var d = window.parent.document, el = d.querySelectorAll('[data-testid="stChatInput"]');
+          if (el.length) el[el.length-1].scrollIntoView({block:'end', behavior:'smooth'});
+        } catch(e) {} }, 250);</script>""", height=0)
     if limited:
         st.info("That's the end of the free preview. Open Skills in the menu to start learning.")
-        return
-    # Input at the bottom of the chat area (not pinned to page bottom)
-    with st.form(key=f"chat_form_{chat_key}", clear_on_submit=True):
-        col_i, col_b = st.columns([5, 1])
-        user_input = col_i.text_input("", placeholder=placeholder, label_visibility="collapsed")
-        submitted = col_b.form_submit_button("Send", use_container_width=True)
-    if submitted and user_input.strip():
-        send(c, user_input.strip())
 
 def carousel():
     base = []
@@ -1511,7 +1516,7 @@ def lessons_page(name):
     d, t, p, lv = skill_progress(name)
     st.progress(d / t if t else 0.0)
     st.caption(f"{d} of {t} lessons done · {p} of {lv} quizzes passed")
-    tabv, tab1, tab2, tab3 = st.tabs(["🎬 Intro", "📖 Lessons", "📝 Quiz", "🏅 Certificate"])
+    tabv, tab1, tab2, tab3 = st.tabs(["🎬 Intro video", "📖 Lessons", "📝 Quizzes", "🏅 Certificate"])
     with tabv:
         video_tab(name)
     with tab1:
@@ -1695,26 +1700,6 @@ def continue_button(key):
         go("skill", track=last["skill"])
 
 def home_page():
-    # ── Top navigation bar ──────────────────────────────────────────
-    st.markdown("<style>"
-                ".sa-nav{display:flex;gap:6px;margin-bottom:16px;}"
-                ".sa-nav button{flex:1;padding:8px 4px!important;font-size:13px!important;"
-                "border-radius:10px!important;border:1.5px solid #2563EB!important;"
-                "background:#fff!important;color:#2563EB!important;font-weight:700!important;}"
-                ".sa-nav button:active{background:#2563EB!important;color:#fff!important;}"
-                "</style>", unsafe_allow_html=True)
-    nc1, nc2, nc3, nc4, nc5 = st.columns(5)
-    if nc1.button("🏠 Home", key="hn1", use_container_width=True):
-        go("home")
-    if nc2.button("📚 Skills", key="hn2", use_container_width=True):
-        go("skills")
-    if nc3.button("🛍️ Store", key="hn3", use_container_width=True):
-        go("store")
-    if nc4.button("📖 Learn", key="hn4", use_container_width=True):
-        go("learning")
-    if nc5.button("👤 Me", key="hn5", use_container_width=True):
-        go("account")
-    # ────────────────────────────────────────────────────────────────
     continue_button("continue_home")
     st.markdown("<style>"
                 ".st-key-tile_skills,.st-key-tile_store{border-radius:18px;padding:18px 18px 8px 18px;color:#fff;}"
@@ -1726,19 +1711,8 @@ def home_page():
                 ".st-key-tile_store button *{color:#92400E !important;font-weight:800;}"
                 "</style>", unsafe_allow_html=True)
     st.markdown("### 🔥 In demand right now")
-    st.caption("Ranked by growth in 2026 — fastest-growing at the top.")
-    pop = [
-        "AI video generation",    # +329% Upwork 2026
-        "AI integration",         # +178%
-        "AI data annotation",     # +154%
-        "AI chatbot development", # +71%
-        "Training AI",
-        "Video editing",
-        "Cyber security",
-        "Digital marketing",
-        "Python",
-        "Graphic design",
-    ]
+    st.caption("Skills clients and employers are hiring for in 2026.")
+    pop = ["Training AI", "Video editing", "Python", "Cyber security", "Digital marketing", "Graphic design"]
     for r in range(0, len(pop), 3):
         for col, t in zip(st.columns(3), pop[r:r + 3]):
             with col.container(border=True):
@@ -1825,7 +1799,6 @@ def learning_page():
         return
     receipt_banner()
     tab_c, tab_d = st.tabs(["📚 Courses", "⬇️ Downloads"])
-
     with tab_c:
         library_courses()
     with tab_d:
@@ -1940,7 +1913,7 @@ def account_page():
             ss.quiz_result, ss.quiz_cache = {}, {}
             go("home")
         return
-    t1, t2 = st.tabs(["Sign in", "Register"])
+    t1, t2 = st.tabs(["Sign in", "Create account"])
     with t1:
         with st.form("login_form"):
             em = st.text_input("Email")
@@ -2366,7 +2339,7 @@ def admin_page():
             st.error(d.get("error", "Could not load the numbers."))
     s = ss.admin
 
-    t_over, t_skills, t_store, t_jobs, t_stu = st.tabs(["📊 Overview", "📚 Skills", "🛍️ Store", "💼 Jobs", "👥 Students"])
+    t_over, t_skills, t_store, t_jobs, t_stu = st.tabs(["📊 Overview", "📚 Skills and lessons", "🛍️ Store", "💼 Jobs", "👥 Students"])
     with t_over:
         admin_overview(s)
     with t_skills:
@@ -2384,8 +2357,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-nav = [("home", "🏠"), ("skills", "📚"), ("store", "🛍️"), ("jobs", "💼"), ("learning", "🗂️"),
-       ("account", f"👤" if signed_in() else "👤")]
+nav = [("home", "🏠 Home"), ("skills", "📚 Skills"), ("store", "🛍️ Store"), ("jobs", "💼 Jobs"), ("learning", "🗂️ My library"),
+       ("account", f"👤 {ss.me['name'].split()[0]}" if signed_in() else "👤 Sign in")]
 if signed_in() and ss.me.get("is_admin"):
     nav.append(("admin", "🛠 Admin"))
 for col, (pg, label) in zip(st.columns(len(nav)), nav):
