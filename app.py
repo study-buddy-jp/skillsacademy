@@ -76,13 +76,17 @@ GROUPS = {
 }
 # Kenya shillings for each skill. The dollar price is worked out from it (about KES 129 to the dollar).
 SKILL_KES = {
-    "Affiliate marketing": 400, "Digital marketing": 400, "Data entry": 300,
-    "Writing for freelancing": 300, "Transcribing": 250, "Copywriting": 350,
-    "Video editing": 400, "Graphic design": 400, "Social media management": 300, "Advertising and ads": 300,
-    "Training AI": 300, "AI integration": 400, "AI video generation": 400, "AI data annotation": 300, "AI chatbot development": 450,
-    "Python": 350, "HTML": 150, "JavaScript": 250, "CSS": 150, "Web development": 350,
-    "App development": 350, "Coding basics": 150, "Cyber security": 350, "Ethical hacking": 400,
-    "Content creation tips": 150,
+    # Starter
+    "HTML": 500, "CSS": 500, "Coding basics": 500, "Content creation tips": 500,
+    # Core
+    "Data entry": 700, "Transcribing": 700, "Writing for freelancing": 700, "Social media management": 700,
+    # Professional
+    "Python": 1000, "JavaScript": 1000, "Web development": 1000, "App development": 1000,
+    "Graphic design": 1000, "Video editing": 1000, "Digital marketing": 1000, "Copywriting": 1000, "Training AI": 1000,
+    # Business Premium
+    "Affiliate marketing": 1500, "Advertising and ads": 1500, "Cyber security": 1500, "Ethical hacking": 1500,
+    # AI & High Income
+    "AI video generation": 1800, "AI integration": 1800, "AI data annotation": 1800, "AI chatbot development": 1800,
 }
 def usd_of(kes):
     return round(kes / 129 * 20) / 20
@@ -101,31 +105,31 @@ EMOJI = {
     "Content creation tips": "💡",
 }
 TAGLINES = {
-    "Affiliate marketing": "Earn commissions by recommending products people already want.",
-    "Digital marketing": "Get customers online with content, search, email and social media.",
-    "Data entry": "Enter, clean and organise data accurately for clients.",
-    "Writing for freelancing": "Write articles and web content that clients pay for.",
-    "Transcribing": "Turn audio and video into accurate text.",
-    "Copywriting": "Write words that persuade people to act.",
-    "Video editing": "Cut, caption and polish videos people want to watch.",
-    "Graphic design": "Design logos, posters and social media graphics.",
-    "Social media management": "Run accounts for brands: content, schedules and growth.",
-    "Advertising and ads": "Plan and run ads on Meta, Google, TikTok and more.",
-    "Training AI": "Learn how AI models are trained, evaluated and improved.",
-    "AI integration": "Connect AI tools and APIs into real products and workflows.",
-    "AI video generation": "Create and edit videos using AI tools like Runway, Pika and CapCut AI.",
-    "AI data annotation": "Label images, text and audio to train machine learning models.",
-    "AI chatbot development": "Build and deploy chatbots using no-code and AI platforms.",
-    "Python": "Learn programming from your first line to real projects.",
-    "HTML": "Build the structure of web pages.",
-    "JavaScript": "Make web pages interactive.",
-    "CSS": "Style web pages so they look great on any screen.",
-    "Web development": "Build websites and web apps from scratch.",
-    "App development": "Plan, build and publish mobile apps.",
-    "Coding basics": "Start coding from zero, no experience needed.",
-    "Cyber security": "Protect people and businesses from online threats.",
-    "Ethical hacking": "Learn legal, permission-based security testing.",
-    "Content creation tips": "Quick, practical tips for better videos and posts.",
+    "Affiliate marketing": "Earn passive income 24/7 — recommend products and get paid every time someone buys.",
+    "Digital marketing": "The skill every business is hiring for — master ads, SEO and social to get clients fast.",
+    "Data entry": "Start earning from day one — no experience needed, clients always hiring.",
+    "Writing for freelancing": "Turn your words into income — writers earn KES 2,000–8,000 per article on Upwork.",
+    "Transcribing": "Work from anywhere, earn per minute — one of the easiest skills to start with.",
+    "Copywriting": "The highest-paid writing skill — great copy can earn KES 10,000+ per project.",
+    "Video editing": "Every creator needs an editor — earn KES 3,000–15,000 per video project.",
+    "Graphic design": "Design once, get paid forever — logos, brands and social media graphics are always in demand.",
+    "Social media management": "Businesses pay KES 15,000–40,000/month for someone to run their pages — be that person.",
+    "Advertising and ads": "Run Meta and Google ads — businesses spend millions on ads and need experts to manage them.",
+    "Training AI": "The future is AI — get paid to teach machines how to think and respond better.",
+    "AI integration": "The #1 fastest-growing tech skill — connect AI to real products and earn $25–75/hr on Upwork.",
+    "AI video generation": "Create stunning videos in minutes using AI — demand grew 329% in 2026.",
+    "AI data annotation": "Power the AI revolution — label data for top AI companies and earn from home.",
+    "AI chatbot development": "Every business wants a chatbot — build and deploy them using no-code tools.",
+    "Python": "The world's most in-demand programming language — from data to AI to web apps.",
+    "HTML": "The foundation of every website — learn it in a weekend and start building.",
+    "JavaScript": "Make websites come alive — the language that runs on every browser in the world.",
+    "CSS": "Make anything look beautiful — style websites and apps that people love to use.",
+    "Web development": "Build real websites for clients — web developers earn KES 50,000–150,000/month.",
+    "App development": "Build the next big app — mobile developers are among the highest-paid in tech.",
+    "Coding basics": "Start your tech career today — no experience needed, just a phone or laptop.",
+    "Cyber security": "Protect businesses from hackers — cyber experts earn KES 80,000–200,000/month.",
+    "Ethical hacking": "Get paid to hack legally — certified ethical hackers are in massive demand worldwide.",
+    "Content creation tips": "Grow faster online — proven tips used by creators with 100K+ followers.",
 }
 
 LEVELS = ["Level 1: Zero", "Level 2: Beginner", "Level 3: Intermediate", "Level 4: Pro"]
@@ -544,9 +548,9 @@ RELATED = {
 # Bundles: (US dollars, Kenya shillings). The server holds the real prices.
 GROUP_KEY = {"💰 Money skills": "Money skills", "✍️ Freelance writing": "Freelance writing",
              "🎨 Creative skills": "Creative skills", "💻 Tech skills": "Tech skills"}
-BUNDLES = {"Money skills": (usd_of(900), 900), "Freelance writing": (usd_of(700), 700),
-           "Creative skills": (usd_of(1100), 1100), "Tech skills": (usd_of(2200), 2200),
-           "All skills": (usd_of(5000), 5000)}
+BUNDLES = {"Money skills": (usd_of(5000), 5000), "Freelance writing": (usd_of(3500), 3500),
+           "Creative skills": (usd_of(4000), 4000), "Tech skills": (usd_of(6500), 6500),
+           "All skills": (usd_of(12000), 12000)}
 ALL_SKILLS = [t for items in GROUPS.values() for t in items]
 EAT = timezone(timedelta(hours=3))
 
