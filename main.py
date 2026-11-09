@@ -76,13 +76,17 @@ BUNDLE_KES = {"Money skills": 900, "Freelance writing": 700, "Creative skills": 
 
 # One price per skill (Kenya shillings). Must match SKILL_KES in app.py: the server decides every price.
 SKILL_KES = {
-    "Affiliate marketing": 400, "Digital marketing": 400, "Data entry": 300,
-    "Writing for freelancing": 300, "Transcribing": 250, "Copywriting": 350,
-    "Video editing": 400, "Graphic design": 400, "Social media management": 300, "Advertising and ads": 300,
-    "Training AI": 300, "AI integration": 400, "AI video generation": 400, "AI data annotation": 300, "AI chatbot development": 450,
-    "Python": 350, "HTML": 150, "JavaScript": 250, "CSS": 150, "Web development": 350,
-    "App development": 350, "Coding basics": 150, "Cyber security": 350, "Ethical hacking": 400,
-    "Content creation tips": 150,
+    # Starter
+    "HTML": 500, "CSS": 500, "Coding basics": 500, "Content creation tips": 500,
+    # Core
+    "Data entry": 700, "Transcribing": 700, "Writing for freelancing": 700, "Social media management": 700,
+    # Professional
+    "Python": 1000, "JavaScript": 1000, "Web development": 1000, "App development": 1000,
+    "Graphic design": 1000, "Video editing": 1000, "Digital marketing": 1000, "Copywriting": 1000, "Training AI": 1000,
+    # Business Premium
+    "Affiliate marketing": 1500, "Advertising and ads": 1500, "Cyber security": 1500, "Ethical hacking": 1500,
+    # AI & High Income
+    "AI video generation": 1800, "AI integration": 1800, "AI data annotation": 1800, "AI chatbot development": 1800,
     # KCSE Revision Hub papers
     "Mathematics::past": 200, "English::past": 200, "Kiswahili::past": 200,
     "Biology::past": 200, "Chemistry::past": 200, "Physics::past": 200,
