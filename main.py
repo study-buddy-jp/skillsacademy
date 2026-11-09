@@ -79,9 +79,20 @@ SKILL_KES = {
     "Affiliate marketing": 400, "Digital marketing": 400, "Data entry": 300,
     "Writing for freelancing": 300, "Transcribing": 250, "Copywriting": 350,
     "Video editing": 400, "Graphic design": 400, "Social media management": 300, "Advertising and ads": 300,
-    "Training AI": 300, "Python": 350, "HTML": 150, "JavaScript": 250, "CSS": 150, "Web development": 350,
+    "Training AI": 300, "AI integration": 400, "AI video generation": 400, "AI data annotation": 300, "AI chatbot development": 450,
+    "Python": 350, "HTML": 150, "JavaScript": 250, "CSS": 150, "Web development": 350,
     "App development": 350, "Coding basics": 150, "Cyber security": 350, "Ethical hacking": 400,
     "Content creation tips": 150,
+    # KCSE Revision Hub papers
+    "Mathematics::past": 200, "English::past": 200, "Kiswahili::past": 200,
+    "Biology::past": 200, "Chemistry::past": 200, "Physics::past": 200,
+    "History & Government::past": 200, "Geography::past": 200, "CRE::past": 200,
+    "Business Studies::past": 200, "Agriculture::past": 200, "Computer Studies::past": 200,
+    "Mathematics::prediction": 450, "English::prediction": 450, "Kiswahili::prediction": 450,
+    "Biology::prediction": 450, "Chemistry::prediction": 450, "Physics::prediction": 450,
+    "History & Government::prediction": 450, "Geography::prediction": 450, "CRE::prediction": 450,
+    "Business Studies::prediction": 450, "Agriculture::prediction": 450, "Computer Studies::prediction": 450,
+    "BUNDLE::all": 3500,
 }
 
 
@@ -849,6 +860,39 @@ def storage_sign(path, seconds=600):
 def owned_products(email):
     return {s[5:] for s in entitlements(email) if s.startswith("PROD:")}
 
+
+@app.post("/admin/paper/save")
+@need_user
+def admin_paper_save(email, b):
+    """KCSE admin: save a paper download URL."""
+    if not is_admin(email):
+        return jsonify(error="Admin only."), 403
+    item_key     = str(b.get("item_key") or "")
+    download_url = str(b.get("download_url") or "")
+    if not item_key or not download_url:
+        return jsonify(error="item_key and download_url required."), 400
+    existing = db_select("kcse_papers", {"item_key": f"eq.{item_key}"})
+    if existing:
+        db_update("kcse_papers", {"item_key": item_key}, {"download_url": download_url})
+    else:
+        db_insert("kcse_papers", {"id": uid(), "item_key": item_key,
+                                   "download_url": download_url, "created_at": now()})
+    return jsonify(ok=True)
+
+@app.post("/store/download")
+@need_user
+def store_download(email, b):
+    """KCSE Revision Hub: get download URL for a purchased paper."""
+    item = str(b.get("item") or "")
+    if not item:
+        return jsonify(error="No item specified."), 400
+    owned = entitlements(email)
+    if item not in owned:
+        return jsonify(error="You have not purchased this item."), 403
+    rows = db_select("kcse_papers", {"item_key": f"eq.{item}", "select": "download_url"})
+    if not rows or not rows[0].get("download_url"):
+        return jsonify(error="Download not ready yet. Contact support."), 404
+    return jsonify(url=rows[0]["download_url"])
 
 @app.post("/store/list")
 @need_app
