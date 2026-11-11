@@ -29,6 +29,9 @@ APIS = (
     ("RemoteOK", "https://remoteok.com/api"),
     ("Arbeitnow", "https://www.arbeitnow.com/api/job-board-api"),
 )
+JSON_FEEDS = (
+    ("Dev Remotely Worldwide", "https://devremotely.com/feeds/worldwide.json"),
+)
 
 
 def clean(value, limit=600):
@@ -107,6 +110,38 @@ def api_items(source, payload):
     return out
 
 
+
+def devremotely_items(payload):
+    """Parse Dev Remotely's worldwide feed and preserve its location and source link."""
+    rows = payload.get("items", []) if isinstance(payload, dict) else []
+    out = []
+    for item in rows[:MAX_ITEMS_PER_SOURCE]:
+        job = item.get("_job") or {}
+        title = clean(item.get("title"), 150)
+        link = item.get("url") or ""
+        location = clean(job.get("location") or "Worldwide feed", 160)
+        is_remote = job.get("remote") is True or remote(title, item.get("summary", ""), location)
+        if not title or not canonical(link) or not is_remote or ONSITE.search(location):
+            continue
+        company = clean(job.get("company"), 100)
+        summary = clean(item.get("summary") or "", 350)
+        details = [
+            f"Company: {company}" if company else "",
+            f"Location eligibility: {location}",
+            f"Work type: {clean(job.get('type'), 40)}" if job.get("type") else "",
+            summary,
+        ]
+        salary = clean(job.get("salary") or "", 80)
+        tags = ["Remote", "Worldwide feed", "Age eligibility: Check original listing"]
+        if location:
+            tags.append("Location: " + location)
+        out.append(dict(
+            title=title, description=" | ".join(x for x in details if x),
+            link=link, platform="Dev Remotely", tags=", ".join(tags), pay=salary
+        ))
+    return out
+
+
 def _download_source(source, url, kind, tags=""):
     """Fetch and parse one source; a bad source never blocks the others."""
     try:
@@ -115,6 +150,8 @@ def _download_source(source, url, kind, tags=""):
             return source, [], f"HTTP {response.status_code}"
         if kind == "rss":
             jobs = rss_items(response.content, source, tags)
+        elif kind == "json":
+            jobs = devremotely_items(response.json())
         else:
             jobs = api_items(source, response.json())
         return source, jobs, None
@@ -131,6 +168,7 @@ def discover_remote_jobs(db_all, db_insert, db_update, uid, now, logger):
     }
     sources = [(name, url, "rss", tags) for name, url, tags in RSS]
     sources += [(name, url, "api", "") for name, url in APIS]
+    sources += [(name, url, "json", "") for name, url in JSON_FEEDS]
     downloaded = []
     with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
         futures = {
@@ -211,7 +249,7 @@ def recheck_existing_jobs(db_all, db_update, logger, now_fn=None):
                 row, label, error = future.result()
                 if error:
                     logger.warning("Link check inconclusive for job %s: %s", row.get("id"), error)
-                tags = re.sub(r",?\\s*Status: [^,]+", "", row.get("tags") or "").strip(" ,")
+                tags = re.sub(r",?\s*Status: [^,]+", "", row.get("tags") or "").strip(" ,")
                 updated = (tags + ", " + label).strip(", ")
                 if updated != (row.get("tags") or ""):
                     try:
