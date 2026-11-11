@@ -2520,7 +2520,7 @@ def community_page():
                         st.success("Posted! ✅")
                         st.rerun()
                     else:
-                        st.error(pdata.get("error", "Could not post. Try again."))
+                        st.error(pdata.get("error") or f"Posting failed (HTTP {pcode}). Please try again.")
 
     # Filter tabs
     _filter = ss.get("comm_filter", "All")
@@ -2543,6 +2543,8 @@ def community_page():
         filter_type = None if _filter == "All" else _filter
         lcode, ldata = api("POST", "/community/list", {"post_type": filter_type, "limit": 20})
         posts = ldata.get("posts", []) if lcode == 200 else []
+        if lcode != 200:
+            st.warning(ldata.get("error") or f"Community posts could not be loaded (HTTP {lcode}).")
     else:
         posts = []
 
@@ -3027,7 +3029,7 @@ def admin_skills():
                    f"Lessons are written with: {LESSON_MODEL}")
         pre_skill = st.selectbox("Skill", ["All skills"] + ALL_SKILLS, key="pre_skill")
         if st.button("Prepare the next batch of lessons", key="pre_go", type="primary"):
-                        code, d = api("POST", "/admin/lesson/list")
+            code, d = api("POST", "/admin/lesson/list")
             if code != 200 or not isinstance(d.get("have"), list):
                 st.error("Could not read saved lessons; no generation was attempted. " +
                          str(d.get("error", f"HTTP {code} or invalid response.")))
