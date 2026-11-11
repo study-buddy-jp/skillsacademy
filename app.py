@@ -2510,6 +2510,18 @@ def admin_students(s):
 
 
 def admin_jobs(s):
+    st.markdown("#### Live job counts")
+    count_code, count_data = api("POST", "/admin/jobs/counts")
+    if count_code == 200:
+        total_cols = st.columns(3)
+        total_cols[0].metric("All listings", f"{count_data.get('total', 0):,}")
+        total_cols[1].metric("Active", f"{count_data.get('active', 0):,}")
+        total_cols[2].metric("Archived", f"{count_data.get('archived', 0):,}")
+        st.caption("Counts are read live from the jobs database. Category totals can overlap when one listing belongs to more than one category.")
+        st.dataframe(count_data.get("categories", []), use_container_width=True, hide_index=True)
+    else:
+        st.warning(count_data.get("error", "Live job counts could not be loaded."))
+    st.divider()
     st.markdown("#### Post a freelance job")
     if s and not s.get("job_emails_ready"):
         st.warning("Email sending is not set up yet (BREVO_API_KEY and MAIL_FROM on Render). Jobs will still show on the job board.")
