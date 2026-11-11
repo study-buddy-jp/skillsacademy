@@ -1977,6 +1977,81 @@ def admin_job_delete(email, b):
     return jsonify(ok=True, archived=archived, deleted=0)
 
 
+# ---------------- Community ----------------
+@app.post("/community/stats")
+@need_app
+def community_stats():
+    members = len(db_all("users", {"select": "email"}))
+    posts = len(db_all("community_posts", {"select": "id"}))
+    return jsonify(members=members, posts=posts)
+
+
+@app.post("/community/list")
+@need_app
+def community_list():
+    b = body()
+    post_type = (b.get("post_type") or "").strip()
+    params = {"select": "id,email,name,post_type,text,price,skill,show_wa,whatsapp,created_ts",
+              "order": "created_ts.desc", "limit": min(max(int(b.get("limit") or 20), 1), 50)}
+    if post_type in ("offer", "need", "general"):
+        params["post_type"] = f"eq.{post_type}"
+    rows = db_select("community_posts", params)
+    ids = [r["id"] for r in rows]
+    likes = db_all("community_likes", {"select": "post_id"}) if ids else []
+    counts = {}
+    for like in likes:
+        counts[like["post_id"]] = counts.get(like["post_id"], 0) + 1
+    posts = []
+    for row in rows:
+        posts.append({
+            "id": row["id"], "name": row.get("name") or "Member",
+            "post_type": row.get("post_type") or "general", "text": row.get("text") or "",
+            "price": row.get("price") or "", "skill": row.get("skill") or "",
+            "show_wa": bool(row.get("show_wa")), "whatsapp": row.get("whatsapp") or "",
+            "likes": counts.get(row["id"], 0), "comments": 0, "created_ts": row.get("created_ts", 0),
+        })
+    return jsonify(posts=posts)
+
+
+@app.post("/community/post")
+@need_user
+def community_post(email, b):
+    text_value = (b.get("text") or "").strip()
+    post_type = (b.get("post_type") or "general").strip()
+    if post_type not in ("offer", "need", "general"):
+        return jsonify(error="Choose a valid post type."), 400
+    if not (3 <= len(text_value) <= 2000):
+        return jsonify(error="Your post must be between 3 and 2,000 characters."), 400
+    user = db_select("users", {"email": f"eq.{email}", "select": "email,name"})
+    if not user:
+        return jsonify(error="Your account could not be found. Please sign in again."), 401
+    post = {
+        "id": uid(), "email": email, "name": user[0].get("name") or "Member",
+        "post_type": post_type, "text": text_value,
+        "price": (b.get("price") or "").strip()[:100],
+        "skill": (b.get("skill") or "").strip()[:80],
+        "show_wa": False, "whatsapp": "", "created_ts": now(),
+    }
+    db_insert("community_posts", post)
+    return jsonify(ok=True, id=post["id"])
+
+
+@app.post("/community/like")
+@need_user
+def community_like(email, b):
+    post_id = (b.get("post_id") or "").strip()
+    if not post_id or len(post_id) > 64:
+        return jsonify(error="Choose a valid post."), 400
+    if not db_select("community_posts", {"id": f"eq.{post_id}", "select": "id"}):
+        return jsonify(error="That post is no longer available."), 404
+    existing = db_select("community_likes", {
+        "post_id": f"eq.{post_id}", "email": f"eq.{email}", "select": "id"
+    })
+    if not existing:
+        db_insert("community_likes", {"id": uid(), "post_id": post_id, "email": email, "created_ts": now()})
+    return jsonify(ok=True, liked=True)
+
+
 @app.post("/admin/quiz/reset")
 @need_admin
 def admin_quiz_reset(email, b):
