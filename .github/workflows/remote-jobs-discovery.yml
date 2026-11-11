@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   fetch-remote-jobs:
+    environment: CRON_KEY
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
