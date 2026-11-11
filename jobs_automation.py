@@ -310,7 +310,7 @@ def _check_link(row):
         code = response.status_code
         response.close()
         if code in (404, 410):
-            label = f"Status: Link returned {code} - review closure"
+            label = f"Status: Link returned {code}"
         elif 200 <= code < 400:
             label = "Status: Link reachable - availability not guaranteed"
         else:
@@ -323,6 +323,7 @@ def _check_link(row):
 def recheck_existing_jobs(db_all, db_update, logger, now_fn=None):
     """Recheck a rotating batch concurrently; update labels only and never delete rows."""
     rows = db_all("jobs", {"select": "id,link,tags,posted_ts", "order": "posted_ts.asc"})
+    rows = [r for r in rows if "Status: Archived" not in (r.get("tags") or "")]
     if not rows:
         return 0
     start = 0
@@ -340,7 +341,14 @@ def recheck_existing_jobs(db_all, db_update, logger, now_fn=None):
                 row, label, error = future.result()
                 if error:
                     logger.warning("Link check inconclusive for job %s: %s", row.get("id"), error)
-                tags = re.sub(r",?\s*Status: [^,]+", "", row.get("tags") or "").strip(" ,")
+                old_tags = row.get("tags") or ""
+                tags = re.sub(r",?\s*Status: [^,]+", "", old_tags).strip(" ,")
+                previous_404 = re.search(r"Status: Link returned (404|410)", old_tags)
+                if label in ("Status: Link returned 404", "Status: Link returned 410"):
+                    if previous_404 and previous_404.group(1) == label.rsplit(" ", 1)[-1]:
+                        label = "Status: Archived automatically - confirmed unavailable"
+                    else:
+                        label = label + " - first check"
                 updated = (tags + ", " + label).strip(", ")
                 if updated != (row.get("tags") or ""):
                     try:
