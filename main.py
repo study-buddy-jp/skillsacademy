@@ -1978,7 +1978,34 @@ def admin_job_delete(email, b):
 
 
 # ---------------- Community ----------------
+def community_db_errors(fn):
+    """Return a clear JSON service error when the optional community schema is unavailable."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except requests.exceptions.HTTPError as exc:
+            response = exc.response
+            status = response.status_code if response is not None else 500
+            detail = (response.text or "").lower() if response is not None else ""
+            url = response.url.lower() if response is not None else ""
+            missing_schema = status == 404 and any(
+                table in detail or table in url
+                for table in ("community_posts", "community_likes")
+            )
+            app.logger.exception("Community database request failed (HTTP %s).", status)
+            if missing_schema:
+                return jsonify(error="Community setup is incomplete. The administrator must run docs/community_schema.sql in the Supabase SQL Editor."), 503
+            return jsonify(error="The community service could not complete the request. Please try again later."), 503
+        except requests.exceptions.RequestException:
+            app.logger.exception("Community database connection failed.")
+            return jsonify(error="The community database is temporarily unavailable. Please try again later."), 503
+    return wrapper
+
+
 @app.post("/community/stats")
+@community_db_errors
+@need_app
 @need_app
 def community_stats():
     members = len(db_all("users", {"select": "email"}))
@@ -1987,6 +2014,7 @@ def community_stats():
 
 
 @app.post("/community/list")
+@community_db_errors
 @need_app
 def community_list():
     b = body()
@@ -2014,6 +2042,7 @@ def community_list():
 
 
 @app.post("/community/post")
+@community_db_errors
 @need_user
 def community_post(email, b):
     text_value = (b.get("text") or "").strip()
@@ -2037,6 +2066,7 @@ def community_post(email, b):
 
 
 @app.post("/community/like")
+@community_db_errors
 @need_user
 def community_like(email, b):
     post_id = (b.get("post_id") or "").strip()
