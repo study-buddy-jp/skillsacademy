@@ -1709,10 +1709,61 @@ def jobs_unlock(email, b):
 @app.post("/jobs/list")
 @need_user
 def jobs_list(email, b):
-    if not is_admin(email) and not db_select("job_access", {"email": f"eq.{email}", "select": "email"}):
-        return jsonify(error="Enter your certificate number to unlock the job board.", needs_certificate=True), 403
-    rows = db_select("jobs", {"select": "*", "order": "posted_ts.desc", "limit": 40})
+    rows = db_select("jobs", {"select": "*", "order": "posted_ts.desc", "limit": 60})
     return jsonify(jobs=rows)
+
+
+RSS_FEEDS = [
+    {"platform": "Remotasks",   "url": "https://www.remotasks.com/en/jobs.rss",                    "tags": "AI Jobs,Data Entry"},
+    {"platform": "Outlier",     "url": "https://app.outlier.ai/en/experts/opportunities.rss",       "tags": "AI Jobs,Writing"},
+    {"platform": "Appen",       "url": "https://jobs.appen.com/rss/jobs.rss",                       "tags": "AI Jobs,Data Entry"},
+    {"platform": "Upwork",      "url": "https://www.upwork.com/ab/feed/jobs/rss?q=freelance&sort=recency", "tags": "Remote,Freelance"},
+    {"platform": "Freelancer",  "url": "https://www.freelancer.com/rss/jobs.xml",                   "tags": "Remote,Freelance"},
+]
+
+
+def fetch_rss_jobs():
+    """Pull jobs from RSS feeds and upsert into the jobs table. Returns count of new jobs added."""
+    import xml.etree.ElementTree as ET
+    added = 0
+    existing_links = {r["link"] for r in (db_all("jobs", {"select": "link"}) or [])}
+    for feed in RSS_FEEDS:
+        try:
+            resp = requests.get(feed["url"], timeout=15, headers={"User-Agent": "SkillsAcademy/1.0"})
+            if resp.status_code != 200:
+                continue
+            root = ET.fromstring(resp.content)
+            ns = {"atom": "http://www.w3.org/2005/Atom"}
+            items = root.findall(".//item") or root.findall(".//atom:entry", ns)
+            for item in items[:20]:
+                def g(tag):
+                    el = item.find(tag)
+                    return (el.text or "").strip() if el is not None else ""
+                link = g("link") or g("atom:link")
+                if not link or link in existing_links:
+                    continue
+                title = g("title")[:150]
+                desc = g("description") or g("summary")
+                # strip HTML tags from description
+                desc = re.sub(r"<[^>]+>", " ", desc).strip()[:600]
+                job = {"id": uid(), "title": title, "platform": feed["platform"],
+                       "link": link, "pay": "", "description": desc,
+                       "tags": feed["tags"], "posted_ts": now()}
+                db_insert("jobs", job)
+                existing_links.add(link)
+                added += 1
+        except Exception:
+            pass
+    return added
+
+
+@app.post("/jobs/fetch")
+def jobs_fetch():
+    key = (request.json or {}).get("key") or request.args.get("key", "")
+    if key != APP_TOKEN and key != CRON_KEY:
+        return jsonify(error="Unauthorized"), 403
+    added = fetch_rss_jobs()
+    return jsonify(ok=True, added=added)
 
 
 # ---------------- Routes: admin ----------------
