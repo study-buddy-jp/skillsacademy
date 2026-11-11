@@ -54,8 +54,9 @@ class _WorkAfroParser(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == "a":
             href = dict(attrs).get("href", "")
-            if href.startswith("/jobs/"):
-                self.current = {"link": "https://workafro.com" + href, "text": []}
+            if href.startswith("/jobs/") or href.startswith("https://workafro.com/jobs/"):
+                link = href if href.startswith("https://") else "https://workafro.com" + href
+                self.current = {"link": link, "text": []}
     def handle_data(self, data):
         if self.current is not None:
             self.current["text"].append(data)
