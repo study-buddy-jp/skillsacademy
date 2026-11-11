@@ -1,0 +1,54 @@
+name: Remote jobs discovery
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remote-jobs-discovery
+  cancel-in-progress: false
+
+jobs:
+  fetch-remote-jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run remote jobs discovery
+        env:
+          JOBS_FETCH_URL: https://skillsacademy.onrender.com/jobs/fetch
+          CRON_KEY: ${{ secrets.CRON_KEY }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.request
+          import urllib.error
+
+          url = os.environ["JOBS_FETCH_URL"]
+          key = os.environ.get("CRON_KEY", "").strip()
+          if not key:
+              sys.exit("Missing GitHub Actions secret: CRON_KEY")
+
+          payload = json.dumps({"key": key}).encode("utf-8")
+          request = urllib.request.Request(
+              url,
+              data=payload,
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=240) as response:
+                  body = response.read().decode("utf-8")
+                  print(body)
+                  result = json.loads(body)
+                  if response.status >= 400 or not result.get("ok"):
+                      sys.exit("Remote jobs fetch did not complete successfully.")
+          except urllib.error.HTTPError as error:
+              print(error.read().decode("utf-8", errors="replace"))
+              sys.exit(f"Remote jobs endpoint returned HTTP {error.code}")
+          PY
