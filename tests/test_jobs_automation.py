@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from jobs_automation import canonical, clean, remote, api_items, recheck_existing_jobs
+from jobs_automation import canonical, clean, remote, api_items, rss_items, devremotely_items, curated_opportunities, recheck_existing_jobs
 
 
 class JobDiscoveryTests(unittest.TestCase):
@@ -25,6 +25,53 @@ class JobDiscoveryTests(unittest.TestCase):
             {"title": "Remote writer", "description": "Anywhere", "url": "javascript:bad"},
         ]})
         self.assertEqual(len(jobs), 1)
+
+    def test_ai_work_rss_feed_is_imported_with_age_check(self):
+        xml = b"""<rss><channel><item>
+          <title>Remote AI Trainer</title>
+          <description>Review AI responses from home</description>
+          <link>https://example.com/role/1</link>
+        </item></channel></rss>"""
+        jobs = rss_items(xml, "Outlier", "AI Jobs, Age eligibility: Check original listing")
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["platform"], "Outlier")
+        self.assertIn("Age eligibility: Check original listing", jobs[0]["tags"])
+
+    def test_devremotely_worldwide_feed_preserves_location_and_age_check(self):
+        jobs = devremotely_items({"items": [{
+            "title": "Remote Python Developer",
+            "url": "https://devremotely.com/jobs/example",
+            "summary": "Build APIs",
+            "_job": {
+                "company": "Example Co",
+                "location": "Worldwide",
+                "remote": True,
+                "type": "full_time",
+                "salary": "$50-$70/hr",
+            },
+        }]})
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["platform"], "Dev Remotely")
+        self.assertIn("Location eligibility: Worldwide", jobs[0]["description"])
+        self.assertIn("Age eligibility: Check original listing", jobs[0]["tags"])
+        self.assertEqual(jobs[0]["pay"], "$50-$70/hr")
+
+    def test_devremotely_rejects_non_remote_or_invalid_links(self):
+        jobs = devremotely_items({"items": [
+            {"title": "Office Engineer", "url": "https://example.com/office",
+             "_job": {"location": "London office", "remote": False}},
+            {"title": "Remote Engineer", "url": "javascript:bad",
+             "_job": {"location": "Worldwide", "remote": True}},
+        ]})
+        self.assertEqual(jobs, [])
+
+    def test_curated_adult_platform_has_explicit_age_and_country_limits(self):
+        jobs = curated_opportunities()
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["platform"], "Loggy3 (official platform listing)")
+        self.assertIn("18+ ONLY", jobs[0]["tags"])
+        self.assertIn("Kenya; Philippines; India; Pakistan", jobs[0]["tags"])
+        self.assertIn("not guaranteed", jobs[0]["description"])
 
     def test_clean_html(self):
         self.assertEqual(clean("<p>Hello world</p>"), "Hello world")

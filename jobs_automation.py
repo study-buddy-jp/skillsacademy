@@ -15,19 +15,25 @@ FETCH_WORKERS = 7
 RECHECK_WORKERS = 10
 MAX_ITEMS_PER_SOURCE = 25
 TRACKING_PARAMS = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source", "ref_src"}
-REMOTE = re.compile(r"\b(remote|distributed|work from anywhere|anywhere in the world|home[- ]based)\\b", re.I)
-ONSITE = re.compile(r"\b(on[- ]site|onsite|in[- ]person|office[- ]based|must relocate)\\b", re.I)
+REMOTE = re.compile(r"\b(remote|distributed|work from anywhere|anywhere in the world|home[- ]based)\b", re.I)
+ONSITE = re.compile(r"\b(on[- ]site|onsite|in[- ]person|office[- ]based|must relocate)\b", re.I)
 TAGS = re.compile(r"<[^>]+>")
 RSS = (
     ("We Work Remotely", "https://weworkremotely.com/remote-jobs.rss", "Remote"),
     ("Remote.co", "https://remote.co/remote-jobs/feed/", "Remote"),
     ("Upwork", "https://www.upwork.com/ab/feed/jobs/rss?q=remote&sort=recency", "Remote, Freelance"),
     ("Freelancer", "https://www.freelancer.com/rss/jobs.xml", "Remote, Freelance"),
+    ("Remotasks", "https://www.remotasks.com/en/jobs.rss", "AI Jobs, Data Entry, Age eligibility: Check original listing"),
+    ("Outlier", "https://app.outlier.ai/en/experts/opportunities.rss", "AI Jobs, Writing, Age eligibility: Check original listing"),
+    ("Appen", "https://jobs.appen.com/rss/jobs.rss", "AI Jobs, Data Entry, Age eligibility: Check original listing"),
 )
 APIS = (
     ("Remotive", "https://remotive.com/api/remote-jobs?limit=100"),
     ("RemoteOK", "https://remoteok.com/api"),
     ("Arbeitnow", "https://www.arbeitnow.com/api/job-board-api"),
+)
+JSON_FEEDS = (
+    ("Dev Remotely Worldwide", "https://devremotely.com/feeds/worldwide.json"),
 )
 
 
@@ -75,7 +81,7 @@ def rss_items(content, source, tags):
         if not link:
             el = item.find(ns + "link")
             link = el.attrib.get("href", "") if el is not None else ""
-        remote_feed = source in ("We Work Remotely", "Remote.co", "Upwork")
+        remote_feed = source in ("We Work Remotely", "Remote.co", "Upwork", "Remotasks", "Outlier", "Appen")
         if title and canonical(link) and (
             (remote_feed and not ONSITE.search(title + " " + desc)) or remote(title, desc)
         ):
@@ -100,11 +106,73 @@ def api_items(source, payload):
         if title and canonical(link) and (
             (remote_api and not ONSITE.search(title + " " + desc + " " + loc)) or remote(title, desc, loc)
         ):
+            location_label = loc or "Check original listing"
+            details = " | ".join(part for part in (
+                f"Location eligibility: {location_label}",
+                desc,
+            ) if part)
             out.append(dict(
-                title=title, description=desc, link=link, platform=source,
-                tags="Remote", pay=clean(x.get("salary") or x.get("salary_range"), 80)
+                title=title, description=details, link=link, platform=source,
+                tags=f"Remote, Location: {location_label}, Age eligibility: Check original listing",
+                pay=clean(x.get("salary") or x.get("salary_range"), 80)
             ))
     return out
+
+
+
+def devremotely_items(payload):
+    """Parse Dev Remotely's worldwide feed and preserve its location and source link."""
+    rows = payload.get("items", []) if isinstance(payload, dict) else []
+    out = []
+    for item in rows[:MAX_ITEMS_PER_SOURCE]:
+        job = item.get("_job") or {}
+        title = clean(item.get("title"), 150)
+        link = item.get("url") or ""
+        location = clean(job.get("location") or "Worldwide feed", 160)
+        is_remote = job.get("remote") is True or remote(title, item.get("summary", ""), location)
+        if not title or not canonical(link) or not is_remote or ONSITE.search(location):
+            continue
+        company = clean(job.get("company"), 100)
+        summary = clean(item.get("summary") or "", 350)
+        details = [
+            f"Company: {company}" if company else "",
+            f"Location eligibility: {location}",
+            f"Work type: {clean(job.get('type'), 40)}" if job.get("type") else "",
+            summary,
+        ]
+        salary = clean(job.get("salary") or "", 80)
+        tags = ["Remote", "Worldwide feed", "Age eligibility: Check original listing"]
+        if location:
+            tags.append("Location: " + location)
+        out.append(dict(
+            title=title, description=" | ".join(x for x in details if x),
+            link=link, platform="Dev Remotely", tags=", ".join(tags), pay=salary
+        ))
+    return out
+
+
+
+def curated_opportunities():
+    """Manually reviewed platform listing with explicit age and country eligibility."""
+    return [dict(
+        title="Computer Activity Data Contributor (18+ only)",
+        description=(
+            "Loggy3 is a computer-activity data contribution platform. Its official page "
+            "states that participation is limited to people over 18 in Kenya, the "
+            "Philippines, India and Pakistan. It supports Windows 10/11 and macOS. "
+            "The app records screen activity, computer inputs and metadata; review its "
+            "privacy notice carefully before any adult decides whether to participate. "
+            "Earnings vary by activity and tier and are not guaranteed."
+        ),
+        link="https://loggy3.com/",
+        platform="Loggy3 (official platform listing)",
+        tags=(
+            "AI Jobs, Data Contribution, Remote, 18+ ONLY, "
+            "Eligible countries: Kenya; Philippines; India; Pakistan, "
+            "Age eligibility: Over 18 required, Status: Official platform information"
+        ),
+        pay="Variable; not guaranteed",
+    )]
 
 
 def _download_source(source, url, kind, tags=""):
@@ -115,6 +183,8 @@ def _download_source(source, url, kind, tags=""):
             return source, [], f"HTTP {response.status_code}"
         if kind == "rss":
             jobs = rss_items(response.content, source, tags)
+        elif kind == "json":
+            jobs = devremotely_items(response.json())
         else:
             jobs = api_items(source, response.json())
         return source, jobs, None
@@ -131,7 +201,8 @@ def discover_remote_jobs(db_all, db_insert, db_update, uid, now, logger):
     }
     sources = [(name, url, "rss", tags) for name, url, tags in RSS]
     sources += [(name, url, "api", "") for name, url in APIS]
-    downloaded = []
+    sources += [(name, url, "json", "") for name, url in JSON_FEEDS]
+    downloaded = curated_opportunities()
     with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
         futures = {
             pool.submit(_download_source, name, url, kind, tags): name
@@ -211,7 +282,7 @@ def recheck_existing_jobs(db_all, db_update, logger, now_fn=None):
                 row, label, error = future.result()
                 if error:
                     logger.warning("Link check inconclusive for job %s: %s", row.get("id"), error)
-                tags = re.sub(r",?\\s*Status: [^,]+", "", row.get("tags") or "").strip(" ,")
+                tags = re.sub(r",?\s*Status: [^,]+", "", row.get("tags") or "").strip(" ,")
                 updated = (tags + ", " + label).strip(", ")
                 if updated != (row.get("tags") or ""):
                     try:
