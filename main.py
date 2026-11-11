@@ -571,6 +571,10 @@ def signup():
         log_attempt("signup", "global")
         db_insert("users", {"email": email, "name": name, "pw_hash": generate_password_hash(password),
                             "alerts": bool(b.get("alerts", True)), "created_ts": now()})
+        # Notify the configured owner without exposing passwords, tokens or other secrets.
+        if ADMIN_EMAIL and email_enabled():
+            send_email(ADMIN_EMAIL, "New Skills Academy member",
+                       f"<p>A new member has registered.</p><p>Name: {esc(name)}</p><p>Email: {esc(email)}</p>")
         token = make_session(email)
         return jsonify(token=token, me=build_me(email))
     except Exception:
@@ -1741,9 +1745,16 @@ def jobs_fetch():
                           (bool(CRON_KEY) and hmac.compare_digest(key, CRON_KEY)))
     if not valid:
         return jsonify(error="Unauthorized"), 403
-    added = fetch_rss_jobs()
+    new_jobs = fetch_rss_jobs()
     checked = recheck_job_listings()
-    return jsonify(ok=True, added=added, rechecked=checked, deleted=0,
+    queued = 0
+    if new_jobs and email_enabled():
+        users = db_all("users", {"alerts": "eq.true", "select": "email"})
+        recipients = [u["email"] for u in users][:250]
+        for job in new_jobs:
+            send_job_emails(job, recipients)
+            queued += len(recipients)
+    return jsonify(ok=True, added=len(new_jobs), rechecked=checked, emails_queued=queued, deleted=0,
                    message="Existing job records are retained; only labels are refreshed.")
 
 
