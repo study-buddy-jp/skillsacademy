@@ -2252,22 +2252,6 @@ def jobs_page():
         if PAYMENT_URL and st.button("Sign in or create account", key="jobs_si", type="primary"):
             go_account()
         return
-    if not (ss.me.get("jobs_unlocked") or ss.me.get("is_admin")):
-        st.info("🔒 The job board is for students who have earned a certificate. Enter your certificate number below to unlock it. "
-                "A certificate number works for one account only.")
-        cn = st.text_input("Your certificate number", placeholder="SA-1A2B3C4D", key="jobs_cert")
-        if st.button("Unlock jobs", key="jobs_unlock", type="primary"):
-            code, d = api("POST", "/jobs/unlock", {"cert_id": cn})
-            if code == 200:
-                update_me(d)
-                ss.jobs = None
-                st.rerun()
-            else:
-                st.error(d.get("error", "Could not unlock the job board."))
-        st.caption("No certificate yet? Finish all the lessons and pass every level quiz in any skill to earn one. You will find the number on your certificate.")
-        if st.button("Go to My library", key="jobs_learn"):
-            go("learning")
-        return
     if st.button("Refresh", key="jobs_refresh") or ss.jobs is None:
         code, d = api("POST", "/jobs/list")
         ss.jobs = d.get("jobs", []) if code == 200 else []
