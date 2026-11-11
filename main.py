@@ -452,6 +452,27 @@ def send_job_emails(job, recipients):
         time.sleep(0.2)
 
 
+def send_job_digest_emails(jobs, recipients):
+    """Send one opt-in digest per member, rather than one email per job."""
+    if not jobs or not recipients:
+        return
+    rows = []
+    for job in jobs[:50]:
+        pay = f" · Pay: {esc(job['pay'])}" if job.get("pay") else ""
+        rows.append(f"<li><b>{esc(job['title'])}</b> — {esc(job.get('platform') or 'Remote listing')}{pay}</li>")
+    html = (
+        "<h2>New remote opportunities on Skills Academy</h2>"
+        f"<p>{len(jobs)} new listing(s) were added to the job board.</p><ul>{''.join(rows)}</ul>"
+        "<p>Sign in and open the Jobs tab to review the listings. Check the employer's official page "
+        "for current availability, country eligibility, age requirements and application terms.</p>"
+        "<p>Never pay anyone to get a job. You receive this because job alerts are enabled; "
+        "you can switch them off in Account.</p>"
+    )
+    for to in recipients:
+        send_email(to, f"{len(jobs)} new remote opportunities", html)
+        time.sleep(0.2)
+
+
 # ---------------- M-Pesa ----------------
 _token = {"value": None, "exp": 0.0}
 
@@ -1737,9 +1758,9 @@ def fetch_rss_jobs():
 
 
 def recheck_job_listings():
-    """Refresh link-status labels on existing jobs without deleting any records."""
+    """Refresh link-status labels on a rotating slice of retained jobs."""
     from jobs_automation import recheck_existing_jobs
-    return recheck_existing_jobs(db_all, db_update, app.logger)
+    return recheck_existing_jobs(db_all, db_update, app.logger, now_fn=now)
 
 
 @app.post("/jobs/fetch")
@@ -1755,9 +1776,10 @@ def jobs_fetch():
     if new_jobs and email_enabled():
         users = db_all("users", {"alerts": "eq.true", "select": "email"})
         recipients = [u["email"] for u in users][:250]
-        for job in new_jobs:
-            send_job_emails(job, recipients)
-            queued += len(recipients)
+        if recipients:
+            # One digest per opted-in member avoids a burst of one email per job.
+            threading.Thread(target=send_job_digest_emails, args=(new_jobs, recipients), daemon=True).start()
+            queued = len(recipients)
     return jsonify(ok=True, added=len(new_jobs), rechecked=checked, emails_queued=queued, deleted=0,
                    message="Existing job records are retained; only labels are refreshed.")
 
