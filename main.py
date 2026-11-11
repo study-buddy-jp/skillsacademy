@@ -1832,6 +1832,48 @@ def mask_phone(p):
     return p[:6] + "****" + p[-2:] if len(p) >= 9 else p
 
 
+@app.post("/admin/jobs/counts")
+@need_admin
+def admin_job_counts(email, b):
+    """Return live, owner-only counts for retained job records."""
+    rows = db_all("jobs", {"select": "id,title,description,tags,platform"})
+    categories = {
+        "AI Jobs": ("artificial intelligence", "ai trainer", "ai training", "annotation", "annotator", "llm", "machine learning", "model evaluation", "prompt evaluator"),
+        "Writing": ("writer", "writing", "copywriting", "editor", "proofreading", "content writing", "journalist", "communications", "transcription"),
+        "Marketing": ("marketing", "marketer", "seo", "social media", "growth", "paid ads", "advertising", "campaign", "brand"),
+        "Design": ("design", "designer", "graphic", "ux", "ui", "figma", "illustration", "creative"),
+        "Tech": ("developer", "engineer", "software", "programming", "python", "javascript", "frontend", "backend", "devops", "cybersecurity", "it support", "web development"),
+        "Data Entry": ("data entry", "data labeling", "data labelling", "data collection", "spreadsheet", "virtual assistant", "research assistant"),
+        "Remote": ("remote", "worldwide", "distributed", "work from anywhere"),
+        "Freelance": ("freelance", "freelancer", "gig work"),
+    }
+    counts = {name: {"category": name, "active": 0, "archived": 0, "total": 0} for name in categories}
+    counts["Other"] = {"category": "Other", "active": 0, "archived": 0, "total": 0}
+    active_total = archived_total = 0
+    for row in rows:
+        tags = row.get("tags") or ""
+        searchable = " ".join(str(row.get(k) or "") for k in ("title", "description", "platform", "tags")).casefold()
+        archived = bool(re.search(r"Status:\\s*Archived", tags, re.IGNORECASE))
+        if archived:
+            archived_total += 1
+        else:
+            active_total += 1
+        matched = []
+        tag_names = {part.strip().casefold() for part in tags.split(",")}
+        for name, terms in categories.items():
+            if name.casefold() in tag_names or any(term in searchable for term in terms):
+                matched.append(name)
+        if not matched:
+            matched = ["Other"]
+        for name in matched:
+            counts[name]["total"] += 1
+            counts[name]["archived" if archived else "active"] += 1
+    return jsonify(
+        total=len(rows), active=active_total, archived=archived_total,
+        categories=sorted(counts.values(), key=lambda item: item["category"])
+    )
+
+
 @app.post("/admin/stats")
 @need_admin
 def admin_stats(email, b):
