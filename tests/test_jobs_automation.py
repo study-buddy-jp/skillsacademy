@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from jobs_automation import canonical, clean, remote, api_items, devremotely_items, curated_opportunities, recheck_existing_jobs
+from jobs_automation import canonical, clean, remote, api_items, rss_items, devremotely_items, curated_opportunities, recheck_existing_jobs
 
 
 class JobDiscoveryTests(unittest.TestCase):
@@ -25,6 +25,17 @@ class JobDiscoveryTests(unittest.TestCase):
             {"title": "Remote writer", "description": "Anywhere", "url": "javascript:bad"},
         ]})
         self.assertEqual(len(jobs), 1)
+
+    def test_ai_work_rss_feed_is_imported_with_age_check(self):
+        xml = b"""<rss><channel><item>
+          <title>Remote AI Trainer</title>
+          <description>Review AI responses from home</description>
+          <link>https://example.com/role/1</link>
+        </item></channel></rss>"""
+        jobs = rss_items(xml, "Outlier", "AI Jobs, Age eligibility: Check original listing")
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["platform"], "Outlier")
+        self.assertIn("Age eligibility: Check original listing", jobs[0]["tags"])
 
     def test_devremotely_worldwide_feed_preserves_location_and_age_check(self):
         jobs = devremotely_items({"items": [{
