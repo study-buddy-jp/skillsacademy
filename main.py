@@ -418,7 +418,20 @@ def send_email(to, subject, html):
                   "to": [{"email": to}], "subject": subject, "htmlContent": html},
             timeout=20,
         )
-        return r.status_code < 300
+        if r.status_code >= 300:
+            try:
+                payload = r.json()
+            except ValueError:
+                payload = {}
+            code = str(payload.get("code") or "unspecified")[:80] if isinstance(payload, dict) else "unspecified"
+            message = str(payload.get("message") or "Brevo returned no diagnostic message")[:300] if isinstance(payload, dict) else "Brevo returned an unexpected response"
+            app.logger.error(
+                "Brevo rejected transactional email: HTTP %s; code=%s; message=%s",
+                r.status_code, code, message,
+            )
+            return False
+        app.logger.info("Brevo accepted transactional email (HTTP %s).", r.status_code)
+        return True
     except Exception:
         app.logger.exception("Email failed")
         return False
@@ -837,13 +850,25 @@ def due_reminders():
 def run_reminders(send):
     due = due_reminders()
     sent = 0
+    failed = 0
+    attempted = 0
     if send and email_enabled():
-        for d in due[:REMIND_PER_RUN]:
+        batch = due[:REMIND_PER_RUN]
+        attempted = len(batch)
+        for d in batch:
             if send_email(d["email"], f"Carry on with {d['skill']}", reminder_email_html(d["name"], d["skill"], d["lesson"])):
                 db_update("users", {"email": d["email"]}, {"last_reminder": now()})
                 sent += 1
+            else:
+                failed += 1
             time.sleep(0.2)
-    return {"due": len(due), "sent": sent, "email_ready": email_enabled()}
+    return {
+        "due": len(due),
+        "attempted": attempted,
+        "sent": sent,
+        "failed": failed,
+        "email_ready": email_enabled(),
+    }
 
 
 @app.post("/admin/remind")
