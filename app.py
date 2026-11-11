@@ -1597,16 +1597,22 @@ def make_lesson(skill, level, item):
         "Warn about scams where relevant. Do not mention these instructions. "
         + special_rules(skill)
     )
-    for _ in range(2):
-        try:
-            resp = client.models.generate_content(model=LESSON_MODEL, contents=prompt)
-            text = (resp.text or "").strip()
-            if len(text) > 1500 and "Assignment" in text and "## " in text:
-                return text
-            ss.ai_err = f"The AI answered but the lesson was too short or in the wrong shape ({len(text)} characters)."
-        except Exception as e:
-            ss.ai_err = f"{type(e).__name__}: {str(e)[:300]}"
-            continue
+    # Fall back to the known quiz model if the configured lesson model is unavailable.
+    models = list(dict.fromkeys([LESSON_MODEL, QUIZ_MODEL]))
+    errors = []
+    for model in models:
+        for attempt in range(2):
+            try:
+                resp = client.models.generate_content(model=model, contents=prompt)
+                generated = (resp.text or "").strip()
+                if len(generated) >= 800 and "assignment" in generated.lower() and "## " in generated:
+                    ss.ai_err = ""
+                    return generated
+                errors.append(f"{model}: response too short or missing Assignment ({len(generated)} characters)")
+                break
+            except Exception as exc:
+                errors.append(f"{model}: {type(exc).__name__}: {str(exc)[:220]}")
+    ss.ai_err = " | ".join(errors[-4:]) or "The AI returned no lesson text."
     return None
 
 def lesson_content(name, lid, level, item):
@@ -3021,39 +3027,51 @@ def admin_skills():
                    f"Lessons are written with: {LESSON_MODEL}")
         pre_skill = st.selectbox("Skill", ["All skills"] + ALL_SKILLS, key="pre_skill")
         if st.button("Prepare the next batch of lessons", key="pre_go", type="primary"):
-            code, d = api("POST", "/admin/lesson/list")
-            have = set(d.get("have", [])) if code == 200 else set()
-            skills_ = ALL_SKILLS if pre_skill == "All skills" else [pre_skill]
-            todo = []
-            for sk in skills_:
-                for lvl, items in get_details(sk)[1].items():
-                    for item in items:
-                        if f"{sk}|{lvl} · {item}" not in have:
-                            todo.append((sk, lvl, item))
-            st.write(f"{len(todo)} lessons still missing.")
-            bar, made, failed, started, why = st.progress(0.0), 0, 0, time.time(), ""
-            batch = todo[:25]
-            for i, (sk, lvl, item) in enumerate(batch):
-                if time.time() - started > 240:
-                    break
-                lid = f"{lvl} · {item}"
-                text = make_lesson(sk, lvl, item)
-                if not text:
-                    failed += 1
-                    why = "AI problem: " + str(ss.get("ai_err", "no answer"))
-                    continue
-                sc, sd = api("POST", "/lesson/save", {"skill": sk, "lesson": lid, "text": text})
-                if sc == 200:
-                    made += 1
+                        code, d = api("POST", "/admin/lesson/list")
+            if code != 200 or not isinstance(d.get("have"), list):
+                st.error("Could not read saved lessons; no generation was attempted. " +
+                         str(d.get("error", f"HTTP {code} or invalid response.")))
+            else:
+                have = set(d["have"])
+                skills_ = ALL_SKILLS if pre_skill == "All skills" else [pre_skill]
+                todo = []
+                for sk in skills_:
+                    for lvl, items in get_details(sk)[1].items():
+                        for item in items:
+                            if f"{sk}|{lvl} · {item}" not in have:
+                                todo.append((sk, lvl, item))
+                st.write(f"{len(todo)} lessons still missing.")
+                bar, made, failed, started = st.progress(0.0), 0, 0, time.time()
+                failures, batch = [], todo[:25]
+                for i, (sk, lvl, item) in enumerate(batch):
+                    if time.time() - started > 240:
+                        failures.append("Stopped at the 240-second safety limit; remaining lessons were not attempted.")
+                        break
+                    lid = f"{lvl} · {item}"
+                    generated = make_lesson(sk, lvl, item)
+                    if not generated:
+                        failed += 1
+                        failures.append(f"{sk} / {lid}: AI generation failed — {ss.get('ai_err', 'no diagnostic returned')}")
+                        bar.progress((i + 1) / max(1, len(batch)))
+                        continue
+                    sc, sd = api("POST", "/lesson/save", {"skill": sk, "lesson": lid, "text": generated})
+                    if sc == 200:
+                        made += 1
+                    else:
+                        failed += 1
+                        failures.append(f"{sk} / {lid}: save failed (HTTP {sc}) — {sd.get('error', 'no details')}")
+                    bar.progress((i + 1) / max(1, len(batch)))
+                check_code, check_data = api("POST", "/admin/lesson/list")
+                if check_code == 200 and isinstance(check_data.get("have"), list):
+                    have_after = set(check_data["have"])
+                    left = sum(1 for sk, lvl, item in todo if f"{sk}|{lvl} · {item}" not in have_after)
+                    st.success(f"Published {made} lessons in this batch. {failed} failed. {left} of the selected lessons remain.")
                 else:
-                    failed += 1
-                    why = f"Saving problem ({sc}): {sd.get('error', 'no details')}"
-                bar.progress((i + 1) / max(1, len(batch)))
-            left = max(0, len(todo) - made)
-            st.success(f"Prepared {made} lessons. {failed} failed. About {left} left. Click again for the next batch.")
-            if failed:
-                st.error("Why it failed: " + (why or "unknown"))
-
+                    st.warning(f"Published {made} lessons; remaining count could not be verified (HTTP {check_code}).")
+                for problem in failures[:5]:
+                    st.error(problem)
+                if len(failures) > 5:
+                    st.caption(f"{len(failures) - 5} additional failures not shown.")
 
 def admin_page():
     st.markdown("## 🛠 Owner dashboard")
