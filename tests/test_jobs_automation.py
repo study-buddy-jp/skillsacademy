@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from jobs_automation import canonical, clean, remote, api_items, rss_items, devremotely_items, curated_opportunities, recheck_existing_jobs
+from jobs_automation import canonical, clean, remote, api_items, rss_items, devremotely_items, curated_opportunities, recheck_existing_jobs, category_tags, workafro_items
 
 
 class JobDiscoveryTests(unittest.TestCase):
@@ -72,6 +72,21 @@ class JobDiscoveryTests(unittest.TestCase):
         self.assertIn("18+ ONLY", jobs[0]["tags"])
         self.assertIn("Kenya; Philippines; India; Pakistan", jobs[0]["tags"])
         self.assertIn("not guaranteed", jobs[0]["description"])
+
+    def test_categories_are_inferred_from_listing_titles(self):
+        self.assertIn("Marketing", category_tags("Digital Marketing Manager"))
+        self.assertIn("Design", category_tags("UX/UI Designer"))
+        self.assertIn("Tech", category_tags("Senior Backend Engineer"))
+        self.assertIn("AI Jobs", category_tags("AI Security Engineer"))
+
+    def test_workafro_imports_kenya_roles_with_clear_eligibility(self):
+        html = b'<a href="/jobs/digital-marketing-manager/">Digital Marketing Manager</a><a href="/jobs/ux-designer/">UX Designer</a>'
+        jobs = workafro_items(html)
+        self.assertEqual(len(jobs), 2)
+        self.assertIn("Kenya", jobs[0]["tags"])
+        self.assertIn("Marketing", jobs[0]["tags"])
+        self.assertIn("Age eligibility: Check original listing", jobs[0]["tags"])
+        self.assertTrue(jobs[0]["link"].startswith("https://workafro.com/jobs/"))
 
     def test_clean_html(self):
         self.assertEqual(clean("<p>Hello world</p>"), "Hello world")
