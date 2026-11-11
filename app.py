@@ -2374,21 +2374,40 @@ def jobs_page():
                        "data collection", "spreadsheet", "virtual assistant", "research assistant"),
     }
 
+    def job_search_text(job):
+        # Search every useful listing field, including provider/platform names
+        # (for example, searching "Loggy3" should find the platform listing).
+        fields = ("title", "description", "tags", "platform", "company",
+                  "location", "category", "source")
+        return " ".join(str(job.get(field) or "") for field in fields).casefold()
+
     def categories_for_job(job):
-        content = " " + " ".join(str(job.get(field) or "") for field in
-                                  ("title", "description", "tags", "platform")).lower() + " "
-        found = [name for name, terms in CATEGORY_TERMS.items()
-                 if any(term in content for term in terms)]
-        if ("remote" in content or "worldwide" in content or "work from anywhere" in content):
+        content = job_search_text(job)
+        found = []
+        for name, terms in CATEGORY_TERMS.items():
+            for term in terms:
+                term = term.strip().casefold()
+                if not term:
+                    continue
+                # Match short labels such as "AI" as whole words, while
+                # allowing useful phrases and platform names as substrings.
+                if (re.fullmatch(r"[a-z0-9]+", term) and len(term) <= 3):
+                    matched = re.search(r"\b" + re.escape(term) + r"\b", content)
+                else:
+                    matched = term in content
+                if matched:
+                    found.append(name)
+                    break
+        if re.search(r"\b(remote|worldwide|distributed)\b|work from anywhere", content):
             found.append("Remote")
         return found or ["Remote"]
 
     if search:
-        kw = search.lower()
-        jobs = [j for j in jobs if kw in j.get("title","").lower()
-                or kw in j.get("description","").lower()
-                or kw in j.get("tags","").lower()
-                or kw in j.get("platform","").lower()]
+        # AND matching makes multi-word searches predictable; the whole listing
+        # is searched, not just its title. Case-insensitive platform searches
+        # such as "loggy3", "outlier", and "appen" are supported.
+        query_terms = [part for part in re.split(r"\s+", search.casefold().strip()) if part]
+        jobs = [j for j in jobs if all(term in job_search_text(j) for term in query_terms)]
     if cat != "All categories":
         jobs = [j for j in jobs if cat in categories_for_job(j)]
 
