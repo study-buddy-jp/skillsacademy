@@ -23,6 +23,9 @@ RSS = (
     ("Remote.co", "https://remote.co/remote-jobs/feed/", "Remote"),
     ("Upwork", "https://www.upwork.com/ab/feed/jobs/rss?q=remote&sort=recency", "Remote, Freelance"),
     ("Freelancer", "https://www.freelancer.com/rss/jobs.xml", "Remote, Freelance"),
+    ("Remotasks", "https://www.remotasks.com/en/jobs.rss", "AI Jobs, Data Entry, Age eligibility: Check original listing"),
+    ("Outlier", "https://app.outlier.ai/en/experts/opportunities.rss", "AI Jobs, Writing, Age eligibility: Check original listing"),
+    ("Appen", "https://jobs.appen.com/rss/jobs.rss", "AI Jobs, Data Entry, Age eligibility: Check original listing"),
 )
 APIS = (
     ("Remotive", "https://remotive.com/api/remote-jobs?limit=100"),
@@ -78,7 +81,7 @@ def rss_items(content, source, tags):
         if not link:
             el = item.find(ns + "link")
             link = el.attrib.get("href", "") if el is not None else ""
-        remote_feed = source in ("We Work Remotely", "Remote.co", "Upwork")
+        remote_feed = source in ("We Work Remotely", "Remote.co", "Upwork", "Remotasks", "Outlier", "Appen")
         if title and canonical(link) and (
             (remote_feed and not ONSITE.search(title + " " + desc)) or remote(title, desc)
         ):
@@ -103,9 +106,15 @@ def api_items(source, payload):
         if title and canonical(link) and (
             (remote_api and not ONSITE.search(title + " " + desc + " " + loc)) or remote(title, desc, loc)
         ):
+            location_label = loc or "Check original listing"
+            details = " | ".join(part for part in (
+                f"Location eligibility: {location_label}",
+                desc,
+            ) if part)
             out.append(dict(
-                title=title, description=desc, link=link, platform=source,
-                tags="Remote", pay=clean(x.get("salary") or x.get("salary_range"), 80)
+                title=title, description=details, link=link, platform=source,
+                tags=f"Remote, Location: {location_label}, Age eligibility: Check original listing",
+                pay=clean(x.get("salary") or x.get("salary_range"), 80)
             ))
     return out
 
