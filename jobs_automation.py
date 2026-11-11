@@ -46,7 +46,8 @@ def rss_items(content,source,tags):
         link=item.findtext("link") or ""
         if not link:
             el=item.find(ns+"link"); link=el.attrib.get("href","") if el is not None else ""
-        if title and canonical(link) and remote(title,desc):
+        remote_feed = source in ("We Work Remotely","Remote.co","Upwork")
+        if title and canonical(link) and (remote_feed and not ONSITE.search(title+" "+desc) or remote(title,desc)):
             out.append(dict(title=title,description=desc,link=link,platform=source,tags=tags,pay=""))
     return out
 
@@ -60,13 +61,15 @@ def api_items(source,payload):
         desc=clean(x.get("description") or x.get("description_text") or x.get("company_name"))
         link=x.get("url") or x.get("apply_url") or x.get("job_url") or ""
         loc=clean(x.get("candidate_required_location") or x.get("location") or x.get("job_type"),120)
-        if title and canonical(link) and remote(title,desc,loc):
+        remote_api = source in ("Remotive","RemoteOK")
+        if title and canonical(link) and (remote_api and not ONSITE.search(title+" "+desc+" "+loc) or remote(title,desc,loc)):
             out.append(dict(title=title,description=desc,link=link,platform=source,tags="Remote",pay=clean(x.get("salary") or x.get("salary_range"),80)))
     return out
 
 def discover_remote_jobs(db_all,db_insert,db_update,uid,now,logger):
     existing={canonical(x.get("link")):x for x in db_all("jobs",{"select":"id,link,tags"}) if canonical(x.get("link"))}
     added=0
+    added_jobs=[]
     for source,url,tags in RSS:
         try:
             r=requests.get(url,headers=HEADERS,timeout=TIMEOUT)
@@ -76,7 +79,7 @@ def discover_remote_jobs(db_all,db_insert,db_update,uid,now,logger):
                 key=canonical(j["link"])
                 if key in existing: continue
                 row=dict(id=uid(),title=j["title"],platform=source,link=j["link"],pay=j["pay"],description=j["description"],tags=j["tags"]+", Status: Source listed",posted_ts=now())
-                db_insert("jobs",row); existing[key]=row; added+=1
+                db_insert("jobs",row); existing[key]=row; added_jobs.append(row); added+=1
         except Exception: logger.exception("RSS discovery failed: %s",source)
     for source,url in APIS:
         try:
@@ -86,10 +89,10 @@ def discover_remote_jobs(db_all,db_insert,db_update,uid,now,logger):
                 key=canonical(j["link"])
                 if key in existing: continue
                 row=dict(id=uid(),title=j["title"],platform=source,link=j["link"],pay=j["pay"],description=j["description"],tags=j["tags"]+", Status: Source listed",posted_ts=now())
-                db_insert("jobs",row); existing[key]=row; added+=1
+                db_insert("jobs",row); existing[key]=row; added_jobs.append(row); added+=1
         except Exception: logger.exception("API discovery failed: %s",source)
     logger.info("Discovery added %d remote listings; retained %d existing rows",added,len(existing))
-    return added
+    return added_jobs
 
 def recheck_existing_jobs(db_all,db_update,logger):
     rows=db_all("jobs",{"select":"id,link,tags","order":"posted_ts.desc","limit":500})
