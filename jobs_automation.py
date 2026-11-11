@@ -2,6 +2,7 @@
 import html
 import re
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -21,11 +22,6 @@ TAGS = re.compile(r"<[^>]+>")
 RSS = (
     ("We Work Remotely", "https://weworkremotely.com/remote-jobs.rss", "Remote"),
     ("Remote.co", "https://remote.co/remote-jobs/feed/", "Remote"),
-    ("Upwork", "https://www.upwork.com/ab/feed/jobs/rss?q=remote&sort=recency", "Remote, Freelance"),
-    ("Freelancer", "https://www.freelancer.com/rss/jobs.xml", "Remote, Freelance"),
-    ("Remotasks", "https://www.remotasks.com/en/jobs.rss", "AI Jobs, Data Entry, Age eligibility: Check original listing"),
-    ("Outlier", "https://app.outlier.ai/en/experts/opportunities.rss", "AI Jobs, Writing, Age eligibility: Check original listing"),
-    ("Appen", "https://jobs.appen.com/rss/jobs.rss", "AI Jobs, Data Entry, Age eligibility: Check original listing"),
 )
 APIS = (
     ("Remotive", "https://remotive.com/api/remote-jobs?limit=100"),
@@ -35,6 +31,61 @@ APIS = (
 JSON_FEEDS = (
     ("Dev Remotely Worldwide", "https://devremotely.com/feeds/worldwide.json"),
 )
+
+
+HTML_FEEDS = (("WorkAfro Kenya", "https://workafro.com/remote-jobs-in-kenya/"),)
+CATEGORY_RULES = {
+    "AI Jobs": ("artificial intelligence", "ai trainer", "ai training", "annotation", "annotator", "llm", "machine learning", "model evaluation", "prompt evaluator", "data and ai"),
+    "Writing": ("writer", "writing", "copywriting", "copywriter", "editor", "proofreading", "content writing", "journalist", "communications"),
+    "Marketing": ("marketing", "marketer", "seo", "social media", "growth", "paid ads", "advertising", "campaign", "brand"),
+    "Design": ("design", "designer", "graphic", "ux", "ui", "figma", "illustration", "creative"),
+    "Tech": ("developer", "engineer", "software", "programming", "python", "javascript", "frontend", "backend", "devops", "cybersecurity", "it support", "data platform"),
+    "Data Entry": ("data entry", "data annotation", "data labeling", "data labelling", "data collection", "spreadsheet", "virtual assistant", "research assistant"),
+}
+def category_tags(title, description=""):
+    text = (str(title or "") + " " + str(description or "")).casefold()
+    return [name for name, terms in CATEGORY_RULES.items() if any(term in text for term in terms)]
+
+class _WorkAfroParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.current = None
+        self.items = []
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            href = dict(attrs).get("href", "")
+            if href.startswith("/jobs/"):
+                self.current = {"link": "https://workafro.com" + href, "text": []}
+    def handle_data(self, data):
+        if self.current is not None:
+            self.current["text"].append(data)
+    def handle_endtag(self, tag):
+        if tag == "a" and self.current is not None:
+            title = clean(" ".join(self.current["text"]), 150)
+            if title:
+                self.items.append({"title": title, "link": self.current["link"]})
+            self.current = None
+
+def workafro_items(content):
+    parser = _WorkAfroParser()
+    parser.feed(content.decode("utf-8", errors="replace") if isinstance(content, bytes) else str(content))
+    out, seen = [], set()
+    for item in parser.items:
+        key = canonical(item["link"])
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        cats = category_tags(item["title"])
+        tags = ["Remote", "Kenya", "Location eligibility: Kenya", "Age eligibility: Check original listing"] + cats
+        out.append(dict(
+            title=item["title"],
+            description="Remote role listed for people living in Kenya. Review the original WorkAfro listing and employer application page for duties, experience, age eligibility and pay.",
+            link=item["link"], platform="WorkAfro (employer-linked listing)",
+            tags=", ".join(dict.fromkeys(tags)), pay=""
+        ))
+        if len(out) >= MAX_ITEMS_PER_SOURCE:
+            break
+    return out
 
 
 def clean(value, limit=600):
@@ -183,6 +234,8 @@ def _download_source(source, url, kind, tags=""):
             return source, [], f"HTTP {response.status_code}"
         if kind == "rss":
             jobs = rss_items(response.content, source, tags)
+        elif kind == "html":
+            jobs = workafro_items(response.content)
         elif kind == "json":
             jobs = devremotely_items(response.json())
         else:
@@ -202,6 +255,7 @@ def discover_remote_jobs(db_all, db_insert, db_update, uid, now, logger):
     sources = [(name, url, "rss", tags) for name, url, tags in RSS]
     sources += [(name, url, "api", "") for name, url in APIS]
     sources += [(name, url, "json", "") for name, url in JSON_FEEDS]
+    sources += [(name, url, "html", "") for name, url in HTML_FEEDS]
     downloaded = curated_opportunities()
     with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
         futures = {
@@ -220,6 +274,9 @@ def discover_remote_jobs(db_all, db_insert, db_update, uid, now, logger):
 
     added_jobs = []
     for job in downloaded:
+        inferred = category_tags(job.get("title"), job.get("description"))
+        if inferred:
+            job["tags"] = ", ".join(dict.fromkeys((job.get("tags") or "").split(",") + inferred))
         key = canonical(job["link"])
         if not key or key in existing:
             continue
