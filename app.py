@@ -2392,13 +2392,13 @@ def jobs_page():
                 # Match short labels such as "AI" as whole words, while
                 # allowing useful phrases and platform names as substrings.
                 if (re.fullmatch(r"[a-z0-9]+", term) and len(term) <= 3):
-                    matched = re.search(r"\\b" + re.escape(term) + r"\\b", content)
+                    matched = re.search(r"\b" + re.escape(term) + r"\b", content)
                 else:
                     matched = term in content
                 if matched:
                     found.append(name)
                     break
-        if re.search(r"\\b(remote|worldwide|distributed)\\b|work from anywhere", content):
+        if re.search(r"\b(remote|worldwide|distributed)\b|work from anywhere", content):
             found.append("Remote")
         return found or ["Remote"]
 
@@ -2406,7 +2406,7 @@ def jobs_page():
         # AND matching makes multi-word searches predictable; the whole listing
         # is searched, not just its title. Case-insensitive platform searches
         # such as "loggy3", "outlier", and "appen" are supported.
-        query_terms = [part for part in re.split(r"\\s+", search.casefold().strip()) if part]
+        query_terms = [part for part in re.split(r"\s+", search.casefold().strip()) if part]
         jobs = [j for j in jobs if all(term in job_search_text(j) for term in query_terms)]
     if cat != "All categories":
         jobs = [j for j in jobs if cat in categories_for_job(j)]
