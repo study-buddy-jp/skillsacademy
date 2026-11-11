@@ -1853,7 +1853,7 @@ def admin_job_counts(email, b):
     for row in rows:
         tags = row.get("tags") or ""
         searchable = " ".join(str(row.get(k) or "") for k in ("title", "description", "platform", "tags")).casefold()
-        archived = bool(re.search(r"Status:\\s*Archived", tags, re.IGNORECASE))
+        archived = bool(re.search(r"Status:\s*Archived", tags, re.IGNORECASE))
         if archived:
             archived_total += 1
         else:
