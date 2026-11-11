@@ -1806,42 +1806,57 @@ def home_page():
 
     continue_button("continue_home")
 
-    # ── Hero ─────────────────────────────────────────────────────────
+    # ── Hero (compact) ───────────────────────────────────────────────
     st.markdown(f"""
-    <div style="background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 50%,#7c3aed 100%);
-      border-radius:18px;padding:40px 28px 36px;margin:12px 0 20px 0;position:relative;overflow:hidden;">
-      <div style="position:absolute;top:-30px;right:-30px;width:180px;height:180px;
-        background:rgba(255,255,255,.07);border-radius:50%;"></div>
-      <div style="position:absolute;bottom:-20px;left:60%;width:120px;height:120px;
-        background:rgba(255,255,255,.05);border-radius:50%;"></div>
-      <div style="font-size:12px;font-weight:700;color:#bfdbfe;letter-spacing:.1em;
-        text-transform:uppercase;margin-bottom:10px;">🚀 Build Your Income Online</div>
-      <div style="font-size:30px;font-weight:900;color:#fff;line-height:1.25;margin-bottom:14px;">
-        Learn a skill.<br>Find clients.<br><span style="color:#fde68a;">Start earning.</span>
+    <div style="background:linear-gradient(135deg,#1e3a8a,#2563eb,#7c3aed);
+      border-radius:14px;padding:18px 20px;margin:10px 0 14px 0;
+      display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div style="font-size:11px;font-weight:700;color:#bfdbfe;letter-spacing:.1em;
+          text-transform:uppercase;margin-bottom:4px;">🚀 Skills Academy</div>
+        <div style="font-size:20px;font-weight:900;color:#fff;line-height:1.3;">
+          Learn · Find Clients · <span style="color:#fde68a;">Earn Online</span>
+        </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+          <span style="color:#bfdbfe;font-size:12px;">✅ 1,000+ learners</span>
+          <span style="color:#bfdbfe;font-size:12px;">📚 25+ skills</span>
+          <span style="color:#bfdbfe;font-size:12px;">💼 Live jobs</span>
+        </div>
       </div>
-      <div style="font-size:14px;color:#bfdbfe;margin-bottom:24px;max-width:400px;line-height:1.65;">
-        25+ in-demand skills — lessons, quizzes, certificates, a live job board and a freelancer community.
-      </div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <a href="?page=skills" target="_self"
-          style="background:#fff;color:#2563eb;font-weight:800;font-size:14px;
-          padding:12px 22px;border-radius:10px;text-decoration:none;display:inline-block;">
-          📚 Browse Skills
-        </a>
+          style="background:#fff;color:#2563eb;font-weight:800;font-size:13px;
+          padding:9px 18px;border-radius:8px;text-decoration:none;">📚 Browse Skills</a>
         <a href="https://wa.me/{WA_NUMBER}?text=Hi%2C+I+need+help+with+Skills+Academy" target="_blank" rel="noopener"
-          style="background:#25D366;color:#fff;font-weight:700;font-size:14px;
-          padding:12px 22px;border-radius:10px;text-decoration:none;display:inline-block;">
-          💬 Chat on WhatsApp
-        </a>
-      </div>
-      <div style="display:flex;gap:20px;flex-wrap:wrap;">
-        <div style="color:#bfdbfe;font-size:13px;">✅ <strong style="color:#fff;">1,000+</strong> learners</div>
-        <div style="color:#bfdbfe;font-size:13px;">📚 <strong style="color:#fff;">25+</strong> skills</div>
-        <div style="color:#bfdbfe;font-size:13px;">🏅 <strong style="color:#fff;">Certificates</strong> included</div>
-        <div style="color:#bfdbfe;font-size:13px;">💼 <strong style="color:#fff;">Live job board</strong></div>
+          style="background:#25D366;color:#fff;font-weight:700;font-size:13px;
+          padding:9px 18px;border-radius:8px;text-decoration:none;">💬 WhatsApp</a>
       </div>
     </div>
     """, unsafe_allow_html=True)
+
+    # ── Community Marketplace (first thing after hero) ───────────────
+    st.markdown('<div class="section-title">🌍 Community Marketplace</div>', unsafe_allow_html=True)
+    st.markdown("""
+    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;
+      padding:12px 16px;margin-bottom:12px;font-size:13px;color:#1e40af;">
+      💡 <strong>Freelancers:</strong> post your services. &nbsp;|&nbsp; <strong>Clients:</strong> post what you need.
+      Payments go through the platform — secure, with 15% platform fee handled automatically.
+    </div>
+    <div class="feed-card">
+      <span class="feed-avatar">JM</span>
+      <span class="feed-name">James M.</span><span class="feed-skill">Graphic Design</span>
+      <div class="feed-body">🎨 I offer professional logo and brand design. 3-day delivery, unlimited revisions.</div>
+      <div class="feed-price">From KES 3,500/project</div>
+    </div>
+    <div class="feed-card">
+      <span class="feed-avatar">AC</span>
+      <span class="feed-name">Aisha C.</span><span class="feed-skill">Looking for Talent</span>
+      <div class="feed-body">📢 Need a social media manager — 3 posts/day on Instagram & TikTok. Flexible hours.</div>
+      <div class="feed-price">Budget: KES 15,000/month</div>
+    </div>
+    """, unsafe_allow_html=True)
+    if st.button("🌍 Open Community & Job Board →", key="home_community", use_container_width=True):
+        go("jobs")
 
     # ── Stats bar ────────────────────────────────────────────────────
     st.markdown("""
@@ -1901,30 +1916,6 @@ def home_page():
             </div>""", unsafe_allow_html=True)
             if col.button("View →", key=f"pop_{t}", use_container_width=True):
                 go("skill", track=t)
-
-    # ── Community preview ────────────────────────────────────────────
-    st.markdown('<div class="section-title">🌍 Community Marketplace</div>', unsafe_allow_html=True)
-    st.markdown("""
-    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:14px;
-      padding:16px 20px;margin-bottom:14px;font-size:14px;color:#1e40af;">
-      💡 <strong>Post your skills or find talent.</strong> Freelancers offer services, clients post job requests.
-      All payments go through the platform — secure and transparent.
-    </div>
-    <div class="feed-card">
-      <span class="feed-avatar">JM</span>
-      <span class="feed-name">James M.</span><span class="feed-skill">Graphic Design</span>
-      <div class="feed-body">🎨 I offer professional logo and brand design for businesses. 3-day delivery, unlimited revisions. Portfolio available on request.</div>
-      <div class="feed-price">From KES 3,500 per project</div>
-    </div>
-    <div class="feed-card">
-      <span class="feed-avatar">AC</span>
-      <span class="feed-name">Aisha C.</span><span class="feed-skill">Looking for Talent</span>
-      <div class="feed-body">📢 I need a social media manager for my boutique. 3 posts/day on Instagram and TikTok. Flexible hours.</div>
-      <div class="feed-price">Budget: KES 15,000/month</div>
-    </div>
-    """, unsafe_allow_html=True)
-    if st.button("🌍 Open Community Feed", key="home_community", use_container_width=True):
-        go("jobs")
 
     # ── Bundles ──────────────────────────────────────────────────────
     st.markdown('<div class="section-title">🎁 Skill Bundles — Save More</div>', unsafe_allow_html=True)
