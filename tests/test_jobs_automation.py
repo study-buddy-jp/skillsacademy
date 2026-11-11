@@ -87,11 +87,21 @@ class JobDiscoveryTests(unittest.TestCase):
 
     def test_curated_adult_platform_has_explicit_age_and_country_limits(self):
         jobs = curated_opportunities()
-        self.assertEqual(len(jobs), 1)
-        self.assertEqual(jobs[0]["platform"], "Loggy3 (official platform listing)")
-        self.assertIn("18+ ONLY", jobs[0]["tags"])
-        self.assertIn("Kenya; Philippines; India; Pakistan", jobs[0]["tags"])
-        self.assertIn("not guaranteed", jobs[0]["description"])
+        loggy = next(job for job in jobs if job["platform"] == "Loggy3 (official platform listing)")
+        self.assertIn("18+ ONLY", loggy["tags"])
+        self.assertIn("Kenya; Philippines; India; Pakistan", loggy["tags"])
+        self.assertIn("not guaranteed", loggy["description"])
+
+    def test_cosmo_hacks_is_listed_as_free_student_competition_not_employment(self):
+        jobs = curated_opportunities()
+        cosmo = next(job for job in jobs if job["platform"] == "Cosmo Hacks (official Devpost event)")
+        self.assertEqual(cosmo["link"], "https://cosmohacks.devpost.com/")
+        self.assertIn("AI-Eligible Hackathon", cosmo["tags"])
+        self.assertIn("Students 13+", cosmo["tags"])
+        self.assertIn("Not employment", cosmo["tags"])
+        self.assertIn("18 January 2027", cosmo["description"])
+        self.assertIn("public GitHub repository", cosmo["description"])
+        self.assertIn("2–3 minute demo video", cosmo["description"])
 
     def test_categories_are_inferred_from_listing_titles(self):
         self.assertIn("Marketing", category_tags("Digital Marketing Manager"))
