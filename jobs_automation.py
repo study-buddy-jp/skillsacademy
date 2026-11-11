@@ -16,12 +16,18 @@ FETCH_WORKERS = 7
 RECHECK_WORKERS = 10
 MAX_ITEMS_PER_SOURCE = 25
 TRACKING_PARAMS = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source", "ref_src"}
-REMOTE = re.compile(r"\b(remote|distributed|work from anywhere|anywhere in the world|home[- ]based)\b", re.I)
-ONSITE = re.compile(r"\b(on[- ]site|onsite|in[- ]person|office[- ]based|must relocate)\b", re.I)
+REMOTE = re.compile(r"\\b(remote|distributed|work from anywhere|anywhere in the world|home[- ]based)\\b", re.I)
+ONSITE = re.compile(r"\\b(on[- ]site|onsite|in[- ]person|office[- ]based|must relocate)\\b", re.I)
 TAGS = re.compile(r"<[^>]+>")
 RSS = (
     ("We Work Remotely", "https://weworkremotely.com/remote-jobs.rss", "Remote"),
     ("Remote.co", "https://remote.co/remote-jobs/feed/", "Remote"),
+    ("RemoteFirstJobs AI", "https://remotefirstjobs.com/rss/jobs/ai.rss",
+     "Remote, AI Jobs, Source: RemoteFirstJobs, Age eligibility: Check original listing"),
+    ("RemoteFirstJobs Writing", "https://remotefirstjobs.com/rss/jobs/writing.rss",
+     "Remote, Writing, Source: RemoteFirstJobs, Age eligibility: Check original listing"),
+    ("RemoteFirstJobs Marketing", "https://remotefirstjobs.com/rss/jobs/marketing.rss",
+     "Remote, Marketing, Source: RemoteFirstJobs, Age eligibility: Check original listing"),
 )
 APIS = (
     ("Remotive", "https://remotive.com/api/remote-jobs?limit=100"),
@@ -90,7 +96,7 @@ def workafro_items(content):
 
 
 def clean(value, limit=600):
-    return re.sub(r"\s+", " ", TAGS.sub(" ", html.unescape(str(value or "")))).strip()[:limit]
+    return re.sub(r"\\s+", " ", TAGS.sub(" ", html.unescape(str(value or "")))).strip()[:limit]
 
 
 def canonical(url):
@@ -126,6 +132,10 @@ def rss_items(content, source, tags):
     ns = "{http://www.w3.org/2005/Atom}"
     items = root.findall(".//item") or root.findall(".//" + ns + "entry")
     out = []
+    remote_feed = source in (
+        "We Work Remotely", "Remote.co", "Upwork", "Remotasks", "Outlier", "Appen",
+        "RemoteFirstJobs AI", "RemoteFirstJobs Writing", "RemoteFirstJobs Marketing",
+    )
     for item in items[:MAX_ITEMS_PER_SOURCE]:
         title = clean(item.findtext("title") or item.findtext(ns + "title"), 150)
         desc = clean(item.findtext("description") or item.findtext("summary") or item.findtext(ns + "summary"))
@@ -133,7 +143,6 @@ def rss_items(content, source, tags):
         if not link:
             el = item.find(ns + "link")
             link = el.attrib.get("href", "") if el is not None else ""
-        remote_feed = source in ("We Work Remotely", "Remote.co", "Upwork", "Remotasks", "Outlier", "Appen")
         if title and canonical(link) and (
             (remote_feed and not ONSITE.search(title + " " + desc)) or remote(title, desc)
         ):
@@ -340,7 +349,7 @@ def recheck_existing_jobs(db_all, db_update, logger, now_fn=None):
                 row, label, error = future.result()
                 if error:
                     logger.warning("Link check inconclusive for job %s: %s", row.get("id"), error)
-                tags = re.sub(r",?\s*Status: [^,]+", "", row.get("tags") or "").strip(" ,")
+                tags = re.sub(r",?\\s*Status: [^,]+", "", row.get("tags") or "").strip(" ,")
                 updated = (tags + ", " + label).strip(", ")
                 if updated != (row.get("tags") or ""):
                     try:
