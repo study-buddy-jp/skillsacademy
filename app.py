@@ -1718,179 +1718,159 @@ def continue_button(key):
         go("skill", track=last["skill"])
 
 def home_page():
-    # ── Floating WhatsApp bubble (shows on every page via home_page injection) ──
+    # ── Global styles + floating WhatsApp ───────────────────────────
     st.markdown(f"""
     <style>
-    .wa-float{{position:fixed;bottom:24px;right:24px;z-index:9999;
-      background:#25D366;border-radius:50%;width:56px;height:56px;
+    /* Light clean base */
+    .main .block-container{{background:#f8fafc;padding-top:1rem;}}
+    /* Floating WhatsApp */
+    .wa-float{{position:fixed;bottom:24px;right:20px;z-index:9999;
+      background:#25D366;border-radius:50%;width:54px;height:54px;
       display:flex;align-items:center;justify-content:center;
-      box-shadow:0 4px 20px #25D36688;cursor:pointer;text-decoration:none;
-      transition:transform .2s;}}
-    .wa-float:hover{{transform:scale(1.12);}}
-    .wa-float svg{{width:30px;height:30px;fill:#fff;}}
-    .wa-tooltip{{position:fixed;bottom:88px;right:24px;z-index:9998;
-      background:#1e293b;color:#f1f5f9;font-size:12px;font-weight:600;
-      padding:6px 12px;border-radius:8px;white-space:nowrap;
-      box-shadow:0 2px 10px #0008;}}
+      box-shadow:0 4px 16px #25D36666;text-decoration:none;transition:transform .2s;}}
+    .wa-float:hover{{transform:scale(1.1);}}
+    .wa-float svg{{width:28px;height:28px;fill:#fff;}}
+    /* Nav pills */
+    .nav-pill{{display:inline-block;padding:8px 18px;border-radius:999px;
+      font-size:13px;font-weight:700;text-decoration:none;border:2px solid #2563eb;
+      color:#2563eb;background:#fff;margin:3px;transition:all .15s;}}
+    .nav-pill:hover,.nav-pill.active{{background:#2563eb;color:#fff;}}
+    /* Section headings */
+    .section-title{{font-size:1.3rem;font-weight:800;color:#1e293b;margin:24px 0 14px 0;
+      border-left:4px solid #2563eb;padding-left:12px;}}
+    /* Skill cards */
+    .sk-card{{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;
+      transition:box-shadow .2s;}}
+    .sk-card:hover{{box-shadow:0 4px 20px #2563eb22;border-color:#2563eb;}}
+    .sk-badge{{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;
+      font-weight:700;color:#fff;margin-bottom:8px;}}
+    .sk-name{{font-size:.95rem;font-weight:800;color:#1e293b;margin-bottom:4px;}}
+    .sk-desc{{font-size:.75rem;color:#64748b;line-height:1.4;margin-bottom:8px;}}
+    .sk-price{{font-size:.9rem;font-weight:700;color:#16a34a;}}
+    /* How it works */
+    .how-step{{background:#fff;border:1px solid #e2e8f0;border-radius:14px;
+      padding:20px 16px;text-align:center;}}
+    .how-num{{width:36px;height:36px;border-radius:50%;background:#2563eb;color:#fff;
+      font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center;
+      margin:0 auto 10px auto;}}
+    .how-title{{font-weight:700;color:#1e293b;font-size:.95rem;margin-bottom:4px;}}
+    .how-desc{{font-size:.78rem;color:#64748b;line-height:1.5;}}
+    /* Stats bar */
+    .stat-bar{{background:#fff;border:1px solid #e2e8f0;border-radius:14px;
+      padding:18px 20px;display:flex;justify-content:space-around;flex-wrap:wrap;gap:12px;
+      margin:16px 0;}}
+    .stat-item{{text-align:center;}}
+    .stat-num{{font-size:1.6rem;font-weight:900;color:#2563eb;}}
+    .stat-label{{font-size:.75rem;color:#64748b;font-weight:600;}}
+    /* Community preview */
+    .feed-card{{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;margin-bottom:10px;}}
+    .feed-avatar{{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#2563eb,#7c3aed);
+      display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px;
+      vertical-align:middle;margin-right:10px;}}
+    .feed-name{{font-weight:700;color:#1e293b;font-size:.9rem;}}
+    .feed-skill{{display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
+      font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;}}
+    .feed-body{{font-size:.88rem;color:#334155;margin:10px 0;line-height:1.5;}}
+    .feed-price{{font-weight:700;color:#16a34a;font-size:.9rem;}}
+    /* Bundle cards */
+    .bundle-card{{background:linear-gradient(135deg,#1e3a8a,#2563eb);border-radius:14px;
+      padding:20px;color:#fff;}}
+    .bundle-title{{font-size:1rem;font-weight:800;margin-bottom:4px;}}
+    .bundle-meta{{font-size:.78rem;opacity:.8;margin-bottom:8px;}}
+    .bundle-price{{font-size:1.2rem;font-weight:900;}}
     </style>
-    <div class="wa-tooltip">💬 Chat with us</div>
     <a class="wa-float" href="https://wa.me/{WA_NUMBER}?text=Hi%2C+I+need+help+with+Skills+Academy" target="_blank" rel="noopener">
-      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
-      </svg>
+      <svg viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
     </a>
     """, unsafe_allow_html=True)
 
-    # ── Hero banner ──────────────────────────────────────────────────
-    st.markdown(f"""
-    <div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 60%,#1e1b4b 100%);
-      border-radius:18px;padding:40px 28px 36px;margin-bottom:20px;position:relative;overflow:hidden;">
-      <div style="position:absolute;top:-40px;right:-40px;width:200px;height:200px;
-        background:radial-gradient(circle,#3b82f620,transparent);border-radius:50%;"></div>
-      <div style="font-size:13px;font-weight:700;color:#60a5fa;letter-spacing:.08em;
-        text-transform:uppercase;margin-bottom:10px;">🚀 Build Your Income Online</div>
-      <div style="font-size:32px;font-weight:900;color:#f8fafc;line-height:1.2;margin-bottom:12px;">
-        Learn a skill.<br>Get clients.<br><span style="color:#34d399;">Start earning.</span>
-      </div>
-      <div style="font-size:15px;color:#94a3b8;margin-bottom:24px;max-width:420px;line-height:1.6;">
-        25+ in-demand skills taught from zero — with lessons, quizzes, certificates and a live job board.
-      </div>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;">
-        <a href="?page=skills" target="_self"
-          style="background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;font-weight:700;
-          font-size:14px;padding:12px 24px;border-radius:10px;text-decoration:none;display:inline-block;">
-          📚 Browse Skills
-        </a>
-        <a href="https://wa.me/{WA_NUMBER}?text=Hi%2C+I+need+help+with+Skills+Academy" target="_blank" rel="noopener"
-          style="background:#25D366;color:#fff;font-weight:700;font-size:14px;
-          padding:12px 24px;border-radius:10px;text-decoration:none;display:inline-block;">
-          💬 Chat on WhatsApp
-        </a>
-      </div>
-      <div style="margin-top:20px;display:flex;gap:24px;flex-wrap:wrap;">
-        <div style="color:#94a3b8;font-size:13px;">✅ <strong style="color:#f1f5f9;">1,000+</strong> learners</div>
-        <div style="color:#94a3b8;font-size:13px;">📚 <strong style="color:#f1f5f9;">25+</strong> skills</div>
-        <div style="color:#94a3b8;font-size:13px;">🏅 <strong style="color:#f1f5f9;">Certificates</strong> included</div>
-        <div style="color:#94a3b8;font-size:13px;">💼 <strong style="color:#f1f5f9;">Live job board</strong></div>
-      </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    # ── Top navigation bar ──────────────────────────────────────────
+    # ── Nav bar ──────────────────────────────────────────────────────
     st.markdown("<style>"
                 ".st-key-hn1 button,.st-key-hn2 button,.st-key-hn3 button,"
                 ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button{"
-                "padding:10px 4px!important;font-size:13px!important;font-weight:700!important;"
-                "border-radius:10px!important;border:1.5px solid #2563EB!important;"
+                "padding:9px 4px!important;font-size:13px!important;font-weight:700!important;"
+                "border-radius:999px!important;border:2px solid #2563EB!important;"
                 "background:#fff!important;color:#2563EB!important;width:100%!important;}"
                 ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
                 ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p{"
                 "font-size:13px!important;white-space:nowrap!important;}"
                 "</style>", unsafe_allow_html=True)
-    # Row 1
     r1c1, r1c2, r1c3 = st.columns(3)
-    if r1c1.button("🏠 Home", key="hn1", use_container_width=True):
-        go("home")
-    if r1c2.button("📚 Skills", key="hn2", use_container_width=True):
-        go("skills")
-    if r1c3.button("🛍️ Store", key="hn3", use_container_width=True):
-        go("store")
-    # Row 2
+    if r1c1.button("🏠 Home", key="hn1", use_container_width=True): go("home")
+    if r1c2.button("📚 Skills", key="hn2", use_container_width=True): go("skills")
+    if r1c3.button("🛍️ Store", key="hn3", use_container_width=True): go("store")
     r2c1, r2c2, r2c3 = st.columns(3)
-    if r2c1.button("📖 Learn", key="hn4", use_container_width=True):
-        go("learning")
-    if r2c2.button("💼 Jobs", key="hn5", use_container_width=True):
-        go("jobs")
-    if r2c3.button("👤 Me", key="hn6", use_container_width=True):
-        go("account")
-    # ────────────────────────────────────────────────────────────────
+    if r2c1.button("📖 Learn", key="hn4", use_container_width=True): go("learning")
+    if r2c2.button("💼 Jobs", key="hn5", use_container_width=True): go("jobs")
+    if r2c3.button("👤 Me", key="hn6", use_container_width=True): go("account")
+
     continue_button("continue_home")
-    # ── 1. Hook — motivate before anything else ──────────────────────
-    why_box(compact=True)
-    st.markdown(
-        '<div class="trust"><div>✅ Zero to Pro lessons</div><div>📝 Assignments and quizzes</div>'
-        '<div>🏅 Certificate awarded when you finish</div></div>',
-        unsafe_allow_html=True,
-    )
-    # ── 2. Sliding hero carousel ─────────────────────────────────────
-    carousel()
-    # ── 3. Two big tiles ────────────────────────────────────────────
-    st.markdown("<style>"
-                ".st-key-tile_skills,.st-key-tile_store{border-radius:18px;padding:18px 18px 8px 18px;color:#fff;}"
-                ".st-key-tile_skills{background:linear-gradient(135deg,#1E3A8A,#2563EB);}"
-                ".st-key-tile_store{background:linear-gradient(135deg,#B45309,#F59E0B);}"
-                ".st-key-tile_skills *,.st-key-tile_store *{color:#fff !important;}"
-                ".st-key-tile_skills button,.st-key-tile_store button{background:#fff !important;border:0 !important;}"
-                ".st-key-tile_skills button *{color:#1E3A8A !important;font-weight:800;}"
-                ".st-key-tile_store button *{color:#92400E !important;font-weight:800;}"
-                "</style>", unsafe_allow_html=True)
-    t1, t2 = st.columns(2)
-    with t1.container(key="tile_skills"):
-        st.markdown("### 📚 Learn a skill")
-        st.markdown("25 skills, from AI integration and video to Python, writing and marketing. Lessons, quizzes and a certificate.")
-        if st.button("Browse skills", key="tile_sk_btn", use_container_width=True):
-            go("skills")
-    with t2.container(key="tile_store"):
-        st.markdown("### 🛍️ Digital store")
-        st.markdown("Templates, ebooks, planners, prompt packs and code kits. Pay once and download.")
-        if st.button("Open the store", key="tile_st_btn", use_container_width=True):
-            go("store")
-    # ── 3. New in the store (priority order) ────────────────────────
-    if PAYMENT_URL:
-        if ss.get("store") is None:
-            code, d = api("POST", "/store/list")
-            ss.store = d.get("products", []) if code == 200 else []
-            ss.prod_titles = {p["id"]: p["title"] for p in ss.store}
-        STORE_ORDER = ["CV and job application", "Social media management", "Digital marketing",
-                       "Freelancer income", "Client invoice tracker", "Graphic design", "Video editing"]
-        all_store = [p for p in (ss.store or []) if not p["owned"]]
-        def _store_rank(p):
-            t = p["title"]
-            for i, name in enumerate(STORE_ORDER):
-                if name.lower() in t.lower():
-                    return i
-            return len(STORE_ORDER)
-        all_store.sort(key=_store_rank)
-        newest = all_store[:3]
-        if newest:
-            st.markdown("""
-            <style>
-            .store-preview-wrap{margin:16px 0 8px 0;}
-            .store-preview-label{display:flex;align-items:center;gap:10px;margin-bottom:12px;}
-            .store-preview-label span{font-size:1.15rem;font-weight:800;color:#f1f5f9;}
-            .store-new-badge{background:#7c3aed;color:#fff;font-size:0.7rem;font-weight:800;
-              padding:3px 10px;border-radius:999px;}
-            .sncard{border-radius:16px;overflow:hidden;border:1px solid #334155;
-              background:linear-gradient(160deg,#1e293b,#0f172a);padding:0;}
-            .sncard-top{padding:18px 16px 12px 16px;}
-            .sncard-kind{font-size:0.7rem;font-weight:700;color:#7dd3fc;text-transform:uppercase;
-              letter-spacing:.05em;margin-bottom:6px;}
-            .sncard-title{font-size:1rem;font-weight:800;color:#f1f5f9;line-height:1.3;margin-bottom:8px;}
-            .sncard-price{font-size:1.1rem;font-weight:800;color:#22c55e;}
-            .sncard-bottom{padding:12px 16px;border-top:1px solid #1e3a5f;
-              background:linear-gradient(135deg,#1e3a8a22,#2563eb11);}
-            </style>
-            <div class="store-preview-wrap">
-              <div class="store-preview-label">
-                <span>🛍️ Hot picks from the store</span>
-                <span class="store-new-badge">NEW</span>
-              </div>
-            </div>
-            """, unsafe_allow_html=True)
-            cols = st.columns(len(newest))
-            for col, p in zip(cols, newest):
-                col.markdown(
-                    f'<div class="sncard">'
-                    f'<div class="sncard-top">'
-                    f'<div class="sncard-kind">{KIND_EMOJI.get(p["kind"],"📦")} {p["kind"]}</div>'
-                    f'<div class="sncard-title">{p["title"]}</div>'
-                    f'<div class="sncard-price">KES {p["price_kes"]:,}</div>'
-                    f'</div>'
-                    f'<div class="sncard-bottom"></div>'
-                    f'</div>', unsafe_allow_html=True)
-                if col.button("🛒 Get it now", key=f"np_{p['id']}", use_container_width=True):
-                    go("store")
-    # ── 4. In-demand skills grid ─────────────────────────────────────
+
+    # ── Hero ─────────────────────────────────────────────────────────
+    st.markdown(f"""
+    <div style="background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 50%,#7c3aed 100%);
+      border-radius:18px;padding:40px 28px 36px;margin:12px 0 20px 0;position:relative;overflow:hidden;">
+      <div style="position:absolute;top:-30px;right:-30px;width:180px;height:180px;
+        background:rgba(255,255,255,.07);border-radius:50%;"></div>
+      <div style="position:absolute;bottom:-20px;left:60%;width:120px;height:120px;
+        background:rgba(255,255,255,.05);border-radius:50%;"></div>
+      <div style="font-size:12px;font-weight:700;color:#bfdbfe;letter-spacing:.1em;
+        text-transform:uppercase;margin-bottom:10px;">🚀 Build Your Income Online</div>
+      <div style="font-size:30px;font-weight:900;color:#fff;line-height:1.25;margin-bottom:14px;">
+        Learn a skill.<br>Find clients.<br><span style="color:#fde68a;">Start earning.</span>
+      </div>
+      <div style="font-size:14px;color:#bfdbfe;margin-bottom:24px;max-width:400px;line-height:1.65;">
+        25+ in-demand skills — lessons, quizzes, certificates, a live job board and a freelancer community.
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px;">
+        <a href="?page=skills" target="_self"
+          style="background:#fff;color:#2563eb;font-weight:800;font-size:14px;
+          padding:12px 22px;border-radius:10px;text-decoration:none;display:inline-block;">
+          📚 Browse Skills
+        </a>
+        <a href="https://wa.me/{WA_NUMBER}?text=Hi%2C+I+need+help+with+Skills+Academy" target="_blank" rel="noopener"
+          style="background:#25D366;color:#fff;font-weight:700;font-size:14px;
+          padding:12px 22px;border-radius:10px;text-decoration:none;display:inline-block;">
+          💬 Chat on WhatsApp
+        </a>
+      </div>
+      <div style="display:flex;gap:20px;flex-wrap:wrap;">
+        <div style="color:#bfdbfe;font-size:13px;">✅ <strong style="color:#fff;">1,000+</strong> learners</div>
+        <div style="color:#bfdbfe;font-size:13px;">📚 <strong style="color:#fff;">25+</strong> skills</div>
+        <div style="color:#bfdbfe;font-size:13px;">🏅 <strong style="color:#fff;">Certificates</strong> included</div>
+        <div style="color:#bfdbfe;font-size:13px;">💼 <strong style="color:#fff;">Live job board</strong></div>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # ── Stats bar ────────────────────────────────────────────────────
+    st.markdown("""
+    <div class="stat-bar">
+      <div class="stat-item"><div class="stat-num">1,000+</div><div class="stat-label">Active Learners</div></div>
+      <div class="stat-item"><div class="stat-num">25+</div><div class="stat-label">Skills Available</div></div>
+      <div class="stat-item"><div class="stat-num">5</div><div class="stat-label">Skill Bundles</div></div>
+      <div class="stat-item"><div class="stat-num">100%</div><div class="stat-label">Online & Remote</div></div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # ── How it works ─────────────────────────────────────────────────
+    st.markdown('<div class="section-title">⚡ How It Works</div>', unsafe_allow_html=True)
+    h1, h2, h3, h4 = st.columns(4)
+    for col, num, icon, title, desc in [
+        (h1,"1","🎯","Pick a Skill","Choose from 25+ in-demand skills based on what you want to earn."),
+        (h2,"2","📖","Learn Online","Follow structured lessons at your own pace, do assignments."),
+        (h3,"3","🏅","Get Certified","Pass all quizzes and earn a certificate to show clients."),
+        (h4,"4","💰","Land Clients","Use the job board and community to find paid work immediately."),
+    ]:
+        col.markdown(f"""
+        <div class="how-step">
+          <div class="how-num">{num}</div>
+          <div style="font-size:1.5rem;margin-bottom:6px;">{icon}</div>
+          <div class="how-title">{title}</div>
+          <div class="how-desc">{desc}</div>
+        </div>""", unsafe_allow_html=True)
+
+    # ── In-demand skills ─────────────────────────────────────────────
     DEMAND_BADGES = {
         "AI video generation": ("🔥 +329%", "#dc2626"),
         "AI integration": ("🔥 +178%", "#ea580c"),
@@ -1903,92 +1883,106 @@ def home_page():
         "Python": ("💻 Essential", "#0369a1"),
         "Graphic design": ("🎨 Popular", "#0369a1"),
     }
-    st.markdown("""
-    <style>
-    .demand-section{margin:8px 0 4px 0;}
-    .demand-header{display:flex;align-items:center;gap:10px;margin-bottom:2px;}
-    .demand-header h3{margin:0;font-size:1.15rem;}
-    .demand-card{border-radius:14px;padding:16px;margin-bottom:2px;
-      background:linear-gradient(135deg,#1e293b,#0f172a);
-      border:1px solid #334155;position:relative;overflow:hidden;}
-    .demand-card:hover{border-color:#2563EB;}
-    .demand-badge{display:inline-block;padding:2px 9px;border-radius:999px;
-      font-size:0.7rem;font-weight:800;color:#fff;margin-bottom:6px;}
-    .demand-emoji{font-size:1.6rem;margin-bottom:4px;}
-    .demand-name{font-size:1rem;font-weight:800;color:#f1f5f9;margin:2px 0;}
-    .demand-tag{font-size:0.75rem;color:#94a3b8;margin-bottom:6px;
-      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-    .demand-price{font-size:0.8rem;font-weight:700;color:#22c55e;}
-    </style>
-    """, unsafe_allow_html=True)
-    st.markdown('<div class="demand-section"><div class="demand-header"><h3>🔥 In demand right now</h3></div></div>', unsafe_allow_html=True)
-    pop = [
-        "AI video generation", "AI integration", "AI data annotation", "AI chatbot development",
-        "Training AI", "Video editing", "Cyber security", "Digital marketing", "Python", "Graphic design",
-    ]
+    st.markdown('<div class="section-title">🔥 Most In-Demand Skills</div>', unsafe_allow_html=True)
+    pop = ["AI video generation","AI integration","AI data annotation","AI chatbot development",
+           "Training AI","Video editing","Cyber security","Digital marketing","Python","Graphic design"]
     for r in range(0, len(pop), 3):
         cols = st.columns(3)
-        for col, t in zip(cols, pop[r:r + 3]):
-            badge_text, badge_color = DEMAND_BADGES.get(t, ("Popular", "#0369a1"))
+        for col, t in zip(cols, pop[r:r+3]):
+            badge_text, badge_color = DEMAND_BADGES.get(t, ("Popular","#0369a1"))
             usd_p, kes_p = price_of(t)
-            col.markdown(
-                f'<div class="demand-card">'
-                f'<div class="demand-badge" style="background:{badge_color}">{badge_text}</div>'
-                f'<div class="demand-emoji">{EMOJI[t]}</div>'
-                f'<div class="demand-name">{t}</div>'
-                f'<div class="demand-tag">{TAGLINES.get(t, "")}</div>'
-                f'<div class="demand-price">{fmt_usd(usd_p)} / KES {kes_p:,}</div>'
-                f'</div>', unsafe_allow_html=True)
+            col.markdown(f"""
+            <div class="sk-card">
+              <div class="sk-badge" style="background:{badge_color}">{badge_text}</div>
+              <div style="font-size:1.5rem;margin-bottom:4px;">{EMOJI[t]}</div>
+              <div class="sk-name">{t}</div>
+              <div class="sk-desc">{TAGLINES.get(t,"")[:90]}</div>
+              <div class="sk-price">KES {kes_p:,}</div>
+            </div>""", unsafe_allow_html=True)
             if col.button("View →", key=f"pop_{t}", use_container_width=True):
                 go("skill", track=t)
-    st.markdown("### 🎁 Bundles and savings")
+
+    # ── Community preview ────────────────────────────────────────────
+    st.markdown('<div class="section-title">🌍 Community Marketplace</div>', unsafe_allow_html=True)
+    st.markdown("""
+    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:14px;
+      padding:16px 20px;margin-bottom:14px;font-size:14px;color:#1e40af;">
+      💡 <strong>Post your skills or find talent.</strong> Freelancers offer services, clients post job requests.
+      All payments go through the platform — secure and transparent.
+    </div>
+    <div class="feed-card">
+      <span class="feed-avatar">JM</span>
+      <span class="feed-name">James M.</span><span class="feed-skill">Graphic Design</span>
+      <div class="feed-body">🎨 I offer professional logo and brand design for businesses. 3-day delivery, unlimited revisions. Portfolio available on request.</div>
+      <div class="feed-price">From KES 3,500 per project</div>
+    </div>
+    <div class="feed-card">
+      <span class="feed-avatar">AC</span>
+      <span class="feed-name">Aisha C.</span><span class="feed-skill">Looking for Talent</span>
+      <div class="feed-body">📢 I need a social media manager for my boutique. 3 posts/day on Instagram and TikTok. Flexible hours.</div>
+      <div class="feed-price">Budget: KES 15,000/month</div>
+    </div>
+    """, unsafe_allow_html=True)
+    if st.button("🌍 Open Community Feed", key="home_community", use_container_width=True):
+        go("jobs")
+
+    # ── Bundles ──────────────────────────────────────────────────────
+    st.markdown('<div class="section-title">🎁 Skill Bundles — Save More</div>', unsafe_allow_html=True)
     keys = list(BUNDLES)
     for r in range(0, len(keys), 3):
         cols = st.columns(3)
-        for col, k in zip(cols, keys[r:r + 3]):
+        for col, k in zip(cols, keys[r:r+3]):
             usd, kes = BUNDLES[k]
-            with col.container(key=f"hbx_{keys.index(k)}"):
-                st.markdown(f"#### {k}")
-                st.markdown(f"**{len(bundle_items(k))} skills · save KES {bundle_total(k) - kes:,}**")
-                st.markdown(f"### {fmt_usd(usd)} / KES {kes:,}")
-                if st.button("View bundle", key=f"hb_{k}", use_container_width=True):
-                    go("bundle", bundle=k)
-    # ── Community teaser ────────────────────────────────────────────
-    st.markdown(f"""
-    <div style="background:linear-gradient(135deg,#064e3b,#065f46);border-radius:14px;
-      padding:24px;margin:16px 0;border:1px solid #10b981;">
-      <div style="font-size:18px;font-weight:800;color:#f0fdf4;margin-bottom:6px;">🌍 Join the Community Feed</div>
-      <div style="color:#6ee7b7;font-size:14px;margin-bottom:16px;">
-        Post your skills, find clients, connect with professionals — all in one place.
-      </div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;">
-        <span style="background:#10b98133;color:#34d399;font-size:12px;padding:4px 12px;border-radius:999px;">📢 Post jobs</span>
-        <span style="background:#10b98133;color:#34d399;font-size:12px;padding:4px 12px;border-radius:999px;">🤝 Find clients</span>
-        <span style="background:#10b98133;color:#34d399;font-size:12px;padding:4px 12px;border-radius:999px;">💬 Connect</span>
-        <span style="background:#10b98133;color:#34d399;font-size:12px;padding:4px 12px;border-radius:999px;">📸 Share your work</span>
-      </div>
-    </div>
-    """, unsafe_allow_html=True)
+            col.markdown(f"""
+            <div class="bundle-card">
+              <div class="bundle-title">🎁 {k}</div>
+              <div class="bundle-meta">{len(bundle_items(k))} skills · Save KES {bundle_total(k)-kes:,}</div>
+              <div class="bundle-price">KES {kes:,}</div>
+            </div>""", unsafe_allow_html=True)
+            if col.button("View bundle", key=f"hb_{k}", use_container_width=True):
+                go("bundle", bundle=k)
+
+    # ── Store preview ────────────────────────────────────────────────
+    if PAYMENT_URL:
+        if ss.get("store") is None:
+            code, d = api("POST", "/store/list")
+            ss.store = d.get("products", []) if code == 200 else []
+            ss.prod_titles = {p["id"]: p["title"] for p in ss.store}
+        newest = [p for p in (ss.store or []) if not p["owned"]][:3]
+        if newest:
+            st.markdown('<div class="section-title">🛍️ Digital Store</div>', unsafe_allow_html=True)
+            cols = st.columns(len(newest))
+            for col, p in zip(cols, newest):
+                col.markdown(f"""
+                <div class="sk-card">
+                  <div style="font-size:.7rem;font-weight:700;color:#7c3aed;text-transform:uppercase;
+                    letter-spacing:.05em;margin-bottom:6px;">{KIND_EMOJI.get(p['kind'],'📦')} {p['kind']}</div>
+                  <div class="sk-name">{p['title']}</div>
+                  <div class="sk-price">KES {p['price_kes']:,}</div>
+                </div>""", unsafe_allow_html=True)
+                if col.button("🛒 Get it", key=f"np_{p['id']}", use_container_width=True):
+                    go("store")
 
     # ── Bottom CTA ───────────────────────────────────────────────────
     st.markdown(f"""
-    <div style="background:linear-gradient(135deg,#1e1b4b,#312e81);border-radius:14px;
-      padding:28px;text-align:center;margin:16px 0;border:1px solid #4338ca;">
-      <div style="font-size:22px;font-weight:800;color:#f8fafc;margin-bottom:8px;">
+    <div style="background:linear-gradient(135deg,#1e3a8a,#2563eb);border-radius:18px;
+      padding:32px;text-align:center;margin:20px 0 10px 0;">
+      <div style="font-size:24px;font-weight:900;color:#fff;margin-bottom:8px;">
         Ready to start earning? 🚀
       </div>
-      <div style="color:#a5b4fc;font-size:14px;margin-bottom:20px;">
-        Pick a skill, learn it in weeks, and start landing clients.
+      <div style="color:#bfdbfe;font-size:14px;margin-bottom:22px;">
+        Pick a skill today. Land your first client in weeks.
       </div>
       <a href="?page=skills" target="_self"
-        style="background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;font-weight:700;
-        font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none;display:inline-block;">
+        style="background:#fde68a;color:#1e3a8a;font-weight:800;font-size:15px;
+        padding:14px 32px;border-radius:12px;text-decoration:none;display:inline-block;">
         📚 Browse All Skills →
       </a>
     </div>
     """, unsafe_allow_html=True)
 
-    st.markdown("### 💬 Ask anything about our app")
+    # ── Chat & certificate verify ────────────────────────────────────
+    st.markdown("### 💬 Ask anything about our courses")
     st.caption("Free: ask what we teach, get ideas, or get help choosing a skill.")
     run_chat("about", ABOUT_PROMPT, "Ask about our courses or share your idea", limit=FREE_CHAT_LIMIT)
     if PAYMENT_URL:
