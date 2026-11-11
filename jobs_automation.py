@@ -16,8 +16,8 @@ FETCH_WORKERS = 7
 RECHECK_WORKERS = 10
 MAX_ITEMS_PER_SOURCE = 25
 TRACKING_PARAMS = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source", "ref_src"}
-REMOTE = re.compile(r"\\b(remote|distributed|work from anywhere|anywhere in the world|home[- ]based)\\b", re.I)
-ONSITE = re.compile(r"\\b(on[- ]site|onsite|in[- ]person|office[- ]based|must relocate)\\b", re.I)
+REMOTE = re.compile(r"\b(remote|distributed|work from anywhere|anywhere in the world|home[- ]based)\b", re.I)
+ONSITE = re.compile(r"\b(on[- ]site|onsite|in[- ]person|office[- ]based|must relocate)\b", re.I)
 TAGS = re.compile(r"<[^>]+>")
 RSS = (
     ("We Work Remotely", "https://weworkremotely.com/remote-jobs.rss", "Remote"),
@@ -96,7 +96,7 @@ def workafro_items(content):
 
 
 def clean(value, limit=600):
-    return re.sub(r"\\s+", " ", TAGS.sub(" ", html.unescape(str(value or "")))).strip()[:limit]
+    return re.sub(r"\s+", " ", TAGS.sub(" ", html.unescape(str(value or "")))).strip()[:limit]
 
 
 def canonical(url):
@@ -349,7 +349,7 @@ def recheck_existing_jobs(db_all, db_update, logger, now_fn=None):
                 row, label, error = future.result()
                 if error:
                     logger.warning("Link check inconclusive for job %s: %s", row.get("id"), error)
-                tags = re.sub(r",?\\s*Status: [^,]+", "", row.get("tags") or "").strip(" ,")
+                tags = re.sub(r",?\s*Status: [^,]+", "", row.get("tags") or "").strip(" ,")
                 updated = (tags + ", " + label).strip(", ")
                 if updated != (row.get("tags") or ""):
                     try:
