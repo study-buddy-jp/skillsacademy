@@ -142,6 +142,30 @@ def devremotely_items(payload):
     return out
 
 
+
+def curated_opportunities():
+    """Manually reviewed platform listing with explicit age and country eligibility."""
+    return [dict(
+        title="Computer Activity Data Contributor (18+ only)",
+        description=(
+            "Loggy3 is a computer-activity data contribution platform. Its official page "
+            "states that participation is limited to people over 18 in Kenya, the "
+            "Philippines, India and Pakistan. It supports Windows 10/11 and macOS. "
+            "The app records screen activity, computer inputs and metadata; review its "
+            "privacy notice carefully before any adult decides whether to participate. "
+            "Earnings vary by activity and tier and are not guaranteed."
+        ),
+        link="https://loggy3.com/",
+        platform="Loggy3 (official platform listing)",
+        tags=(
+            "AI Jobs, Data Contribution, Remote, 18+ ONLY, "
+            "Eligible countries: Kenya; Philippines; India; Pakistan, "
+            "Age eligibility: Over 18 required, Status: Official platform information"
+        ),
+        pay="Variable; not guaranteed",
+    )]
+
+
 def _download_source(source, url, kind, tags=""):
     """Fetch and parse one source; a bad source never blocks the others."""
     try:
@@ -169,7 +193,7 @@ def discover_remote_jobs(db_all, db_insert, db_update, uid, now, logger):
     sources = [(name, url, "rss", tags) for name, url, tags in RSS]
     sources += [(name, url, "api", "") for name, url in APIS]
     sources += [(name, url, "json", "") for name, url in JSON_FEEDS]
-    downloaded = []
+    downloaded = curated_opportunities()
     with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
         futures = {
             pool.submit(_download_source, name, url, kind, tags): name
