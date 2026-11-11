@@ -85,13 +85,20 @@ class JobDiscoveryTests(unittest.TestCase):
         ]})
         self.assertEqual(jobs, [])
 
-    def test_curated_adult_platform_has_explicit_age_and_country_limits(self):
+    def test_curated_adult_platforms_have_explicit_age_and_country_limits(self):
         jobs = curated_opportunities()
-        self.assertEqual(len(jobs), 1)
-        self.assertEqual(jobs[0]["platform"], "Loggy3 (official platform listing)")
-        self.assertIn("18+ ONLY", jobs[0]["tags"])
-        self.assertIn("Kenya; Philippines; India; Pakistan", jobs[0]["tags"])
-        self.assertIn("not guaranteed", jobs[0]["description"])
+        self.assertEqual(len(jobs), 2)
+        loggy = next(job for job in jobs if job["platform"] == "Loggy3 (official platform listing)")
+        atlas = next(job for job in jobs if "Atlas Capture" in job["platform"])
+        self.assertIn("18+ ONLY", loggy["tags"])
+        self.assertIn("Kenya; Philippines; India; Pakistan", loggy["tags"])
+        self.assertIn("not guaranteed", loggy["description"])
+        self.assertIn("18+ ONLY", atlas["tags"])
+        self.assertIn("18+ required", atlas["tags"])
+        self.assertIn("referral domain not independently verified", atlas["tags"])
+        self.assertIn("iPhone 11+", atlas["description"])
+        self.assertIn("Android 10+", atlas["description"])
+        self.assertIn("approved hour", atlas["description"])
 
     def test_categories_are_inferred_from_listing_titles(self):
         self.assertIn("Marketing", category_tags("Digital Marketing Manager"))
