@@ -1713,7 +1713,11 @@ def jobs_unlock(email, b):
 @app.post("/jobs/list")
 @need_user
 def jobs_list(email, b):
-    rows = db_select("jobs", {"select": "*", "order": "posted_ts.desc", "limit": 60})
+    params = {"select": "*", "order": "posted_ts.desc", "limit": 60}
+    # Members see active listings; the owner can inspect archived history in the dashboard.
+    if not (b.get("include_archived") and is_admin(email)):
+        params["tags"] = "not.ilike.*Status: Archived by admin*"
+    rows = db_select("jobs", params)
     return jsonify(jobs=rows)
 
 
@@ -1740,7 +1744,7 @@ def recheck_job_listings():
 
 @app.post("/jobs/fetch")
 def jobs_fetch():
-    key = (request.json or {}).get("key") or request.args.get("key", "")
+    key = (body().get("key") or request.args.get("key", "")).strip()
     valid = bool(key) and ((bool(APP_TOKEN) and hmac.compare_digest(key, APP_TOKEN)) or
                           (bool(CRON_KEY) and hmac.compare_digest(key, CRON_KEY)))
     if not valid:
@@ -1824,10 +1828,22 @@ def admin_job(email, b):
 
 
 @app.post("/admin/job/delete")
+@app.post("/admin/job/archive")
 @need_admin
 def admin_job_delete(email, b):
-    db_delete("jobs", {"id": b.get("id") or ""})
-    return jsonify(ok=True)
+    # Backward-compatible endpoint name; job history is never physically deleted.
+    job_id = (b.get("id") or "").strip()
+    if not job_id:
+        return jsonify(error="Missing job id."), 400
+    rows = db_select("jobs", {"id": f"eq.{job_id}", "select": "id,tags"})
+    if not rows:
+        return jsonify(error="Job not found."), 404
+    tags = re.sub(r",?\s*Status: [^,]+", "", rows[0].get("tags") or "").strip(" ,")
+    archived = bool(b.get("archived", True))
+    if archived:
+        tags = (tags + ", Status: Archived by admin").strip(", ")
+    db_update("jobs", {"id": job_id}, {"tags": tags})
+    return jsonify(ok=True, archived=archived, deleted=0)
 
 
 @app.post("/admin/quiz/reset")
