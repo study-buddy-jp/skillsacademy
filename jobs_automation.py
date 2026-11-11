@@ -22,6 +22,12 @@ TAGS = re.compile(r"<[^>]+>")
 RSS = (
     ("We Work Remotely", "https://weworkremotely.com/remote-jobs.rss", "Remote"),
     ("Remote.co", "https://remote.co/remote-jobs/feed/", "Remote"),
+    ("RemoteFirstJobs AI", "https://remotefirstjobs.com/rss/jobs/ai.rss",
+     "Remote, AI Jobs, Source: RemoteFirstJobs, Age eligibility: Check original listing"),
+    ("RemoteFirstJobs Writing", "https://remotefirstjobs.com/rss/jobs/writing.rss",
+     "Remote, Writing, Source: RemoteFirstJobs, Age eligibility: Check original listing"),
+    ("RemoteFirstJobs Marketing", "https://remotefirstjobs.com/rss/jobs/marketing.rss",
+     "Remote, Marketing, Source: RemoteFirstJobs, Age eligibility: Check original listing"),
 )
 APIS = (
     ("Remotive", "https://remotive.com/api/remote-jobs?limit=100"),
@@ -44,7 +50,10 @@ CATEGORY_RULES = {
 }
 def category_tags(title, description=""):
     text = (str(title or "") + " " + str(description or "")).casefold()
-    return [name for name, terms in CATEGORY_RULES.items() if any(term in text for term in terms)]
+    categories = [name for name, terms in CATEGORY_RULES.items() if any(term in text for term in terms)]
+    if re.search(r"\bai\b", text) and "AI Jobs" not in categories:
+        categories.insert(0, "AI Jobs")
+    return categories
 
 class _WorkAfroParser(HTMLParser):
     def __init__(self):
@@ -126,6 +135,10 @@ def rss_items(content, source, tags):
     ns = "{http://www.w3.org/2005/Atom}"
     items = root.findall(".//item") or root.findall(".//" + ns + "entry")
     out = []
+    remote_feed = source in (
+        "We Work Remotely", "Remote.co", "Upwork", "Remotasks", "Outlier", "Appen",
+        "RemoteFirstJobs AI", "RemoteFirstJobs Writing", "RemoteFirstJobs Marketing",
+    )
     for item in items[:MAX_ITEMS_PER_SOURCE]:
         title = clean(item.findtext("title") or item.findtext(ns + "title"), 150)
         desc = clean(item.findtext("description") or item.findtext("summary") or item.findtext(ns + "summary"))
@@ -133,7 +146,6 @@ def rss_items(content, source, tags):
         if not link:
             el = item.find(ns + "link")
             link = el.attrib.get("href", "") if el is not None else ""
-        remote_feed = source in ("We Work Remotely", "Remote.co", "Upwork", "Remotasks", "Outlier", "Appen")
         if title and canonical(link) and (
             (remote_feed and not ONSITE.search(title + " " + desc)) or remote(title, desc)
         ):
