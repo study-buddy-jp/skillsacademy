@@ -674,17 +674,40 @@ def api(method, path, payload=None):
     body = dict(payload or {})
     if ss.token:
         body["token"] = ss.token
-    try:
-        r = requests.request(method, f"{PAYMENT_URL}{path}", json=body if method == "POST" else None,
-                             headers={"X-App-Token": APP_TOKEN}, timeout=90)
-        data = r.json() if r.content else {}
-        code = r.status_code
-    except Exception:
-        return 0, {"error": "Could not reach the service. Please try again in a moment."}
+    if not PAYMENT_URL:
+        return 0, {"error": "Service configuration is missing PAYMENT_URL."}
+    if not APP_TOKEN:
+        return 0, {"error": "Service configuration is missing APP_TOKEN."}
+
+    url = f"{PAYMENT_URL}{path}"
+    headers = {"X-App-Token": APP_TOKEN}
+    last_error = None
+    # Render free services can take time to wake. Retry only transient network failures.
+    for attempt in range(3):
+        try:
+            r = requests.request(method, url, json=body if method == "POST" else None,
+                                 headers=headers, timeout=(15, 120))
+            try:
+                data = r.json() if r.content else {}
+            except ValueError:
+                data = {"error": f"Service returned non-JSON response (HTTP {r.status_code})."}
+            code = r.status_code
+            break
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(attempt + 1)
+        except requests.exceptions.RequestException as exc:
+            last_error = exc
+            break
+    else:
+        code, data = 0, {"error": "Could not reach the service after 3 attempts. " +
+                                  f"{type(last_error).__name__}: {str(last_error)[:240]}"}
+    if last_error is not None and "code" not in locals():
+        code, data = 0, {"error": f"Service request failed: {type(last_error).__name__}: {str(last_error)[:240]}"}
     if code == 401 and data.get("signed_out"):
         ss.token, ss.me = None, None
     return code, data
-
 def signed_in():
     return bool(ss.me)
 
