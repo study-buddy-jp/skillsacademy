@@ -598,6 +598,15 @@ if not key:
 PAYMENT_URL = get_secret("PAYMENT_URL").rstrip("/")   # your Render service address
 APP_TOKEN = get_secret("APP_TOKEN")                   # same secret you set on Render
 WA_NUMBER = "254798796185"                            # WhatsApp contact number
+TICKER_MESSAGES = [
+    "🔥 New job: AI Data Annotator — Apply now on the Job Board!",
+    "💼 3 new freelance opportunities posted today",
+    "🏅 Community is live — post your skills and find clients!",
+    "💰 Payments secured via escrow — get paid every Friday",
+    "📚 25+ in-demand skills available — start learning today",
+    "🚀 Affiliate marketplace open — earn by promoting products",
+    "✅ 1,000+ learners earning online with Skills Academy",
+]
 # Only used when PAYMENT_URL is empty (offline test mode). With the service connected, codes live on Render.
 LOCAL_CODES = [c.strip() for c in get_secret("ACCESS_CODES").split(",") if c.strip()]
 LOCAL_OWNER = get_secret("OWNER_CODE")
@@ -615,7 +624,7 @@ for _k, _v in {"open_group": None, "page": "home", "track": None, "bundle": None
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
                "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None,
                "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None, "cert_full": {}, "store": None, "prod_titles": {},
-               "admin_products": None}.items():
+               "admin_products": None, "comm_filter": "All"}.items():
     ss.setdefault(_k, _v)
 
 ABOUT_PROMPT = (
@@ -1834,28 +1843,83 @@ def home_page():
     </div>
     """, unsafe_allow_html=True)
 
+    # ── Ticker / announcement bar ────────────────────────────────────
+    import time as _time
+    _tick_idx = int(_time.time() / 4) % len(TICKER_MESSAGES)
+    _tick_msg = TICKER_MESSAGES[_tick_idx]
+    st.markdown(f"""
+    <div style="background:#1e3a8a;border-radius:8px;padding:9px 16px;margin:0 0 12px 0;
+      display:flex;align-items:center;gap:10px;overflow:hidden;">
+      <span style="background:#fde68a;color:#1e3a8a;font-size:10px;font-weight:800;
+        padding:2px 7px;border-radius:999px;white-space:nowrap;">LIVE</span>
+      <span style="color:#bfdbfe;font-size:13px;font-weight:600;">{_tick_msg}</span>
+    </div>
+    """, unsafe_allow_html=True)
+
     # ── Community Marketplace (first thing after hero) ───────────────
-    st.markdown('<div class="section-title">🌍 Community Marketplace</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-title">🌍 Community & Live Jobs</div>', unsafe_allow_html=True)
     st.markdown("""
     <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;
       padding:12px 16px;margin-bottom:12px;font-size:13px;color:#1e40af;">
       💡 <strong>Freelancers:</strong> post your services. &nbsp;|&nbsp; <strong>Clients:</strong> post what you need.
       Payments go through the platform — secure, with 15% platform fee handled automatically.
     </div>
-    <div class="feed-card">
-      <span class="feed-avatar">JM</span>
-      <span class="feed-name">James M.</span><span class="feed-skill">Graphic Design</span>
-      <div class="feed-body">🎨 I offer professional logo and brand design. 3-day delivery, unlimited revisions.</div>
-      <div class="feed-price">From KES 3,500/project</div>
-    </div>
-    <div class="feed-card">
-      <span class="feed-avatar">AC</span>
-      <span class="feed-name">Aisha C.</span><span class="feed-skill">Looking for Talent</span>
-      <div class="feed-body">📢 Need a social media manager — 3 posts/day on Instagram & TikTok. Flexible hours.</div>
-      <div class="feed-price">Budget: KES 15,000/month</div>
-    </div>
     """, unsafe_allow_html=True)
-    if st.button("🌍 Open Community & Job Board →", key="home_community", use_container_width=True):
+
+    # Live jobs preview (latest 3 from DB)
+    if PAYMENT_URL:
+        _jcode, _jdata = api("POST", "/jobs/list", {"limit": 3})
+        _live_jobs = _jdata.get("jobs", []) if _jcode == 200 else []
+    else:
+        _live_jobs = []
+
+    if _live_jobs:
+        for _j in _live_jobs:
+            _tags_html = "".join(
+                f'<span style="display:inline-block;background:#0f3460;color:#60a5fa;'
+                f'font-size:11px;padding:2px 8px;border-radius:999px;margin-right:4px;">'
+                f'{t.strip()}</span>'
+                for t in (_j.get("tags") or "").split(",")[:3] if t.strip() and "Archived" not in t
+            )
+            st.markdown(f"""
+            <div class="feed-card">
+              <span class="feed-skill" style="float:right;background:#eff6ff;color:#2563eb;
+                font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;">
+                {_j.get('platform') or 'Job'}</span>
+              <div style="font-weight:800;color:#1e293b;font-size:.95rem;margin-bottom:4px;">
+                {html.escape(_j.get('title',''))}</div>
+              {_tags_html}
+              <div style="font-size:.82rem;color:#334155;margin:8px 0 4px 0;line-height:1.4;">
+                {html.escape((_j.get('description') or '')[:120])}{'…' if len(_j.get('description') or '')>120 else ''}</div>
+              {f'<div style="font-weight:700;color:#16a34a;font-size:.88rem;">{html.escape(_j.get("pay",""))}</div>' if _j.get("pay") else ''}
+            </div>
+            """, unsafe_allow_html=True)
+    else:
+        st.markdown("""
+        <div class="feed-card">
+          <span class="feed-avatar">JM</span>
+          <span style="font-weight:700;color:#1e293b;font-size:.9rem;">James M.</span>
+          <span style="display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
+            font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;">Graphic Design</span>
+          <div style="font-size:.88rem;color:#334155;margin:10px 0 4px 0;">
+            🎨 I offer professional logo and brand design. 3-day delivery, unlimited revisions.</div>
+          <div style="font-weight:700;color:#16a34a;font-size:.88rem;">From KES 3,500/project</div>
+        </div>
+        <div class="feed-card">
+          <span class="feed-avatar">AC</span>
+          <span style="font-weight:700;color:#1e293b;font-size:.9rem;">Aisha C.</span>
+          <span style="display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
+            font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;">Looking for Talent</span>
+          <div style="font-size:.88rem;color:#334155;margin:10px 0 4px 0;">
+            📢 Need a social media manager — 3 posts/day on Instagram & TikTok. Flexible hours.</div>
+          <div style="font-weight:700;color:#16a34a;font-size:.88rem;">Budget: KES 15,000/month</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    col_j1, col_j2 = st.columns(2)
+    if col_j1.button("🌍 Community & Job Board →", key="home_community", use_container_width=True):
+        go("community")
+    if col_j2.button("💼 All Jobs →", key="home_jobs", use_container_width=True):
         go("jobs")
 
     # ── Stats bar ────────────────────────────────────────────────────
@@ -2092,6 +2156,16 @@ def account_page():
     if signed_in():
         me = ss.me
         st.write(f"Signed in as **{me['name']}** ({me['email']})")
+        # WhatsApp number field
+        current_wa = me.get("whatsapp", "")
+        new_wa = st.text_input("📱 Your WhatsApp number (optional — shown to clients on the community board)",
+                               value=current_wa, placeholder="e.g. 254712345678", key="wa_field")
+        if new_wa != current_wa:
+            wcode, wd = api("POST", "/profile/update", {"whatsapp": new_wa.strip()})
+            if wcode == 200:
+                ss.me["whatsapp"] = new_wa.strip()
+                st.success("WhatsApp number saved.")
+
         want = st.checkbox("Email me new freelance job alerts", value=me["alerts"], key="alerts_box")
         if want != me["alerts"]:
             code, d = api("POST", "/alerts", {"alerts": want})
@@ -2323,6 +2397,280 @@ def admin_store():
                     ss.admin_products = None
                     ss.store = None
                     st.rerun()
+
+def community_page():
+    """Threads-like community feed: post services, needs, general. Like, comment, WhatsApp contact."""
+    st.markdown("""
+    <style>
+    .comm-hero{background:linear-gradient(135deg,#1e3a8a,#2563eb,#7c3aed);border-radius:14px;
+      padding:22px 20px;margin-bottom:16px;color:#fff;}
+    .comm-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;margin-bottom:12px;}
+    .comm-avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#2563eb,#7c3aed);
+      display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px;
+      vertical-align:middle;margin-right:10px;}
+    .comm-name{font-weight:800;color:#1e293b;font-size:.93rem;}
+    .comm-badge{display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
+      font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;}
+    .comm-need{background:#fff7ed;border:1px solid #fed7aa;}
+    .comm-offer{background:#f0fdf4;border:1px solid #bbf7d0;}
+    .comm-body{font-size:.88rem;color:#334155;margin:10px 0;line-height:1.5;}
+    .comm-price{font-weight:700;color:#16a34a;font-size:.9rem;}
+    .tab-btn{padding:7px 18px;border-radius:999px;border:2px solid #2563eb;
+      font-size:12px;font-weight:700;cursor:pointer;background:#fff;color:#2563eb;}
+    .tab-btn.active{background:#2563eb;color:#fff;}
+    </style>
+    """, unsafe_allow_html=True)
+
+    st.markdown("""
+    <div class="comm-hero">
+      <div style="font-size:22px;font-weight:900;margin-bottom:4px;">🌍 Community Marketplace</div>
+      <div style="opacity:.85;font-size:14px;">
+        Post your services · Find work · Connect with clients · All payments secured via escrow
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # Member count
+    if PAYMENT_URL:
+        _mcode, _mdata = api("POST", "/community/stats")
+        member_count = _mdata.get("members", 0) if _mcode == 200 else 0
+        post_count = _mdata.get("posts", 0) if _mcode == 200 else 0
+    else:
+        member_count, post_count = 0, 0
+
+    st.markdown(f"""
+    <div style="display:flex;gap:16px;margin-bottom:16px;flex-wrap:wrap;">
+      <div style="background:#eff6ff;border-radius:10px;padding:10px 18px;text-align:center;">
+        <div style="font-size:1.3rem;font-weight:900;color:#2563eb;">{member_count or '1,000+'}</div>
+        <div style="font-size:11px;color:#64748b;font-weight:600;">Members</div>
+      </div>
+      <div style="background:#f0fdf4;border-radius:10px;padding:10px 18px;text-align:center;">
+        <div style="font-size:1.3rem;font-weight:900;color:#16a34a;">{post_count or '500+'}</div>
+        <div style="font-size:11px;color:#64748b;font-weight:600;">Posts</div>
+      </div>
+      <div style="background:#faf5ff;border-radius:10px;padding:10px 18px;text-align:center;">
+        <div style="font-size:1.3rem;font-weight:900;color:#7c3aed;">15%</div>
+        <div style="font-size:11px;color:#64748b;font-weight:600;">Platform fee</div>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if not signed_in():
+        st.info("Sign in to post, like, and connect with people.")
+        if st.button("Sign in →", key="comm_signin", type="primary"):
+            go_account()
+        st.markdown("---")
+
+    # Post form (signed-in users)
+    if signed_in():
+        with st.expander("✏️ Post something", expanded=False):
+            with st.form("comm_post_form", clear_on_submit=True):
+                post_type = st.selectbox("What is this post?",
+                    ["🛠️ I offer a service", "🔍 I need someone", "💬 General post"])
+                post_text = st.text_area("What would you like to share?", placeholder="Describe your service, budget, or idea...")
+                post_price = st.text_input("Price / budget (optional)", placeholder="e.g. KES 3,500/project or KES 15,000/month")
+                post_skill = st.text_input("Skill or category (optional)", placeholder="e.g. Graphic Design, SEO, Python")
+                post_wa = st.checkbox("Show my WhatsApp number on this post", value=bool(ss.me.get("whatsapp")))
+                submitted = st.form_submit_button("📤 Post", type="primary")
+            if submitted:
+                if not post_text.strip():
+                    st.error("Please write something before posting.")
+                else:
+                    ptype_map = {"🛠️ I offer a service": "offer", "🔍 I need someone": "need", "💬 General post": "general"}
+                    pcode, pdata = api("POST", "/community/post", {
+                        "text": post_text.strip(),
+                        "post_type": ptype_map.get(post_type, "general"),
+                        "price": post_price.strip(),
+                        "skill": post_skill.strip(),
+                        "show_wa": post_wa,
+                    })
+                    if pcode == 200:
+                        st.success("Posted! ✅")
+                        st.rerun()
+                    else:
+                        st.error(pdata.get("error", "Could not post. Try again."))
+
+    # Filter tabs
+    _filter = ss.get("comm_filter", "All")
+    fc1, fc2, fc3, fc4 = st.columns(4)
+    if fc1.button("All", key="cf_all", use_container_width=True,
+                  type="primary" if _filter == "All" else "secondary"):
+        ss.comm_filter = "All"; st.rerun()
+    if fc2.button("🛠️ Services", key="cf_offer", use_container_width=True,
+                  type="primary" if _filter == "offer" else "secondary"):
+        ss.comm_filter = "offer"; st.rerun()
+    if fc3.button("🔍 Needs", key="cf_need", use_container_width=True,
+                  type="primary" if _filter == "need" else "secondary"):
+        ss.comm_filter = "need"; st.rerun()
+    if fc4.button("💬 General", key="cf_gen", use_container_width=True,
+                  type="primary" if _filter == "general" else "secondary"):
+        ss.comm_filter = "general"; st.rerun()
+
+    # Load posts
+    if PAYMENT_URL:
+        filter_type = None if _filter == "All" else _filter
+        lcode, ldata = api("POST", "/community/list", {"post_type": filter_type, "limit": 20})
+        posts = ldata.get("posts", []) if lcode == 200 else []
+    else:
+        posts = []
+
+    if not posts:
+        st.markdown("""
+        <div style="text-align:center;padding:32px;color:#94a3b8;">
+          <div style="font-size:40px;margin-bottom:10px;">🌱</div>
+          <div style="font-size:16px;font-weight:700;">Be the first to post!</div>
+          <div style="font-size:13px;margin-top:4px;">Share your skills or what you need. The community is growing.</div>
+        </div>
+        """, unsafe_allow_html=True)
+        return
+
+    for post in posts:
+        ptype = post.get("post_type", "general")
+        card_class = "comm-offer" if ptype == "offer" else "comm-need" if ptype == "need" else "comm-card"
+        type_label = {"offer": "🛠️ Offering service", "need": "🔍 Looking for talent", "general": "💬 General"}.get(ptype, "")
+        name = post.get("name", "Member")
+        initials = "".join(w[0].upper() for w in name.split()[:2])
+        skill = post.get("skill", "")
+        price = post.get("price", "")
+        text = post.get("text", "")
+        wa = post.get("whatsapp", "") if post.get("show_wa") else ""
+        likes = post.get("likes", 0)
+        comments = post.get("comments", 0)
+        pid = post.get("id", "")
+
+        st.markdown(f"""
+        <div class="comm-card {card_class}">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <div>
+              <span class="comm-avatar">{initials}</span>
+              <span class="comm-name">{html.escape(name)}</span>
+              {f'<span class="comm-badge">{html.escape(skill)}</span>' if skill else ''}
+            </div>
+            <span style="font-size:11px;font-weight:700;color:#94a3b8;">{type_label}</span>
+          </div>
+          <div class="comm-body">{html.escape(text)}</div>
+          {f'<div class="comm-price">{html.escape(price)}</div>' if price else ''}
+          <div style="display:flex;gap:10px;margin-top:10px;align-items:center;">
+            <span style="font-size:12px;color:#64748b;">❤️ {likes}</span>
+            <span style="font-size:12px;color:#64748b;">💬 {comments}</span>
+            {f'<a href="https://wa.me/{wa}?text=Hi%20I%20saw%20your%20post%20on%20Skills%20Academy" target="_blank" style="background:#25D366;color:#fff;font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;text-decoration:none;">📱 WhatsApp</a>' if wa else ''}
+          </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        if signed_in() and pid:
+            bc1, bc2 = st.columns([1, 5])
+            if bc1.button("❤️ Like", key=f"like_{pid}", use_container_width=True):
+                api("POST", "/community/like", {"post_id": pid})
+                st.rerun()
+
+
+def affiliate_page():
+    """Affiliate marketplace — business owners post products, users promote for 50/50 split."""
+    st.markdown("""
+    <style>
+    .aff-hero{background:linear-gradient(135deg,#064e3b,#059669);border-radius:14px;
+      padding:22px 20px;margin-bottom:16px;color:#fff;}
+    .aff-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px;margin-bottom:12px;}
+    .aff-title{font-size:1rem;font-weight:800;color:#1e293b;margin-bottom:4px;}
+    .aff-desc{font-size:.85rem;color:#64748b;line-height:1.5;margin-bottom:8px;}
+    .aff-payout{font-weight:700;color:#059669;font-size:.95rem;}
+    .aff-badge{display:inline-block;background:#ecfdf5;color:#059669;font-size:11px;
+      font-weight:700;padding:2px 10px;border-radius:999px;margin-bottom:8px;}
+    </style>
+    <div class="aff-hero">
+      <div style="font-size:22px;font-weight:900;margin-bottom:4px;">💸 Affiliate Marketplace</div>
+      <div style="opacity:.85;font-size:14px;">
+        Business owners: post your products.<br>
+        Marketers: pick what to promote and earn 50% of every sale through the platform.
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown("""
+    <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;
+      padding:12px 16px;margin-bottom:16px;font-size:13px;color:#065f46;">
+      ✅ <strong>How it works:</strong> Business posts product → Marketer picks it → Marketer promotes →
+      Sale happens on platform → 50% to marketer, 50% to business owner (after platform escrow).
+      Payments every Friday via M-Pesa.
+    </div>
+    """, unsafe_allow_html=True)
+
+    if not signed_in():
+        st.info("Sign in to post products or become an affiliate marketer.")
+        if st.button("Sign in →", key="aff_signin", type="primary"):
+            go_account()
+        st.markdown("---")
+
+    tab_browse, tab_post = st.tabs(["🛒 Browse Products to Promote", "📦 Post Your Product"])
+
+    with tab_browse:
+        if PAYMENT_URL:
+            acode, adata = api("POST", "/affiliate/list", {"status": "active"})
+            products = adata.get("products", []) if acode == 200 else []
+        else:
+            products = []
+
+        if not products:
+            st.markdown("""
+            <div style="text-align:center;padding:32px;color:#94a3b8;">
+              <div style="font-size:40px;margin-bottom:10px;">🛍️</div>
+              <div style="font-weight:700;">No products listed yet.</div>
+              <div style="font-size:13px;margin-top:4px;">Be the first to post a product — or check back soon!</div>
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            for prod in products:
+                pid = prod.get("id", "")
+                price = prod.get("price_kes", 0)
+                payout = int(price * 0.5) if price else 0
+                st.markdown(f"""
+                <div class="aff-card">
+                  <div class="aff-badge">50% payout · KES {payout:,} per sale</div>
+                  <div class="aff-title">{html.escape(prod.get('title',''))}</div>
+                  <div class="aff-desc">{html.escape(prod.get('description','')[:200])}</div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <div class="aff-payout">💰 Earn KES {payout:,} per sale</div>
+                    <span style="font-size:12px;color:#94a3b8;">Product price: KES {price:,}</span>
+                  </div>
+                </div>
+                """, unsafe_allow_html=True)
+                if signed_in() and pid:
+                    if st.button(f"📣 Promote this product", key=f"aff_pick_{pid}", use_container_width=True):
+                        pcode2, pdata2 = api("POST", "/affiliate/apply", {"product_id": pid})
+                        if pcode2 == 200:
+                            st.success(f"You are now an affiliate for this product! Share your unique link. You earn KES {payout:,} per sale. 🎉")
+                        else:
+                            st.error(pdata2.get("error", "Could not apply. Try again."))
+
+    with tab_post:
+        if not signed_in():
+            st.info("Sign in to post a product.")
+        else:
+            st.markdown("**List a product for affiliates to promote.**")
+            st.caption("You earn 50% of each sale. We handle payment collection and pay you every Friday.")
+            with st.form("aff_post_form", clear_on_submit=True):
+                ap_title = st.text_input("Product name")
+                ap_desc = st.text_area("Description (what is it, who needs it?)")
+                ap_price = st.number_input("Sale price (KES)", min_value=100, step=100, value=1000)
+                ap_link = st.text_input("Product link / delivery info (optional)")
+                ap_submit = st.form_submit_button("📦 List my product", type="primary")
+            if ap_submit:
+                if not ap_title.strip() or not ap_desc.strip():
+                    st.error("Please fill in the product name and description.")
+                else:
+                    rcode, rdata = api("POST", "/affiliate/post", {
+                        "title": ap_title.strip(),
+                        "description": ap_desc.strip(),
+                        "price_kes": int(ap_price),
+                        "link": ap_link.strip(),
+                    })
+                    if rcode == 200:
+                        st.success("Product listed! Affiliates can now find and promote it. ✅")
+                        st.rerun()
+                    else:
+                        st.error(rdata.get("error", "Could not list. Try again."))
+
 
 def jobs_page():
     st.markdown("""
@@ -2702,7 +3050,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-nav = [("home", "🏠"), ("skills", "📚"), ("store", "🛍️"), ("jobs", "💼"), ("learning", "🗂️"),
+nav = [("home", "🏠"), ("skills", "📚"), ("community", "🌍"), ("jobs", "💼"), ("affiliate", "💸"),
        ("account", f"👤" if signed_in() else "👤")]
 if signed_in() and ss.me.get("is_admin"):
     nav.append(("admin", "🛠 Admin"))
@@ -2826,6 +3174,10 @@ elif page == "store":
     store_page()
 elif page == "jobs":
     jobs_page()
+elif page == "community":
+    community_page()
+elif page == "affiliate":
+    affiliate_page()
 elif page == "account":
     account_page()
 elif page == "admin":
