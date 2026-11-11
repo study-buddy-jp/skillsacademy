@@ -452,22 +452,64 @@ def send_job_emails(job, recipients):
         time.sleep(0.2)
 
 
+def safe_http_url(value):
+    """Return an escaped HTTP(S) URL suitable for an email link, or an empty string."""
+    from urllib.parse import urlsplit
+    raw = str(value or "").strip()
+    try:
+        parsed = urlsplit(raw)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            return ""
+        if parsed.username or parsed.password:
+            return ""
+        return esc(raw)
+    except ValueError:
+        return ""
+
+
+def job_digest_html(jobs, app_url=""):
+    """Build a compact digest with source links; unknown pay/eligibility is never guessed."""
+    rows = []
+    for job in jobs[:20]:
+        title = esc(job.get("title") or "Untitled remote listing")
+        platform = esc(job.get("platform") or "Remote listing")
+        pay = f"<br><span><b>Pay:</b> {esc(job['pay'])}</span>" if job.get("pay") else ""
+        posted = ""
+        try:
+            ts = int(job.get("posted_ts") or 0)
+            if ts > 0:
+                posted = f"<br><span><b>Added:</b> {datetime.fromtimestamp(ts, timezone.utc).strftime('%d %b %Y')} (UTC)</span>"
+        except (TypeError, ValueError, OSError, OverflowError):
+            pass
+        link = safe_http_url(job.get("link"))
+        apply = f'<br><a href="{link}">View original listing / application</a>' if link else (
+            "<br><span>Application link is available in the Jobs tab.</span>"
+        )
+        rows.append(
+            f"<li style='margin-bottom:16px'><b>{title}</b><br>"
+            f"<span>Platform: {platform}</span>{pay}{posted}{apply}</li>"
+        )
+    total = len(jobs)
+    more = f"<p>{total - 20} additional listing(s) are available in the Jobs tab.</p>" if total > 20 else ""
+    app_link = safe_http_url(app_url)
+    app_line = f'<p><a href="{app_link}">Open Skills Academy</a></p>' if app_link else ""
+    return (
+        "<h2>New remote opportunities on Skills Academy</h2>"
+        f"<p>{total} new listing(s) have been added.</p><ol>{''.join(rows)}</ol>{more}"
+        "<p><b>Before applying:</b> open the employer's official listing and confirm it is still accepting "
+        "applications, that your country is eligible, and that you meet the age and other requirements. "
+        "These details are not assumed unless the employer confirms them.</p>"
+        f"{app_line}"
+        "<p>Never pay a recruiter or employer to secure a job. You receive this because job alerts are "
+        "enabled for your account; switch them off in Account at any time.</p>"
+    )
+
+
 def send_job_digest_emails(jobs, recipients):
     """Send one opt-in digest per member, rather than one email per job."""
     if not jobs or not recipients:
         return
-    rows = []
-    for job in jobs[:50]:
-        pay = f" · Pay: {esc(job['pay'])}" if job.get("pay") else ""
-        rows.append(f"<li><b>{esc(job['title'])}</b> — {esc(job.get('platform') or 'Remote listing')}{pay}</li>")
-    html = (
-        "<h2>New remote opportunities on Skills Academy</h2>"
-        f"<p>{len(jobs)} new listing(s) were added to the job board.</p><ul>{''.join(rows)}</ul>"
-        "<p>Sign in and open the Jobs tab to review the listings. Check the employer's official page "
-        "for current availability, country eligibility, age requirements and application terms.</p>"
-        "<p>Never pay anyone to get a job. You receive this because job alerts are enabled; "
-        "you can switch them off in Account.</p>"
-    )
+    html = job_digest_html(jobs, APP_URL)
     for to in recipients:
         send_email(to, f"{len(jobs)} new remote opportunities", html)
         time.sleep(0.2)
