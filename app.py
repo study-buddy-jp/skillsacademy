@@ -2479,14 +2479,16 @@ def admin_jobs(s):
             st.success(f"Job posted. {d['emails_queued']} email(s) are being sent.")
         else:
             st.error(d.get("error", "Could not post the job."))
-    code, d = api("POST", "/jobs/list")
+    code, d = api("POST", "/jobs/list", {"include_archived": True})
     if code == 200 and d.get("jobs"):
-        st.markdown("#### Posted jobs")
+        st.markdown("#### Posted jobs (archived records are retained)")
         for j in d["jobs"]:
+            archived = "Status: Archived by admin" in (j.get("tags") or "")
             c1, c2 = st.columns([4, 1])
-            c1.write(f"{j['title']} · {j.get('platform') or ''}")
-            if c2.button("Delete", key=f"jd_{j['id']}"):
-                api("POST", "/admin/job/delete", {"id": j["id"]})
+            c1.write(f"{j['title']} · {j.get('platform') or ''}" + (" · Archived" if archived else ""))
+            action = "Restore" if archived else "Archive"
+            if c2.button(action, key=f"ja_{j['id']}"):
+                api("POST", "/admin/job/archive", {"id": j["id"], "archived": not archived})
                 ss.jobs = None
                 st.rerun()
 

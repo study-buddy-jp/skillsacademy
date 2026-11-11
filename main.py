@@ -452,6 +452,69 @@ def send_job_emails(job, recipients):
         time.sleep(0.2)
 
 
+def safe_http_url(value):
+    """Return an escaped HTTP(S) URL suitable for an email link, or an empty string."""
+    from urllib.parse import urlsplit
+    raw = str(value or "").strip()
+    try:
+        parsed = urlsplit(raw)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            return ""
+        if parsed.username or parsed.password:
+            return ""
+        return esc(raw)
+    except ValueError:
+        return ""
+
+
+def job_digest_html(jobs, app_url=""):
+    """Build a compact digest with source links; unknown pay/eligibility is never guessed."""
+    rows = []
+    for job in jobs[:20]:
+        title = esc(job.get("title") or "Untitled remote listing")
+        platform = esc(job.get("platform") or "Remote listing")
+        pay = f"<br><span><b>Pay:</b> {esc(job['pay'])}</span>" if job.get("pay") else ""
+        posted = ""
+        try:
+            ts = int(job.get("posted_ts") or 0)
+            if ts > 0:
+                posted = f"<br><span><b>Added:</b> {datetime.fromtimestamp(ts, timezone.utc).strftime('%d %b %Y')} (UTC)</span>"
+        except (TypeError, ValueError, OSError, OverflowError):
+            pass
+        link = safe_http_url(job.get("link"))
+        apply = f'<br><a href="{link}">View original listing / application</a>' if link else (
+            "<br><span>Application link is available in the Jobs tab.</span>"
+        )
+        rows.append(
+            f"<li style='margin-bottom:16px'><b>{title}</b><br>"
+            f"<span>Platform: {platform}</span>{pay}{posted}{apply}</li>"
+        )
+    total = len(jobs)
+    more = f"<p>{total - 20} additional listing(s) are available in the Jobs tab.</p>" if total > 20 else ""
+    app_link = safe_http_url(app_url)
+    app_line = f'<p><a href="{app_link}">Open Skills Academy</a></p>' if app_link else ""
+    return (
+        "<h2>New remote opportunities on Skills Academy</h2>"
+        f"<p>{total} new listing(s) have been added.</p><ol>{''.join(rows)}</ol>{more}"
+        "<p><b>Before applying:</b> open the employer's official listing and confirm it is still accepting "
+        "applications, that your country is eligible, and that you meet the age and other requirements. "
+        "These details are not assumed unless the employer confirms them.</p>"
+        f"{app_line}"
+        "<p>Never pay a recruiter or employer to secure a job. You receive this because job alerts are "
+        "enabled for your account; switch them off in Account at any time.</p>"
+    )
+
+
+def send_job_digest_emails(jobs, recipients):
+    """Send one opt-in digest per member, rather than one email per job."""
+    if not jobs or not recipients:
+        return
+    html = job_digest_html(jobs, APP_URL)
+    for to in recipients:
+        send_email(to, f"{len(jobs)} new remote opportunities", html)
+        time.sleep(0.2)
+
+
 # ---------------- M-Pesa ----------------
 _token = {"value": None, "exp": 0.0}
 
@@ -571,6 +634,10 @@ def signup():
         log_attempt("signup", "global")
         db_insert("users", {"email": email, "name": name, "pw_hash": generate_password_hash(password),
                             "alerts": bool(b.get("alerts", True)), "created_ts": now()})
+        # Notify the configured owner without exposing passwords, tokens or other secrets.
+        if ADMIN_EMAIL and email_enabled():
+            send_email(ADMIN_EMAIL, "New Skills Academy member",
+                       f"<p>A new member has registered.</p><p>Name: {esc(name)}</p><p>Email: {esc(email)}</p>")
         token = make_session(email)
         return jsonify(token=token, me=build_me(email))
     except Exception:
@@ -1709,7 +1776,11 @@ def jobs_unlock(email, b):
 @app.post("/jobs/list")
 @need_user
 def jobs_list(email, b):
-    rows = db_select("jobs", {"select": "*", "order": "posted_ts.desc", "limit": 60})
+    params = {"select": "*", "order": "posted_ts.desc", "limit": 60}
+    # Members see active listings; the owner can inspect archived history in the dashboard.
+    if not (b.get("include_archived") and is_admin(email)):
+        params["tags"] = "not.ilike.*Status: Archived by admin*"
+    rows = db_select("jobs", params)
     return jsonify(jobs=rows)
 
 
@@ -1723,47 +1794,36 @@ RSS_FEEDS = [
 
 
 def fetch_rss_jobs():
-    """Pull jobs from RSS feeds and upsert into the jobs table. Returns count of new jobs added."""
-    import xml.etree.ElementTree as ET
-    added = 0
-    existing_links = {r["link"] for r in (db_all("jobs", {"select": "link"}) or [])}
-    for feed in RSS_FEEDS:
-        try:
-            resp = requests.get(feed["url"], timeout=15, headers={"User-Agent": "SkillsAcademy/1.0"})
-            if resp.status_code != 200:
-                continue
-            root = ET.fromstring(resp.content)
-            ns = {"atom": "http://www.w3.org/2005/Atom"}
-            items = root.findall(".//item") or root.findall(".//atom:entry", ns)
-            for item in items[:20]:
-                def g(tag):
-                    el = item.find(tag)
-                    return (el.text or "").strip() if el is not None else ""
-                link = g("link") or g("atom:link")
-                if not link or link in existing_links:
-                    continue
-                title = g("title")[:150]
-                desc = g("description") or g("summary")
-                # strip HTML tags from description
-                desc = re.sub(r"<[^>]+>", " ", desc).strip()[:600]
-                job = {"id": uid(), "title": title, "platform": feed["platform"],
-                       "link": link, "pay": "", "description": desc,
-                       "tags": feed["tags"], "posted_ts": now()}
-                db_insert("jobs", job)
-                existing_links.add(link)
-                added += 1
-        except Exception:
-            pass
-    return added
+    """Discover new remote jobs from public feeds/APIs; never delete existing rows."""
+    from jobs_automation import discover_remote_jobs
+    return discover_remote_jobs(db_all, db_insert, db_update, uid, now, app.logger)
+
+
+def recheck_job_listings():
+    """Refresh link-status labels on a rotating slice of retained jobs."""
+    from jobs_automation import recheck_existing_jobs
+    return recheck_existing_jobs(db_all, db_update, app.logger, now_fn=now)
 
 
 @app.post("/jobs/fetch")
 def jobs_fetch():
-    key = (request.json or {}).get("key") or request.args.get("key", "")
-    if key != APP_TOKEN and key != CRON_KEY:
+    key = (body().get("key") or request.args.get("key", "")).strip()
+    valid = bool(key) and ((bool(APP_TOKEN) and hmac.compare_digest(key, APP_TOKEN)) or
+                          (bool(CRON_KEY) and hmac.compare_digest(key, CRON_KEY)))
+    if not valid:
         return jsonify(error="Unauthorized"), 403
-    added = fetch_rss_jobs()
-    return jsonify(ok=True, added=added)
+    new_jobs = fetch_rss_jobs()
+    checked = recheck_job_listings()
+    queued = 0
+    if new_jobs and email_enabled():
+        users = db_all("users", {"alerts": "eq.true", "select": "email"})
+        recipients = [u["email"] for u in users][:250]
+        if recipients:
+            # One digest per opted-in member avoids a burst of one email per job.
+            threading.Thread(target=send_job_digest_emails, args=(new_jobs, recipients), daemon=True).start()
+            queued = len(recipients)
+    return jsonify(ok=True, added=len(new_jobs), rechecked=checked, emails_queued=queued, deleted=0,
+                   message="Existing job records are retained; only labels are refreshed.")
 
 
 # ---------------- Routes: admin ----------------
@@ -1832,10 +1892,22 @@ def admin_job(email, b):
 
 
 @app.post("/admin/job/delete")
+@app.post("/admin/job/archive")
 @need_admin
 def admin_job_delete(email, b):
-    db_delete("jobs", {"id": b.get("id") or ""})
-    return jsonify(ok=True)
+    # Backward-compatible endpoint name; job history is never physically deleted.
+    job_id = (b.get("id") or "").strip()
+    if not job_id:
+        return jsonify(error="Missing job id."), 400
+    rows = db_select("jobs", {"id": f"eq.{job_id}", "select": "id,tags"})
+    if not rows:
+        return jsonify(error="Job not found."), 404
+    tags = re.sub(r",?\s*Status: [^,]+", "", rows[0].get("tags") or "").strip(" ,")
+    archived = bool(b.get("archived", True))
+    if archived:
+        tags = (tags + ", Status: Archived by admin").strip(", ")
+    db_update("jobs", {"id": job_id}, {"tags": tags})
+    return jsonify(ok=True, archived=archived, deleted=0)
 
 
 @app.post("/admin/quiz/reset")
