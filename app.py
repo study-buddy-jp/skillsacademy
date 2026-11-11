@@ -2853,6 +2853,15 @@ def admin_students(s):
                 st.error(d.get("error", "Failed."))
             elif not d.get("email_ready"):
                 st.warning("Email is not set up yet (Brevo details missing on Render), so nothing was sent.")
+            elif d.get("due", 0) == 0:
+                st.info("No learners are currently due for a study reminder.")
+            elif d.get("failed", 0):
+                st.warning(
+                    f"Sent {d.get('sent', 0)} of {d.get('attempted', 0)} attempted reminders; "
+                    f"{d['failed']} failed. Check the Render service logs for Brevo's rejection reason."
+                )
+            elif d.get("sent", 0) == 0:
+                st.error("No reminders were sent. Check the Brevo configuration and Render service logs.")
             else:
                 st.success(f"Sent {d['sent']} reminders ({d['due']} were due).")
 
