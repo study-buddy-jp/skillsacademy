@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from jobs_automation import canonical, clean, remote, api_items, devremotely_items, recheck_existing_jobs
+from jobs_automation import canonical, clean, remote, api_items, devremotely_items, curated_opportunities, recheck_existing_jobs
 
 
 class JobDiscoveryTests(unittest.TestCase):
@@ -53,6 +53,14 @@ class JobDiscoveryTests(unittest.TestCase):
              "_job": {"location": "Worldwide", "remote": True}},
         ]})
         self.assertEqual(jobs, [])
+
+    def test_curated_adult_platform_has_explicit_age_and_country_limits(self):
+        jobs = curated_opportunities()
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["platform"], "Loggy3 (official platform listing)")
+        self.assertIn("18+ ONLY", jobs[0]["tags"])
+        self.assertIn("Kenya; Philippines; India; Pakistan", jobs[0]["tags"])
+        self.assertIn("not guaranteed", jobs[0]["description"])
 
     def test_clean_html(self):
         self.assertEqual(clean("<p>Hello world</p>"), "Hello world")
