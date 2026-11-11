@@ -217,26 +217,53 @@ def devremotely_items(payload):
 
 
 def curated_opportunities():
-    """Manually reviewed platform listing with explicit age and country eligibility."""
-    return [dict(
-        title="Computer Activity Data Contributor (18+ only)",
-        description=(
-            "Loggy3 is a computer-activity data contribution platform. Its official page "
-            "states that participation is limited to people over 18 in Kenya, the "
-            "Philippines, India and Pakistan. It supports Windows 10/11 and macOS. "
-            "The app records screen activity, computer inputs and metadata; review its "
-            "privacy notice carefully before any adult decides whether to participate. "
-            "Earnings vary by activity and tier and are not guaranteed."
+    """Manually reviewed platform listings with explicit age and country eligibility."""
+    return [
+        dict(
+            title="Computer Activity Data Contributor (18+ only)",
+            description=(
+                "Loggy3 is a computer-activity data contribution platform. Its official page "
+                "states that participation is limited to people over 18 in Kenya, the "
+                "Philippines, India and Pakistan. It supports Windows 10/11 and macOS. "
+                "The app records screen activity, computer inputs and metadata; review its "
+                "privacy notice carefully before any adult decides whether to participate. "
+                "Earnings vary by activity and tier and are not guaranteed."
+            ),
+            link="https://loggy3.com/",
+            platform="Loggy3 (official platform listing)",
+            tags=(
+                "AI Jobs, Data Contribution, Remote, 18+ ONLY, "
+                "Eligible countries: Kenya; Philippines; India; Pakistan, "
+                "Age eligibility: Over 18 required, Status: Official platform information"
+            ),
+            pay="Variable; not guaranteed",
         ),
-        link="https://loggy3.com/",
-        platform="Loggy3 (official platform listing)",
-        tags=(
-            "AI Jobs, Data Contribution, Remote, 18+ ONLY, "
-            "Eligible countries: Kenya; Philippines; India; Pakistan, "
-            "Age eligibility: Over 18 required, Status: Official platform information"
+        dict(
+            title="AI Data Collection Contributor — Atlas Capture (18+ only)",
+            description=(
+                "Atlas Capture offers paid data-collection tasks, including recording "
+                "everyday household activities for AI research. Payment is per approved "
+                "hour and rates vary by country and task; no minimum work or earnings "
+                "are guaranteed. Atlas's contributor terms require participants to be "
+                "at least 18 and located in a country where the relevant task is available. "
+                "The supplied atlascapture.work page advertises Android 10+ support, "
+                "while Atlas's separate atlascapture.io pages currently describe iPhone "
+                "11+ recording; confirm device and country eligibility in the task terms. "
+                "Recordings and related data may be used for AI/ML datasets. Review the "
+                "participant notice, privacy consents and rights terms before contributing."
+            ),
+            link="https://atlascapture.work/?ref=195936f7",
+            platform="Atlas Capture (supplied contributor page; device eligibility to verify)",
+            tags=(
+                "AI Jobs, Data Collection, Remote, 18+ ONLY, "
+                "Country eligibility: Check task availability, "
+                "Age eligibility: 18+ required, "
+                "Device eligibility: Verify before applying, "
+                "Status: Platform information reviewed; referral domain not independently verified"
+            ),
+            pay="Per approved hour; varies by country and task",
         ),
-        pay="Variable; not guaranteed",
-    )]
+    ]
 
 
 def _download_source(source, url, kind, tags=""):
