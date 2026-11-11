@@ -50,7 +50,10 @@ CATEGORY_RULES = {
 }
 def category_tags(title, description=""):
     text = (str(title or "") + " " + str(description or "")).casefold()
-    return [name for name, terms in CATEGORY_RULES.items() if any(term in text for term in terms)]
+    categories = [name for name, terms in CATEGORY_RULES.items() if any(term in text for term in terms)]
+    if re.search(r"\\bai\\b", text) and "AI Jobs" not in categories:
+        categories.insert(0, "AI Jobs")
+    return categories
 
 class _WorkAfroParser(HTMLParser):
     def __init__(self):
