@@ -217,26 +217,52 @@ def devremotely_items(payload):
 
 
 def curated_opportunities():
-    """Manually reviewed platform listing with explicit age and country eligibility."""
-    return [dict(
-        title="Computer Activity Data Contributor (18+ only)",
-        description=(
-            "Loggy3 is a computer-activity data contribution platform. Its official page "
-            "states that participation is limited to people over 18 in Kenya, the "
-            "Philippines, India and Pakistan. It supports Windows 10/11 and macOS. "
-            "The app records screen activity, computer inputs and metadata; review its "
-            "privacy notice carefully before any adult decides whether to participate. "
-            "Earnings vary by activity and tier and are not guaranteed."
+    """Manually reviewed opportunities with explicit eligibility and opportunity type."""
+    return [
+        dict(
+            title="Computer Activity Data Contributor (18+ only)",
+            description=(
+                "Loggy3 is a computer-activity data contribution platform. Its official page "
+                "states that participation is limited to people over 18 in Kenya, the "
+                "Philippines, India and Pakistan. It supports Windows 10/11 and macOS. "
+                "The app records screen activity, computer inputs and metadata; review its "
+                "privacy notice carefully before any adult decides whether to participate. "
+                "Earnings vary by activity and tier and are not guaranteed."
+            ),
+            link="https://loggy3.com/",
+            platform="Loggy3 (official platform listing)",
+            tags=(
+                "AI Jobs, Data Contribution, Remote, 18+ ONLY, "
+                "Eligible countries: Kenya; Philippines; India; Pakistan, "
+                "Age eligibility: Over 18 required, Status: Official platform information"
+            ),
+            pay="Variable; not guaranteed",
         ),
-        link="https://loggy3.com/",
-        platform="Loggy3 (official platform listing)",
-        tags=(
-            "AI Jobs, Data Contribution, Remote, 18+ ONLY, "
-            "Eligible countries: Kenya; Philippines; India; Pakistan, "
-            "Age eligibility: Over 18 required, Status: Official platform information"
+        dict(
+            title="Cosmo Hacks 2026 — Student AI & Technology Hackathon",
+            description=(
+                "Free online student hackathon focused on building an app, website, game, "
+                "or tool that improves student or community life. AI tools are allowed, "
+                "but participants must understand and disclose how they used them. "
+                "Open to students aged 13+ worldwide, subject to the official rules and "
+                "country exceptions. Individual entries or teams of up to four are allowed; "
+                "team members must be in the same school/college division. The official "
+                "Devpost page lists the event/build period as 19 December 2026 to "
+                "18 January 2027. Each submission needs a public GitHub repository and "
+                "a 2–3 minute demo video. This is a competition, not a paid job; prizes "
+                "are subject to the organizer's rules and judging."
+            ),
+            link="https://cosmohacks.devpost.com/",
+            platform="Cosmo Hacks (official Devpost event)",
+            tags=(
+                "AI Jobs, AI-Eligible Hackathon, Student Competition, Online, Free Entry, "
+                "Worldwide subject to official country exceptions, Age eligibility: Students 13+, "
+                "Deadline: 18 January 2027, Public GitHub repository required, "
+                "2–3 minute demo video required, Not employment"
+            ),
+            pay="No salary; prizes for selected winners",
         ),
-        pay="Variable; not guaranteed",
-    )]
+    ]
 
 
 def _download_source(source, url, kind, tags=""):
