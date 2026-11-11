@@ -2354,12 +2354,43 @@ def jobs_page():
 
     jobs = ss.jobs or []
 
-    # filter
+    # Infer categories from listing content as well as provider tags. Several
+    # feeds provide only a generic Remote tag, so tag-only filters miss them.
+    CATEGORY_TERMS = {
+        "AI Jobs": ("artificial intelligence", " ai ", "ai trainer", "ai training",
+                    "annotation", "annotator", "llm", "machine learning", "data labeling",
+                    "data labelling", "model evaluation", "prompt evaluator", "outlier",
+                    "remotasks", "appen", "loggy"),
+        "Writing": ("writing", "writer", "copywriting", "copywriter", "content writer",
+                    "technical writer", "proofreading", "editor", "transcription"),
+        "Marketing": ("marketing", "social media", "seo", "affiliate", "growth",
+                      "digital campaign", "email marketing", "community manager"),
+        "Design": ("design", "designer", "graphic", "illustration", "ui/ux", "ux ",
+                   "figma", "video editing", "video editor", "motion graphics"),
+        "Tech": ("developer", "software", "programming", "engineer", "python",
+                 "javascript", "typescript", "web development", "frontend", "backend",
+                 "full stack", "devops", "cybersecurity", "it support", "qa tester"),
+        "Data Entry": ("data entry", "data annotation", "data labeling", "data labelling",
+                       "data collection", "spreadsheet", "virtual assistant", "research assistant"),
+    }
+
+    def categories_for_job(job):
+        content = " " + " ".join(str(job.get(field) or "") for field in
+                                  ("title", "description", "tags", "platform")).lower() + " "
+        found = [name for name, terms in CATEGORY_TERMS.items()
+                 if any(term in content for term in terms)]
+        if ("remote" in content or "worldwide" in content or "work from anywhere" in content):
+            found.append("Remote")
+        return found or ["Remote"]
+
     if search:
         kw = search.lower()
-        jobs = [j for j in jobs if kw in j.get("title","").lower() or kw in j.get("description","").lower() or kw in j.get("tags","").lower()]
+        jobs = [j for j in jobs if kw in j.get("title","").lower()
+                or kw in j.get("description","").lower()
+                or kw in j.get("tags","").lower()
+                or kw in j.get("platform","").lower()]
     if cat != "All categories":
-        jobs = [j for j in jobs if cat.lower() in (j.get("tags","") + j.get("platform","")).lower()]
+        jobs = [j for j in jobs if cat in categories_for_job(j)]
 
     # skill match map
     SKILL_MAP = {
