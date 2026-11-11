@@ -682,10 +682,13 @@ def api(method, path, payload=None):
     url = f"{PAYMENT_URL}{path}"
     headers = {"X-App-Token": APP_TOKEN}
     last_error = None
-    # Render free services can take time to wake. Retry only transient network failures.
-    for attempt in range(3):
+    # Render free services can take time to wake. Retry only safe, idempotent lesson calls.
+    retry_safe = (method.upper() == "GET" or path in {"/admin/lesson/list", "/lesson/save"}
+                  or (path == "/admin/lesson/import" and not body.get("overwrite")))
+    attempts = 3 if retry_safe else 1
+    for attempt in range(attempts):
         try:
-            r = requests.request(method, url, json=body if method == "POST" else None,
+            r = requests.request(method, url, json=body if method.upper() == "POST" else None,
                                  headers=headers, timeout=(15, 120))
             try:
                 data = r.json() if r.content else {}
@@ -695,14 +698,14 @@ def api(method, path, payload=None):
             break
         except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
             last_error = exc
-            if attempt < 2:
+            if attempt + 1 < attempts:
                 time.sleep(attempt + 1)
         except requests.exceptions.RequestException as exc:
             last_error = exc
             break
     else:
-        code, data = 0, {"error": "Could not reach the service after 3 attempts. " +
-                                  f"{type(last_error).__name__}: {str(last_error)[:240]}"}
+        code, data = 0, {"error": "Could not reach the service after " + str(attempts) +
+                                  " attempts. " + f"{type(last_error).__name__}: {str(last_error)[:240]}"}
     if last_error is not None and "code" not in locals():
         code, data = 0, {"error": f"Service request failed: {type(last_error).__name__}: {str(last_error)[:240]}"}
     if code == 401 and data.get("signed_out"):
