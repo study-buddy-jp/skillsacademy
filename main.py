@@ -1723,47 +1723,28 @@ RSS_FEEDS = [
 
 
 def fetch_rss_jobs():
-    """Pull jobs from RSS feeds and upsert into the jobs table. Returns count of new jobs added."""
-    import xml.etree.ElementTree as ET
-    added = 0
-    existing_links = {r["link"] for r in (db_all("jobs", {"select": "link"}) or [])}
-    for feed in RSS_FEEDS:
-        try:
-            resp = requests.get(feed["url"], timeout=15, headers={"User-Agent": "SkillsAcademy/1.0"})
-            if resp.status_code != 200:
-                continue
-            root = ET.fromstring(resp.content)
-            ns = {"atom": "http://www.w3.org/2005/Atom"}
-            items = root.findall(".//item") or root.findall(".//atom:entry", ns)
-            for item in items[:20]:
-                def g(tag):
-                    el = item.find(tag)
-                    return (el.text or "").strip() if el is not None else ""
-                link = g("link") or g("atom:link")
-                if not link or link in existing_links:
-                    continue
-                title = g("title")[:150]
-                desc = g("description") or g("summary")
-                # strip HTML tags from description
-                desc = re.sub(r"<[^>]+>", " ", desc).strip()[:600]
-                job = {"id": uid(), "title": title, "platform": feed["platform"],
-                       "link": link, "pay": "", "description": desc,
-                       "tags": feed["tags"], "posted_ts": now()}
-                db_insert("jobs", job)
-                existing_links.add(link)
-                added += 1
-        except Exception:
-            pass
-    return added
+    """Discover new remote jobs from public feeds/APIs; never delete existing rows."""
+    from jobs_automation import discover_remote_jobs
+    return discover_remote_jobs(db_all, db_insert, db_update, uid, now, app.logger)
+
+
+def recheck_job_listings():
+    """Refresh link-status labels on existing jobs without deleting any records."""
+    from jobs_automation import recheck_existing_jobs
+    return recheck_existing_jobs(db_all, db_update, app.logger)
 
 
 @app.post("/jobs/fetch")
 def jobs_fetch():
     key = (request.json or {}).get("key") or request.args.get("key", "")
-    if key != APP_TOKEN and key != CRON_KEY:
+    valid = bool(key) and ((bool(APP_TOKEN) and hmac.compare_digest(key, APP_TOKEN)) or
+                          (bool(CRON_KEY) and hmac.compare_digest(key, CRON_KEY)))
+    if not valid:
         return jsonify(error="Unauthorized"), 403
     added = fetch_rss_jobs()
-    return jsonify(ok=True, added=added)
+    checked = recheck_job_listings()
+    return jsonify(ok=True, added=added, rechecked=checked, deleted=0,
+                   message="Existing job records are retained; only labels are refreshed.")
 
 
 # ---------------- Routes: admin ----------------

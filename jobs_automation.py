@@ -1,0 +1,111 @@
+"""Remote vacancy discovery. Uses public sources and the existing jobs-table schema."""
+import html
+import re
+import xml.etree.ElementTree as ET
+from urllib.parse import urlsplit, urlunsplit
+import requests
+
+HEADERS={"User-Agent":"SkillsAcademy-RemoteJobs/2.0"}
+TIMEOUT=18
+REMOTE=re.compile(r"\b(remote|distributed|work from anywhere|anywhere in the world|home[- ]based)\b",re.I)
+ONSITE=re.compile(r"\b(on[- ]site|onsite|in[- ]person|office[- ]based|must relocate)\b",re.I)
+TAGS=re.compile(r"<[^>]+>")
+RSS=(
+ ("We Work Remotely","https://weworkremotely.com/remote-jobs.rss","Remote"),
+ ("Remote.co","https://remote.co/remote-jobs/feed/","Remote"),
+ ("Upwork","https://www.upwork.com/ab/feed/jobs/rss?q=remote&sort=recency","Remote, Freelance"),
+ ("Freelancer","https://www.freelancer.com/rss/jobs.xml","Remote, Freelance"),
+)
+APIS=(
+ ("Remotive","https://remotive.com/api/remote-jobs?limit=100"),
+ ("RemoteOK","https://remoteok.com/api"),
+ ("Arbeitnow","https://www.arbeitnow.com/api/job-board-api"),
+)
+
+def clean(value, limit=600):
+    return re.sub(r"\s+"," ",TAGS.sub(" ",html.unescape(str(value or "")))).strip()[:limit]
+
+def canonical(url):
+    try:
+        p=urlsplit(str(url or "").strip())
+        if p.scheme not in ("http","https") or not p.netloc or p.username or p.password:return ""
+        return urlunsplit(("https",p.netloc.lower(),p.path.rstrip("/") or "/", "", ""))
+    except Exception:return ""
+
+def remote(title,desc,location=""):
+    text=" ".join((title or "",desc or "",location or ""))
+    return bool(REMOTE.search(text)) and not ONSITE.search(text)
+
+def rss_items(content,source,tags):
+    root=ET.fromstring(content); ns="{http://www.w3.org/2005/Atom}"
+    items=root.findall(".//item") or root.findall(".//"+ns+"entry")
+    out=[]
+    for item in items[:40]:
+        title=clean(item.findtext("title") or item.findtext(ns+"title"),150)
+        desc=clean(item.findtext("description") or item.findtext("summary") or item.findtext(ns+"summary"))
+        link=item.findtext("link") or ""
+        if not link:
+            el=item.find(ns+"link"); link=el.attrib.get("href","") if el is not None else ""
+        if title and canonical(link) and remote(title,desc):
+            out.append(dict(title=title,description=desc,link=link,platform=source,tags=tags,pay=""))
+    return out
+
+def api_items(source,payload):
+    if source=="Remotive": rows=payload.get("jobs",[])
+    elif source=="RemoteOK": rows=[x for x in payload if isinstance(x,dict) and x.get("position")] if isinstance(payload,list) else []
+    else: rows=payload.get("data",[])
+    out=[]
+    for x in rows[:40]:
+        title=clean(x.get("title") or x.get("position"),150)
+        desc=clean(x.get("description") or x.get("description_text") or x.get("company_name"))
+        link=x.get("url") or x.get("apply_url") or x.get("job_url") or ""
+        loc=clean(x.get("candidate_required_location") or x.get("location") or x.get("job_type"),120)
+        if title and canonical(link) and remote(title,desc,loc):
+            out.append(dict(title=title,description=desc,link=link,platform=source,tags="Remote",pay=clean(x.get("salary") or x.get("salary_range"),80)))
+    return out
+
+def discover_remote_jobs(db_all,db_insert,db_update,uid,now,logger):
+    existing={canonical(x.get("link")):x for x in db_all("jobs",{"select":"id,link,tags"}) if canonical(x.get("link"))}
+    added=0
+    for source,url,tags in RSS:
+        try:
+            r=requests.get(url,headers=HEADERS,timeout=TIMEOUT)
+            if r.status_code!=200: logger.warning("Feed %s returned %s",source,r.status_code); continue
+            jobs=rss_items(r.content,source,tags)
+            for j in jobs:
+                key=canonical(j["link"])
+                if key in existing: continue
+                row=dict(id=uid(),title=j["title"],platform=source,link=j["link"],pay=j["pay"],description=j["description"],tags=j["tags"]+", Status: Source listed",posted_ts=now())
+                db_insert("jobs",row); existing[key]=row; added+=1
+        except Exception: logger.exception("RSS discovery failed: %s",source)
+    for source,url in APIS:
+        try:
+            r=requests.get(url,headers=HEADERS,timeout=TIMEOUT)
+            if r.status_code!=200: logger.warning("API %s returned %s",source,r.status_code); continue
+            for j in api_items(source,r.json()):
+                key=canonical(j["link"])
+                if key in existing: continue
+                row=dict(id=uid(),title=j["title"],platform=source,link=j["link"],pay=j["pay"],description=j["description"],tags=j["tags"]+", Status: Source listed",posted_ts=now())
+                db_insert("jobs",row); existing[key]=row; added+=1
+        except Exception: logger.exception("API discovery failed: %s",source)
+    logger.info("Discovery added %d remote listings; retained %d existing rows",added,len(existing))
+    return added
+
+def recheck_existing_jobs(db_all,db_update,logger):
+    rows=db_all("jobs",{"select":"id,link,tags","order":"posted_ts.desc","limit":500})
+    checked=0
+    for row in rows:
+        if not canonical(row.get("link")):continue
+        try:
+            r=requests.get(row["link"],headers=HEADERS,timeout=TIMEOUT,allow_redirects=True,stream=True)
+            code=r.status_code; r.close()
+            tags=re.sub(r",?\s*Status: [^,]+","",row.get("tags") or "").strip(" ,")
+            if code in (404,410): label="Status: Link returned %d - review closure"%code
+            elif 200<=code<400: label="Status: Link reachable - availability not guaranteed"
+            else: label="Status: Verification inconclusive"
+            updated=(tags+", "+label).strip(", ")
+            if updated!=(row.get("tags") or ""):db_update("jobs",{"id":row["id"]},{"tags":updated})
+            checked+=1
+        except Exception:logger.exception("Recheck failed for job %s",row.get("id"))
+    logger.info("Rechecked %d jobs; deleted 0",checked)
+    return checked
