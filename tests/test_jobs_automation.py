@@ -37,6 +37,26 @@ class JobDiscoveryTests(unittest.TestCase):
         self.assertEqual(jobs[0]["platform"], "Outlier")
         self.assertIn("Age eligibility: Check original listing", jobs[0]["tags"])
 
+    def test_specialist_remote_feeds_import_ai_writing_and_marketing_with_source_credit(self):
+        xml = b"""<rss><channel><item>
+          <title>AI Language Evaluator</title>
+          <description>Evaluate language quality for AI products</description>
+          <link>https://example.com/ai-role</link>
+        </item></channel></rss>"""
+        cases = (
+            ("RemoteFirstJobs AI", "Remote, AI Jobs, Source: RemoteFirstJobs, Age eligibility: Check original listing", "AI Jobs"),
+            ("RemoteFirstJobs Writing", "Remote, Writing, Source: RemoteFirstJobs, Age eligibility: Check original listing", "Writing"),
+            ("RemoteFirstJobs Marketing", "Remote, Marketing, Source: RemoteFirstJobs, Age eligibility: Check original listing", "Marketing"),
+        )
+        for source, tags, expected_category in cases:
+            with self.subTest(source=source):
+                jobs = rss_items(xml, source, tags)
+                self.assertEqual(len(jobs), 1)
+                self.assertEqual(jobs[0]["platform"], source)
+                self.assertIn("Source: RemoteFirstJobs", jobs[0]["tags"])
+                self.assertIn("Age eligibility: Check original listing", jobs[0]["tags"])
+                self.assertIn(expected_category, jobs[0]["tags"])
+
     def test_devremotely_worldwide_feed_preserves_location_and_age_check(self):
         jobs = devremotely_items({"items": [{
             "title": "Remote Python Developer",
