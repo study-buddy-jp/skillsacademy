@@ -2481,16 +2481,37 @@ def community_page():
         with s2: st.markdown(f'<div class="comm-stat"><strong>{int(p.get("followers_count", 0))}</strong><span>Followers</span></div>', unsafe_allow_html=True)
         with s3: st.markdown(f'<div class="comm-stat"><strong>{int(p.get("following_count", 0))}</strong><span>Following</span></div>', unsafe_allow_html=True)
         if not own_view:
-            # Keep messaging clearly visible and independent of the follow action.
+            # Friend requests: request, accept, or remove an existing friendship.
+            relationship = p.get("relationship_status", "none")
+            if relationship == "incoming_request":
+                st.info("This member sent you a friend request.")
+                accept_col, decline_col = st.columns(2)
+                if accept_col.button("✓ Accept request", key=f"comm_accept_{viewing}", type="primary", use_container_width=True):
+                    rc, rd = api("POST", "/community/follow-requests/respond", {"username": viewing, "decision": "accept"})
+                    if rc == 200: st.rerun()
+                    else: st.error(rd.get("error", "Could not accept request."))
+                if decline_col.button("Decline", key=f"comm_decline_{viewing}", use_container_width=True):
+                    rc, rd = api("POST", "/community/follow-requests/respond", {"username": viewing, "decision": "decline"})
+                    if rc == 200: st.rerun()
+                    else: st.error(rd.get("error", "Could not decline request."))
+            elif relationship == "friends":
+                if st.button("✓ Friends · Remove friend", key=f"comm_follow_{viewing}", use_container_width=True):
+                    fc, fd = api("POST", "/community/follow", {"username": viewing})
+                    if fc == 200: st.rerun()
+                    else: st.error(fd.get("error", "Could not update friendship."))
+            elif relationship == "requested":
+                if st.button("Requested · Cancel request", key=f"comm_follow_{viewing}", use_container_width=True):
+                    fc, fd = api("POST", "/community/follow", {"username": viewing})
+                    if fc == 200: st.rerun()
+                    else: st.error(fd.get("error", "Could not cancel request."))
+            else:
+                if st.button("＋ Add friend", key=f"comm_follow_{viewing}", type="primary", use_container_width=True):
+                    fc, fd = api("POST", "/community/follow", {"username": viewing})
+                    if fc == 200: st.rerun()
+                    else: st.error(fd.get("error", "Could not send friend request."))
             if st.button("✉ Message member", key=f"comm_message_{viewing}", use_container_width=True):
                 ss.comm_chat_username = viewing
                 st.rerun()
-            if st.button("✓ Following" if p.get("is_following") else "＋ Follow", key=f"comm_follow_{viewing}", type="primary" if not p.get("is_following") else "secondary", use_container_width=True):
-                fc, fd = api("POST", "/community/follow", {"username": viewing})
-                if fc == 200:
-                    st.rerun()
-                else:
-                    st.error(fd.get("error", "Could not update follow status."))
         if p.get("skills"): st.markdown("**Skills**  ·  " + str(p["skills"]))
 
         if own_view and (ss.get("comm_edit_profile") or not own_profile.get("username")):
@@ -2589,11 +2610,37 @@ def community_page():
                 st.rerun()
         return
 
-    # Community home: the user's own profile is reached from the avatar control.
-    inbox_col, _ = st.columns([1, 4])
-    if inbox_col.button("✉ Messages", key="comm_open_inbox"):
+    # Community home: messages and incoming friend requests.
+    inbox_col, requests_col = st.columns(2)
+    if inbox_col.button("✉ Messages", key="comm_open_inbox", use_container_width=True):
         ss.comm_show_inbox = True
         st.rerun()
+    if requests_col.button("👥 Friend requests", key="comm_open_requests", use_container_width=True):
+        ss.comm_show_requests = True
+        st.rerun()
+
+    if ss.get("comm_show_requests"):
+        if st.button("← Back to community", key="comm_requests_back"):
+            ss.comm_show_requests = False
+            st.rerun()
+        st.markdown("### Friend requests")
+        frc, frd = api("POST", "/community/follow-requests", {})
+        requests = frd.get("requests", []) if frc == 200 else []
+        if not requests:
+            st.info("You have no pending friend requests.")
+        for request in requests:
+            requester = request.get("display_name") or request.get("username") or "Community member"
+            st.markdown(f"**{html.escape(requester)}**  ·  @{html.escape(request.get('username',''))}")
+            ac, dc = st.columns(2)
+            if ac.button("✓ Accept", key=f"comm_req_accept_{request.get('id')}", type="primary", use_container_width=True):
+                rc, rd = api("POST", "/community/follow-requests/respond", {"request_id": request.get("id"), "decision": "accept"})
+                if rc == 200: st.rerun()
+                else: st.error(rd.get("error", "Could not accept request."))
+            if dc.button("Decline", key=f"comm_req_decline_{request.get('id')}", use_container_width=True):
+                rc, rd = api("POST", "/community/follow-requests/respond", {"request_id": request.get("id"), "decision": "decline"})
+                if rc == 200: st.rerun()
+                else: st.error(rd.get("error", "Could not decline request."))
+        return
     if own_username:
         avatar_col, name_col, action_col = st.columns([1, 4, 2])
         if own_profile.get("avatar_url"):
