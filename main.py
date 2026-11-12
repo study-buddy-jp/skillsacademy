@@ -2112,7 +2112,7 @@ def community_members_search(email, b):
     if len(query) < 2:
         return jsonify(members=[])
     # Search only public profiles; never return email addresses or WhatsApp numbers here.
-    safe_query = query.replace("%", "").replace("_", "")
+    safe_query = re.sub(r"[^a-zA-Z0-9 @.-]", "", query)
     pattern = f"*{safe_query}*"
     rows = db_select("community_profiles", {
         "or": f"(username.ilike.{pattern},display_name.ilike.{pattern})",
