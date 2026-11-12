@@ -62,6 +62,9 @@ PAYSTACK_SECRET = env("PAYSTACK_SECRET_KEY")   # sk_live_... or sk_test_... from
 CARD_CURRENCY = env("CARD_CURRENCY", "KES").upper()   # KES (default) or USD, if USD is switched on in Paystack
 PAYSTACK = "https://api.paystack.co"
 APP_URL = env("APP_URL")                    # your Streamlit address, used in emails
+VAPID_PUBLIC_KEY = env("VAPID_PUBLIC_KEY")
+VAPID_PRIVATE_KEY = env("VAPID_PRIVATE_KEY")
+VAPID_CLAIMS_EMAIL = env("VAPID_CLAIMS_EMAIL", "mailto:notifications@skillsacademy.app")
 
 # ---- Skills and prices (must match app.py; the server decides every price) ----
 MONEY = ["Affiliate marketing", "Digital marketing", "Data entry"]
@@ -2292,6 +2295,73 @@ def community_list():
     return jsonify(posts=visible)
 
 
+def send_community_push(recipient_email, title, message, call_id=None):
+    """Send a Web Push alert to every registered device; push failure never blocks a call."""
+    if not (VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY):
+        app.logger.warning("Web Push is not configured; incoming call push skipped")
+        return
+    try:
+        from pywebpush import webpush, WebPushException
+        subscriptions = db_select("community_push_subscriptions", {
+            "email": f"eq.{recipient_email}", "select": "id,endpoint,p256dh,auth"
+        }) or []
+        payload = json.dumps({"title": title[:100], "body": message[:200],
+                              "url": APP_URL or "https://skillsacademy.streamlit.app",
+                              "call_id": call_id or ""})
+        for sub in subscriptions:
+            try:
+                webpush(subscription_info={"endpoint": sub["endpoint"],
+                          "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
+                        data=payload, vapid_private_key=VAPID_PRIVATE_KEY,
+                        vapid_claims={"sub": VAPID_CLAIMS_EMAIL}, ttl=120)
+            except WebPushException as exc:
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                if status in (404, 410):
+                    db_delete("community_push_subscriptions", {"id": sub["id"]})
+                app.logger.warning("Web Push delivery failed (HTTP %s)", status or "unknown")
+            except Exception as exc:
+                app.logger.warning("Web Push delivery failed: %s", type(exc).__name__)
+    except Exception as exc:
+        app.logger.warning("Web Push setup or lookup failed: %s", type(exc).__name__)
+
+
+@app.get("/community/push/config")
+@need_app
+def community_push_config():
+    return jsonify(public_key=VAPID_PUBLIC_KEY)
+
+
+@app.post("/community/push/subscribe")
+@need_user
+def community_push_subscribe(email, b):
+    sub = b.get("subscription") or {}
+    endpoint = (sub.get("endpoint") or "").strip()
+    keys = sub.get("keys") or {}
+    p256dh, auth = keys.get("p256dh"), keys.get("auth")
+    if (not endpoint.startswith("https://") or len(endpoint) > 2048
+            or not isinstance(p256dh, str) or not isinstance(auth, str)
+            or not p256dh or not auth or len(p256dh) > 256 or len(auth) > 256):
+        return jsonify(error="Invalid browser push subscription."), 400
+    existing = db_select("community_push_subscriptions", {
+        "endpoint": f"eq.{endpoint}", "select": "id", "limit": "1"
+    }) or []
+    record = {"email": email, "endpoint": endpoint, "p256dh": p256dh, "auth": auth, "updated_ts": now()}
+    if existing:
+        db_update("community_push_subscriptions", {"id": existing[0]["id"]}, record)
+    else:
+        record.update({"id": uid(), "created_ts": now()})
+        db_insert("community_push_subscriptions", record)
+    return jsonify(ok=True)
+
+
+@app.post("/community/push/unsubscribe")
+@need_user
+def community_push_unsubscribe(email, b):
+    endpoint = (b.get("endpoint") or "").strip()
+    if endpoint:
+        db_delete("community_push_subscriptions", {"email": email, "endpoint": endpoint})
+    return jsonify(ok=True)
+
 def _create_community_notification(recipient_email, actor_email, kind, message, post_id=None, call_id=None):
     """Store an in-app notification. The service-role backend owns this table."""
     if not recipient_email or recipient_email == actor_email:
@@ -2748,6 +2818,8 @@ def community_calls_start(email, b):
         f"Incoming {call_type} call from {caller_name}.",
         call_id=call_id
     )
+    send_community_push(peer["email"], f"Incoming {call_type} call",
+                        f"{caller_name} is calling you on Skills Academy.", call_id=call_id)
     return jsonify(ok=True, call=_call_public_row(row, email))
 
 
