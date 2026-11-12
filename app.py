@@ -734,11 +734,21 @@ if not ss.get("restored"):
         else:
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
-    if _pg in ("skills", "learning", "store", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
+    if _pg in ("community", "skills", "learning", "store", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
         if not ss.me and _pg not in ("community", "account"):
             _pg = None
         if _pg:
             ss.page, ss.track, ss.bundle = _pg, (_sk if _pg == "skill" else None), (_bd if _pg == "bundle" else None)
+    # Restore the active Community sub-screen after a browser refresh.
+    _chat_user, _profile_user = _qp("chat"), _qp("profile")
+    if ss.page == "community" and ss.me:
+        if _chat_user:
+            ss.comm_chat_username = _chat_user.strip().lstrip("@").lower()
+            ss.comm_profile_username = None
+            ss.comm_show_inbox = False
+        elif _profile_user:
+            ss.comm_profile_username = _profile_user.strip().lstrip("@").lower()
+            ss.comm_chat_username = None
 
 def _sync_address():
     want = {}
@@ -750,6 +760,11 @@ def _sync_address():
         want["sk"] = ss.track
     if ss.page == "bundle" and ss.bundle:
         want["bd"] = ss.bundle
+    if ss.page == "community":
+        if ss.get("comm_chat_username"):
+            want["chat"] = ss.comm_chat_username
+        elif ss.get("comm_profile_username"):
+            want["profile"] = ss.comm_profile_username
     try:
         if dict(st.query_params) != want:
             st.query_params.clear()
@@ -2670,6 +2685,8 @@ def community_page():
                     ss.comm_chat_peer_profile = p
                     ss.comm_chat_return_profile = viewing
                     ss.comm_chat_username = viewing
+                    ss.comm_profile_username = None
+                    ss.comm_show_inbox = False
                     st.rerun()
                 wa_digits = re.sub(r"\D", "", str(p.get("whatsapp") or ""))
                 if wa_digits:
@@ -2747,7 +2764,9 @@ def community_page():
             ss.comm_chat_peer_profile = None
             if return_profile:
                 ss.comm_profile_username = return_profile
+                ss.comm_show_inbox = False
             else:
+                ss.comm_profile_username = None
                 ss.comm_show_inbox = True
             st.rerun()
 
