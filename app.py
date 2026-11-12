@@ -2577,9 +2577,14 @@ def community_page():
         return
 
     me = ss.me or {}
-    own_code, own_data = api("POST", "/community/profile/me", {})
-    own_profile = own_data.get("profile", {}) if own_code == 200 else {}
-    own_username = own_profile.get("username") or ""
+    # Opening a chat should not wait for an unnecessary second profile lookup.
+    if ss.get("comm_chat_username"):
+        own_profile = {}
+        own_username = ""
+    else:
+        own_code, own_data = api("POST", "/community/profile/me", {})
+        own_profile = own_data.get("profile", {}) if own_code == 200 else {}
+        own_username = own_profile.get("username") or ""
     own_posts = []
 
     def initials(label):
@@ -2661,6 +2666,8 @@ def community_page():
                     else:
                         st.error(fd.get("error", "Could not update follow status."))
                 if message_col.button("✉ Message", key=f"comm_message_{viewing}", use_container_width=True):
+                    # Reuse the profile already loaded on this screen for the chat header.
+                    ss.comm_chat_peer_profile = p
                     ss.comm_chat_return_profile = viewing
                     ss.comm_chat_username = viewing
                     st.rerun()
@@ -2726,8 +2733,7 @@ def community_page():
     # Dedicated, full-screen-style direct-message view.
     if ss.get("comm_chat_username"):
         peer_username = ss.comm_chat_username
-        pc, pd = api("POST", "/community/profile/get", {"username": peer_username})
-        peer_profile = pd.get("profile", {}) if pc == 200 else {}
+        peer_profile = ss.get("comm_chat_peer_profile") or {}
         peer_name = peer_profile.get("display_name") or peer_username
         avatar_html = (f'<img class="comm-chat-avatar" src="{html.escape(peer_profile["avatar_url"], quote=True)}" alt="Profile photo">'
                        if peer_profile.get("avatar_url") else
@@ -2738,6 +2744,7 @@ def community_page():
             return_profile = ss.get("comm_chat_return_profile")
             ss.comm_chat_username = None
             ss.comm_chat_return_profile = None
+            ss.comm_chat_peer_profile = None
             if return_profile:
                 ss.comm_profile_username = return_profile
             else:
