@@ -2554,14 +2554,6 @@ def community_page():
     @media(max-width:640px){.comm-hero{padding:21px 18px;border-radius:17px}.comm-profile{padding:16px}.comm-post{padding:14px}.comm-stat{padding:9px 3px}}
     </style>
     """, unsafe_allow_html=True)
-    st.markdown("""
-    <div class="comm-hero">
-      <div class="comm-kicker">Skills Academy · Community</div>
-      <div class="comm-hero-title">Build your network.<br>Show what you can do.</div>
-      <div class="comm-hero-sub">Meet skilled members, share your projects, connect with collaborators and discover opportunities in one welcoming space.</div>
-      <div class="comm-hero-pills"><span>✦ Share your work</span><span>◎ Build connections</span><span>↗ Discover opportunities</span></div>
-    </div>
-    """, unsafe_allow_html=True)
     if not signed_in():
         st.info("Sign in to create your profile, publish posts and interact with the community.")
         if st.button("Sign in", key="comm_signin", type="primary"):
@@ -2628,9 +2620,7 @@ def community_page():
             f'<div class="comm-handle">@{html.escape(str(p.get("username", "")))}</div>'
             f'<div class="comm-presence"><span class="comm-presence-dot {status_class}"></span>{status_label}</div></div></div>'
             f'{bio_markup}<div class="comm-profile-links">{location_markup}{website_markup}</div>'
-            f'<div class="comm-profile-stats"><div class="comm-stat"><strong>{len(profile_posts)}</strong><span>Media</span></div>'
-            f'<div class="comm-stat"><strong>{int(p.get("followers_count", 0))}</strong><span>Followers</span></div>'
-            f'<div class="comm-stat"><strong>{int(p.get("following_count", 0))}</strong><span>Following</span></div></div></div>',
+            f'</div></div>',
             unsafe_allow_html=True
         )
         if not own_view:
