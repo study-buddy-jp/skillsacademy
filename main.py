@@ -2073,6 +2073,8 @@ def community_profile_get():
     if p.get("is_private") and viewer != p["email"]:
         return jsonify(error="This profile is private."), 403
     author_email = p["email"]
+    account_rows = db_select("users", {"email": f"eq.{author_email}", "select": "whatsapp"}) or []
+    p["whatsapp"] = (account_rows[0].get("whatsapp") or "") if account_rows else ""
     posts = db_select("community_posts", {"email": f"eq.{author_email}", "select": "id,post_type,text,skill,media_url,media_type,created_ts", "order": "created_ts.desc", "limit": "50"}) or []
     followers = db_all("community_user_follows", {"following_email": f"eq.{author_email}", "select": "follower_email"}) or []
     following = db_all("community_user_follows", {"follower_email": f"eq.{author_email}", "select": "following_email"}) or []
@@ -2101,6 +2103,25 @@ def community_profile_get():
     p.pop("email", None)
     p["posts"] = posts
     return jsonify(profile=p)
+
+
+@app.post("/community/members/search")
+@need_user
+def community_members_search(email, b):
+    query = (b.get("query") or "").strip()[:60]
+    if len(query) < 2:
+        return jsonify(members=[])
+    # Search only public profiles; never return email addresses or WhatsApp numbers here.
+    safe_query = query.replace("%", "").replace("_", "")
+    pattern = f"*{safe_query}*"
+    rows = db_select("community_profiles", {
+        "or": f"(username.ilike.{pattern},display_name.ilike.{pattern})",
+        "is_private": "eq.false",
+        "select": "username,display_name,avatar_url",
+        "order": "display_name.asc",
+        "limit": "30"
+    }) or []
+    return jsonify(members=[row for row in rows if row.get("username")])
 
 
 @app.post("/community/profile/update")
