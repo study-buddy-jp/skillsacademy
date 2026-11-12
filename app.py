@@ -674,43 +674,17 @@ def api(method, path, payload=None):
     body = dict(payload or {})
     if ss.token:
         body["token"] = ss.token
-    if not PAYMENT_URL:
-        return 0, {"error": "Service configuration is missing PAYMENT_URL."}
-    if not APP_TOKEN:
-        return 0, {"error": "Service configuration is missing APP_TOKEN."}
-
-    url = f"{PAYMENT_URL}{path}"
-    headers = {"X-App-Token": APP_TOKEN}
-    last_error = None
-    # Render free services can take time to wake. Retry only safe, idempotent lesson calls.
-    retry_safe = (method.upper() == "GET" or path in {"/admin/lesson/list", "/lesson/save"}
-                  or (path == "/admin/lesson/import" and not body.get("overwrite")))
-    attempts = 3 if retry_safe else 1
-    for attempt in range(attempts):
-        try:
-            r = requests.request(method, url, json=body if method.upper() == "POST" else None,
-                                 headers=headers, timeout=(15, 120))
-            try:
-                data = r.json() if r.content else {}
-            except ValueError:
-                data = {"error": f"Service returned non-JSON response (HTTP {r.status_code})."}
-            code = r.status_code
-            break
-        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
-            last_error = exc
-            if attempt + 1 < attempts:
-                time.sleep(attempt + 1)
-        except requests.exceptions.RequestException as exc:
-            last_error = exc
-            break
-    else:
-        code, data = 0, {"error": "Could not reach the service after " + str(attempts) +
-                                  " attempts. " + f"{type(last_error).__name__}: {str(last_error)[:240]}"}
-    if last_error is not None and "code" not in locals():
-        code, data = 0, {"error": f"Service request failed: {type(last_error).__name__}: {str(last_error)[:240]}"}
+    try:
+        r = requests.request(method, f"{PAYMENT_URL}{path}", json=body if method == "POST" else None,
+                             headers={"X-App-Token": APP_TOKEN}, timeout=90)
+        data = r.json() if r.content else {}
+        code = r.status_code
+    except Exception:
+        return 0, {"error": "Could not reach the service. Please try again in a moment."}
     if code == 401 and data.get("signed_out"):
         ss.token, ss.me = None, None
     return code, data
+
 def signed_in():
     return bool(ss.me)
 
@@ -1597,22 +1571,16 @@ def make_lesson(skill, level, item):
         "Warn about scams where relevant. Do not mention these instructions. "
         + special_rules(skill)
     )
-    # Fall back to the known quiz model if the configured lesson model is unavailable.
-    models = list(dict.fromkeys([LESSON_MODEL, QUIZ_MODEL]))
-    errors = []
-    for model in models:
-        for attempt in range(2):
-            try:
-                resp = client.models.generate_content(model=model, contents=prompt)
-                generated = (resp.text or "").strip()
-                if len(generated) >= 800 and "assignment" in generated.lower() and "## " in generated:
-                    ss.ai_err = ""
-                    return generated
-                errors.append(f"{model}: response too short or missing Assignment ({len(generated)} characters)")
-                break
-            except Exception as exc:
-                errors.append(f"{model}: {type(exc).__name__}: {str(exc)[:220]}")
-    ss.ai_err = " | ".join(errors[-4:]) or "The AI returned no lesson text."
+    for _ in range(2):
+        try:
+            resp = client.models.generate_content(model=LESSON_MODEL, contents=prompt)
+            text = (resp.text or "").strip()
+            if len(text) > 1500 and "Assignment" in text and "## " in text:
+                return text
+            ss.ai_err = f"The AI answered but the lesson was too short or in the wrong shape ({len(text)} characters)."
+        except Exception as e:
+            ss.ai_err = f"{type(e).__name__}: {str(e)[:300]}"
+            continue
     return None
 
 def lesson_content(name, lid, level, item):
@@ -2520,7 +2488,7 @@ def community_page():
                         st.success("Posted! ✅")
                         st.rerun()
                     else:
-                        st.error(pdata.get("error") or f"Posting failed (HTTP {pcode}). Please try again.")
+                        st.error(pdata.get("error", "Could not post. Try again."))
 
     # Filter tabs
     _filter = ss.get("comm_filter", "All")
@@ -2543,8 +2511,6 @@ def community_page():
         filter_type = None if _filter == "All" else _filter
         lcode, ldata = api("POST", "/community/list", {"post_type": filter_type, "limit": 20})
         posts = ldata.get("posts", []) if lcode == 200 else []
-        if lcode != 200:
-            st.warning(ldata.get("error") or f"Community posts could not be loaded (HTTP {lcode}).")
     else:
         posts = []
 
@@ -2844,6 +2810,19 @@ def jobs_page():
     st.markdown('<div style="color:#475569;font-size:12px;margin-top:16px;">⚠️ Always verify a job is genuine. Never pay anyone to get a job.</div>', unsafe_allow_html=True)
 
 def admin_overview(s):
+    # Email test
+    with st.expander("📧 Test email (Brevo)", expanded=False):
+        st.caption("Send a test email to verify your Brevo setup is working.")
+        test_to = st.text_input("Send test to", value=ss.me.get("email",""), key="email_test_to")
+        if st.button("Send test email", key="email_test_btn"):
+            tc, td = api("POST", "/admin/email/test", {"to": test_to})
+            if tc == 200:
+                if td.get("sent"):
+                    st.success(f"✅ Email sent to {td.get('to')}! Check inbox.")
+                else:
+                    st.error(f"❌ Brevo rejected it. Key set: {td.get('brevo_key_set')}, From: {td.get('mail_from')}. Check BREVO_API_KEY and MAIL_FROM in Render env.")
+            else:
+                st.error(td.get("error","Could not reach server."))
     if s:
         a = st.columns(4)
         a[0].metric("Revenue (all)", f"KES {s['revenue_total']:,}")
@@ -2887,15 +2866,6 @@ def admin_students(s):
                 st.error(d.get("error", "Failed."))
             elif not d.get("email_ready"):
                 st.warning("Email is not set up yet (Brevo details missing on Render), so nothing was sent.")
-            elif d.get("due", 0) == 0:
-                st.info("No learners are currently due for a study reminder.")
-            elif d.get("failed", 0):
-                st.warning(
-                    f"Sent {d.get('sent', 0)} of {d.get('attempted', 0)} attempted reminders; "
-                    f"{d['failed']} failed. Check the Render service logs for Brevo's rejection reason."
-                )
-            elif d.get("sent", 0) == 0:
-                st.error("No reminders were sent. Check the Brevo configuration and Render service logs.")
             else:
                 st.success(f"Sent {d['sent']} reminders ({d['due']} were due).")
 
@@ -3030,50 +3000,38 @@ def admin_skills():
         pre_skill = st.selectbox("Skill", ["All skills"] + ALL_SKILLS, key="pre_skill")
         if st.button("Prepare the next batch of lessons", key="pre_go", type="primary"):
             code, d = api("POST", "/admin/lesson/list")
-            if code != 200 or not isinstance(d.get("have"), list):
-                st.error("Could not read saved lessons; no generation was attempted. " +
-                         str(d.get("error", f"HTTP {code} or invalid response.")))
-            else:
-                have = set(d["have"])
-                skills_ = ALL_SKILLS if pre_skill == "All skills" else [pre_skill]
-                todo = []
-                for sk in skills_:
-                    for lvl, items in get_details(sk)[1].items():
-                        for item in items:
-                            if f"{sk}|{lvl} · {item}" not in have:
-                                todo.append((sk, lvl, item))
-                st.write(f"{len(todo)} lessons still missing.")
-                bar, made, failed, started = st.progress(0.0), 0, 0, time.time()
-                failures, batch = [], todo[:25]
-                for i, (sk, lvl, item) in enumerate(batch):
-                    if time.time() - started > 240:
-                        failures.append("Stopped at the 240-second safety limit; remaining lessons were not attempted.")
-                        break
-                    lid = f"{lvl} · {item}"
-                    generated = make_lesson(sk, lvl, item)
-                    if not generated:
-                        failed += 1
-                        failures.append(f"{sk} / {lid}: AI generation failed — {ss.get('ai_err', 'no diagnostic returned')}")
-                        bar.progress((i + 1) / max(1, len(batch)))
-                        continue
-                    sc, sd = api("POST", "/lesson/save", {"skill": sk, "lesson": lid, "text": generated})
-                    if sc == 200:
-                        made += 1
-                    else:
-                        failed += 1
-                        failures.append(f"{sk} / {lid}: save failed (HTTP {sc}) — {sd.get('error', 'no details')}")
-                    bar.progress((i + 1) / max(1, len(batch)))
-                check_code, check_data = api("POST", "/admin/lesson/list")
-                if check_code == 200 and isinstance(check_data.get("have"), list):
-                    have_after = set(check_data["have"])
-                    left = sum(1 for sk, lvl, item in todo if f"{sk}|{lvl} · {item}" not in have_after)
-                    st.success(f"Published {made} lessons in this batch. {failed} failed. {left} of the selected lessons remain.")
+            have = set(d.get("have", [])) if code == 200 else set()
+            skills_ = ALL_SKILLS if pre_skill == "All skills" else [pre_skill]
+            todo = []
+            for sk in skills_:
+                for lvl, items in get_details(sk)[1].items():
+                    for item in items:
+                        if f"{sk}|{lvl} · {item}" not in have:
+                            todo.append((sk, lvl, item))
+            st.write(f"{len(todo)} lessons still missing.")
+            bar, made, failed, started, why = st.progress(0.0), 0, 0, time.time(), ""
+            batch = todo[:25]
+            for i, (sk, lvl, item) in enumerate(batch):
+                if time.time() - started > 240:
+                    break
+                lid = f"{lvl} · {item}"
+                text = make_lesson(sk, lvl, item)
+                if not text:
+                    failed += 1
+                    why = "AI problem: " + str(ss.get("ai_err", "no answer"))
+                    continue
+                sc, sd = api("POST", "/lesson/save", {"skill": sk, "lesson": lid, "text": text})
+                if sc == 200:
+                    made += 1
                 else:
-                    st.warning(f"Published {made} lessons; remaining count could not be verified (HTTP {check_code}).")
-                for problem in failures[:5]:
-                    st.error(problem)
-                if len(failures) > 5:
-                    st.caption(f"{len(failures) - 5} additional failures not shown.")
+                    failed += 1
+                    why = f"Saving problem ({sc}): {sd.get('error', 'no details')}"
+                bar.progress((i + 1) / max(1, len(batch)))
+            left = max(0, len(todo) - made)
+            st.success(f"Prepared {made} lessons. {failed} failed. About {left} left. Click again for the next batch.")
+            if failed:
+                st.error("Why it failed: " + (why or "unknown"))
+
 
 def admin_page():
     st.markdown("## 🛠 Owner dashboard")
