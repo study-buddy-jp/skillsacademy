@@ -2334,13 +2334,17 @@ def community_notifications_read(email, b):
         return jsonify(error="Invalid notification list."), 400
     ids = [str(x) for x in ids[:100] if x]
     if ids:
-        db_update("community_notifications", {
+        rows = db_select("community_notifications", {
             "recipient_email": f"eq.{email}", "id": "in.(" + ",".join(ids) + ")",
-            "read_ts": "is.null"
-        }, {"read_ts": now()})
+            "select": "id"
+        }) or []
     else:
+        rows = db_select("community_notifications", {
+            "recipient_email": f"eq.{email}", "read_ts": "is.null", "select": "id"
+        }) or []
+    for row in rows:
         db_update("community_notifications", {
-            "recipient_email": f"eq.{email}", "read_ts": "is.null"
+            "recipient_email": email, "id": row["id"]
         }, {"read_ts": now()})
     return jsonify(ok=True)
 
@@ -2697,9 +2701,11 @@ def community_calls_start(email, b):
         "created_ts": now(), "updated_ts": now(), "answered_ts": None, "ended_ts": None
     }
     db_insert("community_calls", row)
+    caller_profile = _call_peer_profile(email)
+    caller_name = caller_profile.get("display_name") or caller_profile.get("username") or "a community member"
     _create_community_notification(
         peer["email"], email, "call",
-        f"Incoming {call_type} call from " + (peer.get("display_name") or peer.get("username") or "a community member") + ".",
+        f"Incoming {call_type} call from {caller_name}.",
         call_id=call_id
     )
     return jsonify(ok=True, call=_call_public_row(row, email))
