@@ -2891,20 +2891,29 @@ try {{
 
         st.markdown("""
         <style>
+        /* A fixed-size action pair keeps both call controls aligned beside the chat identity. */
         .st-key-comm_voice_call button, .st-key-comm_video_call button {
-            width: 42px !important; min-width: 42px !important; height: 42px !important;
-            min-height: 42px !important; padding: 0 !important; border-radius: 50% !important;
-            background: #f1f3f5 !important; border: 1px solid rgba(120,130,150,.22) !important;
-            box-shadow: none !important; color: transparent !important; font-size: 0 !important;
+            width: 44px !important; min-width: 44px !important; max-width: 44px !important;
+            height: 44px !important; min-height: 44px !important; max-height: 44px !important;
+            padding: 0 !important; margin: 0 auto !important; border-radius: 50% !important;
+            background: #eef2ff !important; border: 1px solid #d9e0f4 !important;
+            box-shadow: 0 2px 7px rgba(15,23,42,.07) !important;
+            color: transparent !important; font-size: 0 !important;
+            display: flex !important; align-items: center !important; justify-content: center !important;
+            transition: background .15s ease, border-color .15s ease, box-shadow .15s ease !important;
         }
         .st-key-comm_voice_call button:hover, .st-key-comm_video_call button:hover {
-            background: #e4e8ed !important; border-color: rgba(90,105,130,.45) !important;
+            background: #e0e7ff !important; border-color: #818cf8 !important;
+            box-shadow: 0 3px 10px rgba(79,70,229,.16) !important;
+        }
+        .st-key-comm_voice_call button:focus-visible, .st-key-comm_video_call button:focus-visible {
+            outline: 3px solid rgba(99,102,241,.35) !important; outline-offset: 2px !important;
         }
         .st-key-comm_voice_call button p, .st-key-comm_video_call button p {
             display: none !important;
         }
         .st-key-comm_voice_call button::before, .st-key-comm_video_call button::before {
-            content: ""; display: block; width: 21px; height: 21px; margin: auto;
+            content: ""; display: block; width: 21px; height: 21px; flex: 0 0 21px;
             background-repeat: no-repeat; background-position: center; background-size: contain;
         }
         .st-key-comm_voice_call button::before {
@@ -2915,7 +2924,7 @@ try {{
         }
         </style>
         """, unsafe_allow_html=True)
-        header_name, header_voice, header_video = st.columns([7, 0.75, 0.75], vertical_alignment="center")
+        header_name, header_actions = st.columns([6.2, 1.8], vertical_alignment="center")
         with header_name:
             st.markdown(
                 f'<div class="comm-chat-top">{avatar_html}<div style="flex:1;min-width:0">'
@@ -2923,26 +2932,28 @@ try {{
                 f'<div class="comm-chat-handle">@{html.escape(peer_username)} · Active conversation</div></div></div>',
                 unsafe_allow_html=True
             )
-        with header_voice:
-            if st.button(" ", key="comm_voice_call", help="Start voice call"):
-                call_code, call_result = api("POST", "/community/calls/start", {
-                    "peer_username": peer_username, "call_type": "voice"
-                })
-                if call_code == 200:
-                    ss.call_token_cache = None
-                    st.rerun()
-                else:
-                    st.error(call_result.get("error", "Could not start the voice call."))
-        with header_video:
-            if st.button(" ", key="comm_video_call", help="Start video call"):
-                call_code, call_result = api("POST", "/community/calls/start", {
-                    "peer_username": peer_username, "call_type": "video"
-                })
-                if call_code == 200:
-                    ss.call_token_cache = None
-                    st.rerun()
-                else:
-                    st.error(call_result.get("error", "Could not start the video call."))
+        with header_actions:
+            voice_action, video_action = st.columns(2, gap="small", vertical_alignment="center")
+            with voice_action:
+                if st.button(" ", key="comm_voice_call", help="Start voice call"):
+                    call_code, call_result = api("POST", "/community/calls/start", {
+                        "peer_username": peer_username, "call_type": "voice"
+                    })
+                    if call_code == 200:
+                        ss.call_token_cache = None
+                        st.rerun()
+                    else:
+                        st.error(call_result.get("error", "Could not start the voice call."))
+            with video_action:
+                if st.button(" ", key="comm_video_call", help="Start video call"):
+                    call_code, call_result = api("POST", "/community/calls/start", {
+                        "peer_username": peer_username, "call_type": "video"
+                    })
+                    if call_code == 200:
+                        ss.call_token_cache = None
+                        st.rerun()
+                    else:
+                        st.error(call_result.get("error", "Could not start the video call."))
 
         mc, md = api("POST", "/community/messages/list", {"peer_username": peer_username})
         messages = md.get("messages", []) if mc == 200 else []
