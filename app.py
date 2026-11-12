@@ -1896,13 +1896,23 @@ def home_page():
             """, unsafe_allow_html=True)
     else:
         st.markdown("""
-        <div style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:12px;
-          padding:20px;text-align:center;color:#64748b;">
-          <div style="font-size:28px;margin-bottom:6px;">💼</div>
-          <div style="font-weight:700;font-size:.95rem;color:#1e293b;">No jobs posted yet.</div>
-          <div style="font-size:.82rem;margin-top:4px;">
-            Go to Admin → Jobs to post the first job, or they will appear here automatically once added.
-          </div>
+        <div class="feed-card">
+          <span class="feed-avatar">JM</span>
+          <span style="font-weight:700;color:#1e293b;font-size:.9rem;">James M.</span>
+          <span style="display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
+            font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;">Graphic Design</span>
+          <div style="font-size:.88rem;color:#334155;margin:10px 0 4px 0;">
+            🎨 I offer professional logo and brand design. 3-day delivery, unlimited revisions.</div>
+          <div style="font-weight:700;color:#16a34a;font-size:.88rem;">From KES 3,500/project</div>
+        </div>
+        <div class="feed-card">
+          <span class="feed-avatar">AC</span>
+          <span style="font-weight:700;color:#1e293b;font-size:.9rem;">Aisha C.</span>
+          <span style="display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
+            font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;">Looking for Talent</span>
+          <div style="font-size:.88rem;color:#334155;margin:10px 0 4px 0;">
+            📢 Need a social media manager — 3 posts/day on Instagram & TikTok. Flexible hours.</div>
+          <div style="font-weight:700;color:#16a34a;font-size:.88rem;">Budget: KES 15,000/month</div>
         </div>
         """, unsafe_allow_html=True)
 
@@ -2139,80 +2149,13 @@ def after_sign_in(data):
     st.rerun()
 
 def account_page():
-    st.markdown("## 👤 My Profile")
+    st.markdown("## 👤 Account")
     if not PAYMENT_URL:
         st.info("Accounts are not connected yet.")
         return
     if signed_in():
         me = ss.me
-        name = me["name"]
-        initials = "".join(w[0].upper() for w in name.split()[:2])
-
-        # ── Social profile card ───────────────────────────────────
-        st.markdown(f"""
-        <style>
-        .profile-card{{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;margin-bottom:16px;}}
-        .profile-avatar{{width:72px;height:72px;border-radius:50%;background:linear-gradient(135deg,#2563eb,#7c3aed);
-          display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:26px;
-          vertical-align:middle;margin-right:16px;}}
-        .profile-name{{font-size:1.3rem;font-weight:900;color:#1e293b;}}
-        .profile-skill{{display:inline-block;background:#eff6ff;color:#2563eb;font-size:12px;
-          font-weight:700;padding:3px 10px;border-radius:999px;margin:3px 3px 0 0;}}
-        .profile-stat{{text-align:center;padding:8px 14px;background:#f8fafc;border-radius:10px;}}
-        .profile-stat-num{{font-size:1.3rem;font-weight:900;color:#2563eb;}}
-        .profile-stat-label{{font-size:11px;color:#64748b;font-weight:600;}}
-        </style>
-        <div class="profile-card">
-          <div style="display:flex;align-items:center;margin-bottom:12px;">
-            <span class="profile-avatar">{initials}</span>
-            <div>
-              <div class="profile-name">{html.escape(name)}</div>
-              <div style="color:#64748b;font-size:13px;">{html.escape(me['email'])}</div>
-              {'<div style="color:#25D366;font-size:12px;font-weight:600;margin-top:2px;">📱 ' + html.escape(me.get('whatsapp','')) + '</div>' if me.get('whatsapp') else ''}
-            </div>
-          </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            {''.join(f'<span class="profile-skill">{s}</span>' for s in (me.get("skills") or [])[:6])}
-          </div>
-        </div>
-        """, unsafe_allow_html=True)
-
-        # Stats row
-        certs_count = len(me.get("certs") or [])
-        skills_count = len(me.get("skills") or [])
-        sc1, sc2, sc3 = st.columns(3)
-        sc1.markdown(f'<div class="profile-stat"><div class="profile-stat-num">{skills_count}</div><div class="profile-stat-label">Skills Unlocked</div></div>', unsafe_allow_html=True)
-        sc2.markdown(f'<div class="profile-stat"><div class="profile-stat-num">{certs_count}</div><div class="profile-stat-label">Certificates</div></div>', unsafe_allow_html=True)
-        sc3.markdown(f'<div class="profile-stat"><div class="profile-stat-num">{(me.get("stats") or {}).get("points", 0)}</div><div class="profile-stat-label">Points</div></div>', unsafe_allow_html=True)
-
-        st.markdown("---")
-        tab_profile, tab_settings, tab_certs, tab_receipts = st.tabs(["✏️ Edit Profile", "⚙️ Settings", "🏅 Certificates", "🧾 Receipts"])
-
-        with tab_profile:
-            st.markdown("**Update your public profile**")
-            with st.form("profile_form"):
-                new_name = st.text_input("Display name", value=name)
-                new_bio = st.text_area("Bio (shown on community posts)", value=me.get("bio",""), placeholder="e.g. Graphic designer with 3 years experience. Available for logo and brand work.", max_chars=200)
-                new_wa2 = st.text_input("📱 WhatsApp number (shown to clients)", value=me.get("whatsapp",""), placeholder="e.g. 254712345678")
-                new_skill_tag = st.text_input("Your main skill/tag (shown on community)", value=me.get("skill_tag",""), placeholder="e.g. Graphic Design, SEO, Python Dev")
-                save_profile = st.form_submit_button("💾 Save profile", type="primary")
-            if save_profile:
-                pcode, pdata = api("POST", "/profile/update", {
-                    "name": new_name.strip(),
-                    "bio": new_bio.strip(),
-                    "whatsapp": new_wa2.strip(),
-                    "skill_tag": new_skill_tag.strip(),
-                })
-                if pcode == 200:
-                    ss.me["whatsapp"] = new_wa2.strip()
-                    ss.me["bio"] = new_bio.strip()
-                    ss.me["skill_tag"] = new_skill_tag.strip()
-                    st.success("✅ Profile saved!")
-                    st.rerun()
-                else:
-                    st.error(pdata.get("error","Could not save."))
-
-        with tab_settings:
+        st.write(f"Signed in as **{me['name']}** ({me['email']})")
         # WhatsApp number field
         current_wa = me.get("whatsapp", "")
         new_wa = st.text_input("📱 Your WhatsApp number (optional — shown to clients on the community board)",
@@ -2263,16 +2206,8 @@ def account_page():
             code, d = api("POST", "/login", {"email": em, "password": pw})
             if code == 200:
                 after_sign_in(d)
-            elif code == 0:
-                st.error("Cannot reach the server. Check your internet or try again in a moment.")
-            elif code == 401:
-                st.error("Wrong email or password. Check your details and try again.")
-            elif code == 429:
-                st.error("Too many attempts. Wait 15 minutes then try again.")
-            elif code == 502:
-                st.error("Server error (database issue). Try again in a minute. If it keeps failing, contact support on WhatsApp.")
             else:
-                st.error(d.get("error", f"Sign-in failed (code {code}). Try again."))
+                st.error(d.get("error", "Could not sign in."))
         with st.expander("Forgot your password?"):
             st.caption("We will email you a 6-digit code. It works for 15 minutes.")
             fe = st.text_input("Your account email", key="fp_email")
