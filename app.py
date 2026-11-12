@@ -2515,7 +2515,17 @@ def community_page():
     div[data-testid="stAppViewBlockContainer"]{padding-top:0!important}
     div[data-testid="stVerticalBlock"]{gap:.2rem!important}
     .comm-profile-screen{display:none!important}
-    .comm-profile-summary{margin:0!important;padding-top:0!important}
+    .comm-profile-summary{margin:0!important;padding:2px 0 0!important}
+    .comm-profile-top{display:flex;align-items:center;gap:clamp(18px,5vw,34px);margin:4px 0 14px}
+    .comm-profile-avatar,.comm-profile-avatar-fallback{width:clamp(82px,22vw,108px);height:clamp(82px,22vw,108px);flex:0 0 clamp(82px,22vw,108px);border-radius:50%;object-fit:cover;border:2px solid rgba(139,92,246,.8);background:linear-gradient(135deg,#7c3aed,#2563eb);display:flex;align-items:center;justify-content:center;color:#fff;font-size:30px;font-weight:850}
+    .comm-profile-stats{display:flex;align-items:center;justify-content:space-around;gap:clamp(8px,3vw,22px);flex:1;min-width:0}
+    .comm-profile-stat{text-align:center;min-width:0}
+    .comm-profile-stat strong{display:block;font-size:clamp(17px,4.5vw,22px);font-weight:850;line-height:1.2;color:var(--text-color)}
+    .comm-profile-stat span{display:block;font-size:clamp(10px,2.8vw,12px);color:var(--text-color);white-space:nowrap}
+    .comm-profile-meta{margin:0 0 8px}
+    .comm-profile-bio{font-size:14px;line-height:1.45;margin:5px 0 8px;overflow-wrap:anywhere}
+    .comm-profile-links{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}
+    @media(max-width:380px){.comm-profile-top{gap:12px}.comm-profile-avatar,.comm-profile-avatar-fallback{width:76px;height:76px;flex-basis:76px}.comm-profile-stats{gap:5px}.comm-profile-stat strong{font-size:16px}.comm-profile-stat span{font-size:10px}}
     .comm-hero{position:relative;overflow:hidden;background:linear-gradient(120deg,#101a35 0%,#263b79 58%,#6842b8 100%);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:26px 28px;margin:4px 0 18px;color:#fff;box-shadow:0 14px 38px rgba(30,41,90,.18)}
     .comm-hero:after{content:"";position:absolute;width:230px;height:230px;border:1px solid rgba(255,255,255,.12);border-radius:50%;right:-65px;top:-110px;box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 58px rgba(255,255,255,.025)}
     .comm-kicker{font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#c7d2fe;margin-bottom:7px}
@@ -2614,15 +2624,25 @@ def community_page():
             if p.get("avatar_url") else
             f'<div class="comm-profile-avatar-fallback">{html.escape(initials(display))}</div>'
         )
+        profile_post_count = len(p.get("posts", []) or [])
+        followers_count = int(p.get("followers_count") or 0)
+        following_count = int(p.get("following_count") or 0)
+        stats_markup = (
+            f'<div class="comm-profile-stats">'
+            f'<div class="comm-profile-stat"><strong>{profile_post_count:,}</strong><span>Posts</span></div>'
+            f'<div class="comm-profile-stat"><strong>{followers_count:,}</strong><span>Followers</span></div>'
+            f'<div class="comm-profile-stat"><strong>{following_count:,}</strong><span>Following</span></div>'
+            f'</div>'
+        )
         bio_markup = f'<div class="comm-profile-bio">{html.escape(str(p.get("bio") or ""))}</div>' if p.get("bio") else ""
         location_markup = f'<span>⌖ {html.escape(str(p.get("location")))}</span>' if p.get("location") else ""
         website_value = str(p.get("website") or "").strip()
         website_markup = f'<a href="{html.escape(website_value, quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(website_value)}</a>' if website_value.startswith(("https://", "http://")) else ""
         st.markdown(
-            f'<div class="comm-profile-summary"><div class="comm-profile-identity">{avatar_markup}'
+            f'<div class="comm-profile-summary"><div class="comm-profile-top">{avatar_markup}{stats_markup}</div>'
             f'<div class="comm-profile-meta"><div class="comm-name">{html.escape(display)}</div>'
             f'<div class="comm-handle">@{html.escape(str(p.get("username", "")))}</div>'
-            f'<div class="comm-presence"><span class="comm-presence-dot {status_class}"></span>{status_label}</div></div></div>'
+            f'<div class="comm-presence"><span class="comm-presence-dot {status_class}"></span>{status_label}</div></div>'
             f'{bio_markup}<div class="comm-profile-links">{location_markup}{website_markup}</div>'
             f'</div>',
             unsafe_allow_html=True
