@@ -897,8 +897,7 @@ def payment_box(name, kes, usd=None):
         code, data = api("POST", "/pay", {"skill": name, "phone": phone})
         if code != 200:
             st.error(data.get("error", "Payment could not start."))
-        elif data.get("already_paid"):            refresh_me()            st.rerun()
-        else:
+        elif data.get("already_paid"):            refresh_me()            st.rerun()        else:
             checkout_id = data["checkout_id"]
             st.info("Check your phone and enter your M-Pesa PIN to complete the payment.")
             with st.spinner("Waiting for your payment..."):
@@ -1797,8 +1796,7 @@ def home_page():
                 ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button{"
                 "padding:9px 4px!important;font-size:13px!important;font-weight:700!important;"                "border-radius:999px!important;border:2px solid #2563EB!important;"
                 "background:#fff!important;color:#2563EB!important;width:100%!important;}"                ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
-                ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p{"
-                "font-size:13px!important;white-space:nowrap!important;}"
+                ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p{"                "font-size:13px!important;white-space:nowrap!important;}"
                 "</style>", unsafe_allow_html=True)
     r1c1, r1c2, r1c3 = st.columns(3)
     if r1c1.button("🏠 Home", key="hn1", use_container_width=True): go("home")
@@ -2553,7 +2551,7 @@ def community_page():
         mc, md = api("POST", "/community/messages/list", {"peer_username": peer_username})
         if mc == 200:
             for msg in md.get("messages", []):
-                mine = msg.get("sender_email") == (me.get("email") or "")
+                mine = bool(msg.get("is_mine"))
                 st.markdown(("**You**" if mine else f"**@{peer_username}**") + "\n\n" + html.escape(msg.get("text", "")))
                 st.caption(fmt_ts(msg.get("created_ts")))
         else:
@@ -2693,12 +2691,13 @@ def community_page():
         with st.container():
             st.markdown('<div class="comm-post">', unsafe_allow_html=True)
             av, author_col = st.columns([1, 8])
-            if username and av.button(initials(author), key=f"comm_avatar_{pid}"):
-                open_profile(username)
-            elif not username:
+            if post.get("avatar_url"):
+                av.image(post["avatar_url"], width=42)
+            else:
                 av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
-            with author_col:
-                if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
+            if username and av.button("View profile", key=f"comm_avatar_{pid}"):
+                open_profile(username)
+            with author_col:                if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
                     open_profile(username)
                 elif not username:
                     st.markdown(f"**{html.escape(author)}**")
