@@ -2442,6 +2442,9 @@ def admin_store():
 
 def community_page():
     """Instagram/TikTok-inspired community feed and member profile screens."""
+    # Keep the signed-in member's presence fresh while they use Community.
+    if signed_in():
+        api("POST", "/community/presence/heartbeat", {})
     st.markdown("""
     <style>
     .comm-hero{position:relative;overflow:hidden;background:linear-gradient(120deg,#101a35 0%,#263b79 58%,#6842b8 100%);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:26px 28px;margin:4px 0 18px;color:#fff;box-shadow:0 14px 38px rgba(30,41,90,.18)}
@@ -2462,6 +2465,9 @@ def community_page():
     .comm-post{border:1px solid rgba(148,163,184,.2);border-radius:18px;padding:17px 18px;margin:13px 0;background:var(--secondary-background-color,rgba(148,163,184,.035));box-shadow:0 6px 22px rgba(15,23,42,.045)}
     .comm-grid-tile{border:1px solid rgba(148,163,184,.2);border-radius:14px;padding:13px;min-height:115px;background:rgba(148,163,184,.055)}
     .comm-muted{color:#8b93a7;font-size:.82rem}
+    .comm-presence{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#64748b;margin-top:3px}
+    .comm-presence-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#94a3b8;box-shadow:0 0 0 2px rgba(148,163,184,.16)}
+    .comm-presence-dot.online{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.16)}
     div.stButton>button{border-radius:12px;font-weight:700;transition:all .16s ease}
     div.stButton>button:hover{border-color:#818cf8;color:#6366f1;transform:translateY(-1px)}
     div[data-testid="stForm"]{border:1px solid rgba(148,163,184,.2);border-radius:16px;padding:16px;background:rgba(148,163,184,.035)}
@@ -2528,7 +2534,9 @@ def community_page():
         else:
             av.markdown(f'<div class="comm-avatar">{html.escape(initials(display))}</div>', unsafe_allow_html=True)
         with details:
-            st.markdown(f'<div class="comm-name">{html.escape(display)}</div><div class="comm-handle">@{html.escape(p.get("username", ""))}</div>', unsafe_allow_html=True)
+            status_class = "online" if p.get("is_online") else "offline"
+            status_label = "Online" if p.get("is_online") else "Offline"
+            st.markdown(f'<div class="comm-name">{html.escape(display)}</div><div class="comm-handle">@{html.escape(p.get("username", ""))}</div><div class="comm-presence"><span class="comm-presence-dot {status_class}"></span>{status_label}</div>', unsafe_allow_html=True)
             bio = p.get("bio") or ""
             if bio: st.write(bio)
             if p.get("location"): st.caption("📍 " + str(p["location"]))
@@ -2831,6 +2839,9 @@ def community_page():
                         open_profile(username)
                     elif not username:
                         st.markdown(f"**{html.escape(author)}**")
+                    status_class = "online" if post.get("is_online") else "offline"
+                    status_label = "Online" if post.get("is_online") else "Offline"
+                    st.markdown(f'<div class="comm-presence"><span class="comm-presence-dot {status_class}"></span>{status_label}</div>', unsafe_allow_html=True)
                     if post.get("created_ts"): st.caption(fmt_ts(post["created_ts"]))
                 if post.get("skill"): st.caption("🎯 " + post["skill"])
                 if post.get("text"): st.write(post.get("text", ""))
