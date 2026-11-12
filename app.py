@@ -2934,10 +2934,54 @@ try {{
             else:
                 for msg in messages:
                     mine = bool(msg.get("is_mine"))
-                    bubble_class = "comm-chat-mine" if mine else "comm-chat-theirs"
-                    safe_text = html.escape(str(msg.get("text", ""))).replace("\\n", "<br>")
                     time_label = html.escape(str(fmt_ts(msg.get("created_ts"))))
-                    st.markdown(f'<div class="comm-chat-bubble {bubble_class}">{safe_text}<div class="comm-chat-time">{time_label}</div></div>', unsafe_allow_html=True)
+                    if msg.get("kind") == "call":
+                        call_type = "Video call" if msg.get("call_type") == "video" else "Voice call"
+                        call_status = msg.get("call_status") or "ended"
+                        if call_status == "missed":
+                            call_title = "No answer" if mine else "Missed call"
+                            call_color = "#dc5555"
+                        elif call_status == "declined":
+                            call_title = "Call declined" if mine else "Declined call"
+                            call_color = "#d97757"
+                        elif call_status == "cancelled":
+                            call_title = "Cancelled call"
+                            call_color = "#8b93a7"
+                        else:
+                            call_title = ("Outgoing " if mine else "Incoming ") + call_type.lower()
+                            call_color = "#22a06b"
+                        duration = int(msg.get("duration_seconds") or 0)
+                        duration_text = ""
+                        if duration > 0:
+                            mins, secs = divmod(duration, 60)
+                            duration_text = f" · {mins}m {secs}s" if mins else f" · {secs}s"
+                        call_icon = "📹" if msg.get("call_type") == "video" else "☎️"
+                        call_side = "flex-end" if mine else "flex-start"
+                        st.markdown(
+                            f'<div style="display:flex;justify-content:{call_side};margin:9px 0">'
+                            f'<div style="max-width:84%;min-width:210px;padding:12px 15px;border:1px solid rgba(148,163,184,.22);'
+                            f'border-radius:15px;background:rgba(100,116,139,.09);">'
+                            f'<div style="display:flex;align-items:center;gap:10px">'
+                            f'<span style="font-size:23px">{call_icon}</span>'
+                            f'<div><div style="font-weight:700;color:{call_color}">{html.escape(call_title)}</div>'
+                            f'<div style="font-size:12px;color:#9aa4b8">{call_type}{html.escape(duration_text)}</div></div></div>'
+                            f'<div style="font-size:11px;color:#8b93a7;text-align:right;margin-top:7px">{time_label}</div>'
+                            f'</div></div>',
+                            unsafe_allow_html=True
+                        )
+                        if st.button("Call back", key=f"comm_call_back_{msg.get('call_id')}", type="tertiary"):
+                            cb_code, cb_result = api("POST", "/community/calls/start", {
+                                "peer_username": peer_username, "call_type": msg.get("call_type") or "voice"
+                            })
+                            if cb_code == 200:
+                                ss.call_token_cache = None
+                                st.rerun()
+                            else:
+                                st.error(cb_result.get("error", "Could not call this member."))
+                    else:
+                        bubble_class = "comm-chat-mine" if mine else "comm-chat-theirs"
+                        safe_text = html.escape(str(msg.get("text", ""))).replace("\\n", "<br>")
+                        st.markdown(f'<div class="comm-chat-bubble {bubble_class}">{safe_text}<div class="comm-chat-time">{time_label}</div></div>', unsafe_allow_html=True)
             st.markdown('</div>', unsafe_allow_html=True)
 
         message_text = st.chat_input("Message…", max_chars=4000, key="comm_chat_input")
