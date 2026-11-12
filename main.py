@@ -344,7 +344,10 @@ def achievements(lessons, levels, perfect, skills, certs, jobs, streak):
 
 
 def build_me(email):
-    user = db_select("users", {"email": f"eq.{email}", "select": "email,name,alerts,reminders,last_skill,last_lesson"})[0]
+    try:
+        user = db_select("users", {"email": f"eq.{email}", "select": "email,name,alerts,reminders,last_skill,last_lesson,whatsapp"})[0]
+    except Exception:
+        user = db_select("users", {"email": f"eq.{email}", "select": "email,name,alerts,reminders,last_skill,last_lesson"})[0]
     pay_rows = db_select("payments", {"email": f"eq.{email}", "status": "eq.paid",
                                       "select": "skill,amount,receipt,created_ts,result_desc",
                                       "order": "created_ts.desc"})
@@ -394,6 +397,7 @@ def build_me(email):
         "is_admin": is_admin(email), "skills": sorted(owned), "products": product_ids, "progress": progress,
         "quiz": quiz, "certs": certs, "receipts": receipts, "jobs_unlocked": jobs_unlocked,
         "reminders": user.get("reminders") is not False,
+        "whatsapp": user.get("whatsapp") or "",
         "last": ({"skill": user["last_skill"], "lesson": user.get("last_lesson") or ""}
                  if user.get("last_skill") in owned else None),
     }
@@ -1802,6 +1806,62 @@ def recheck_job_listings():
     """Refresh link-status labels on a rotating slice of retained jobs."""
     from jobs_automation import recheck_existing_jobs
     return recheck_existing_jobs(db_all, db_update, app.logger, now_fn=now)
+
+
+@app.post("/jobs/push")
+def jobs_push():
+    """
+    Token-authenticated endpoint for external automation (ChatGPT, Zapier, cron, etc.)
+    to post a single job without a user session.
+
+    Required body fields:
+      key   — your APP_TOKEN (same value set in Render env vars)
+      title — job title (3–150 chars)
+      link  — full https:// URL to the job listing
+
+    Optional body fields:
+      platform    — e.g. "Upwork", "Remotasks"
+      pay         — e.g. "KES 1,200/hr" or "$5-8/hr"
+      description — short summary (max 600 chars)
+      tags        — comma-separated tags e.g. "AI Jobs,Remote"
+      notify      — true/false — email alert to users with alerts on (default true)
+
+    Returns: {"ok": true, "id": "<job_id>", "emails_queued": N}
+    """
+    b = body()
+    key = (b.get("key") or request.headers.get("X-App-Token", "")).strip()
+    if not key or not APP_TOKEN or not hmac.compare_digest(key, APP_TOKEN):
+        return jsonify(error="Unauthorized. Send your APP_TOKEN as 'key' in the body or X-App-Token header."), 403
+    title = (b.get("title") or "").strip()
+    link  = (b.get("link")  or "").strip()
+    if not (3 <= len(title) <= 150):
+        return jsonify(error="'title' must be 3–150 characters."), 400
+    if not re.match(r"^https?://", link) or len(link) > 500:
+        return jsonify(error="'link' must be a full https:// URL."), 400
+    # Deduplicate by link
+    existing = db_select("jobs", {"link": f"eq.{link}", "select": "id"})
+    if existing:
+        return jsonify(ok=True, id=existing[0]["id"], duplicate=True, message="Job with this link already exists.")
+    job = {
+        "id": uid(),
+        "title": title,
+        "platform": (b.get("platform") or "").strip()[:60],
+        "link": link,
+        "pay": (b.get("pay") or "").strip()[:80],
+        "description": (b.get("description") or "").strip()[:600],
+        "tags": (b.get("tags") or "").strip()[:100],
+        "posted_ts": now(),
+    }
+    db_insert("jobs", job)
+    queued = 0
+    should_notify = b.get("notify") is not False  # default true
+    if should_notify and email_enabled():
+        users = db_all("users", {"alerts": "eq.true", "select": "email"})
+        recipients = [u["email"] for u in users][:250]
+        queued = len(recipients)
+        if recipients:
+            threading.Thread(target=send_job_emails, args=(job, recipients), daemon=True).start()
+    return jsonify(ok=True, id=job["id"], emails_queued=queued, email_ready=email_enabled())
 
 
 @app.post("/jobs/fetch")
