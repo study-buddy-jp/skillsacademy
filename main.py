@@ -797,8 +797,7 @@ def reminder_email_html(name, skill, lesson):
         "<p>A little every day adds up. Open the app and pick up where you stopped. "
         "Finish every lesson and pass the quizzes to earn your certificate.</p>"
         f"{app_line}"
-        "<p style='color:#888;font-size:12px'>To stop these reminders, sign in, open Account and switch off study reminders.</p>"
-    )
+        "<p style='color:#888;font-size:12px'>To stop these reminders, sign in, open Account and switch off study reminders.</p>"    )
 
 
 def due_reminders():
@@ -1597,8 +1596,7 @@ def write_lesson(skill, level, item):
         "## 📘 The lesson  (clear step-by-step teaching in short paragraphs and bullets; define every new term; include one concrete worked example)\n"
         "## 🇰🇪 Kenya example  (a realistic example set in Kenya, using KES, M-Pesa, Nairobi or other local context where natural)\n"
         "## 🛠 Practice it step by step  (numbered steps the learner can do today with a phone or laptop and free tools)\n"
-        "## ⚠️ Common mistakes  (3 to 5 bullets)\n"
-        "## ✅ Checklist  (4 to 6 lines, each starting with '- [ ]')\n"
+        "## ⚠️ Common mistakes  (3 to 5 bullets)\n"        "## ✅ Checklist  (4 to 6 lines, each starting with '- [ ]')\n"
         "## 📝 Assignment  (one clear task that produces something concrete, then 3 bullets describing what good work looks like)\n"
         "Rules: match the level (simple and beginner-friendly at the early levels, deeper at the later ones). "
         "Never promise income or results. Do not invent statistics, prices, earnings or platform policies; "
@@ -1775,9 +1773,16 @@ def jobs_unlock(email, b):
 @app.post("/jobs/list")
 @need_user
 def jobs_list(email, b):
-    params = {"select": "*", "order": "posted_ts.desc", "limit": 60}
-    # Members see active listings; the owner can inspect archived history in the dashboard.
-    if not (b.get("include_archived") and is_admin(email)):
+    # The home page requests exactly three active previews. The full job board
+    # can request a larger page; owner archive management keeps its history.
+    include_archived = bool(b.get("include_archived") and is_admin(email))
+    try:
+        requested = int(b.get("limit", 60))
+    except (TypeError, ValueError):
+        requested = 60
+    limit = min(max(requested, 1), 60)
+    params = {"select": "*", "order": "posted_ts.desc", "limit": limit}
+    if not include_archived:
         params["tags"] = "not.ilike.*Status: Archived by admin*"
     rows = db_select("jobs", params)
     return jsonify(jobs=rows)
@@ -2072,6 +2077,11 @@ def community_profile_get():
         return jsonify(error="This profile is private."), 403
     author_email = p["email"]
     posts = db_select("community_posts", {"email": f"eq.{author_email}", "select": "id,post_type,text,skill,created_ts", "order": "created_ts.desc", "limit": "50"}) or []
+    followers = db_select("community_follows", {"following_email": f"eq.{author_email}", "select": "follower_email"}) or []
+    following = db_select("community_follows", {"follower_email": f"eq.{author_email}", "select": "following_email"}) or []
+    p["followers_count"] = len(followers)
+    p["following_count"] = len(following)
+    p["is_following"] = bool(viewer and viewer != author_email and any(x["follower_email"] == viewer for x in followers))
     p.pop("email", None)
     p["posts"] = posts
     return jsonify(profile=p)
@@ -2226,6 +2236,103 @@ def community_save(email, b):
         return jsonify(action="unsaved")
     db_insert("community_saves", {"id": uid(), "post_id": pid, "email": email, "created_ts": now()})
     return jsonify(action="saved")
+
+
+
+
+@app.post("/community/follow")
+@need_user
+def community_follow(email, b):
+    username = (b.get("username") or "").strip().lstrip("@").lower()
+    if not username:
+        return jsonify(error="Missing username."), 400
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,username"})
+    if not target:
+        return jsonify(error="Profile not found."), 404
+    target_email = target[0]["email"]
+    if target_email == email:
+        return jsonify(error="You cannot follow your own profile."), 400
+    existing = db_select("community_follows", {
+        "follower_email": f"eq.{email}", "following_email": f"eq.{target_email}", "select": "follower_email"
+    })
+    if existing:
+        db_delete("community_follows", {"follower_email": email, "following_email": target_email})
+        action = "unfollowed"
+    else:
+        db_insert("community_follows", {
+            "follower_email": email, "following_email": target_email, "created_ts": now()
+        })
+        action = "followed"
+    followers_count = len(db_select("community_follows", {
+        "following_email": f"eq.{target_email}", "select": "follower_email"
+    }) or [])
+    following_count = len(db_select("community_follows", {
+        "follower_email": f"eq.{target_email}", "select": "following_email"
+    }) or [])
+    return jsonify(action=action, followers_count=followers_count, following_count=following_count)
+
+
+@app.post("/community/inbox")
+@need_user
+def community_inbox(email, b):
+    rows = db_select("community_messages", {
+        "or": f"(sender_email.eq.{email},recipient_email.eq.{email})",
+        "select": "id,sender_email,recipient_email,text,created_ts,read_ts",
+        "order": "created_ts.desc", "limit": "200"
+    }) or []
+    peers = {}
+    for row in rows:
+        peer = row["recipient_email"] if row["sender_email"] == email else row["sender_email"]
+        if peer not in peers:
+            peers[peer] = {
+                "email": peer, "last_message": row["text"], "created_ts": row["created_ts"],
+                "unread": 0
+            }
+        if row["recipient_email"] == email and not row.get("read_ts"):
+            peers[peer]["unread"] += 1
+    emails = list(peers)
+    profiles = db_select("community_profiles", {
+        "email": "in.(" + ",".join(emails) + ")", "select": "email,username,display_name"
+    }) if emails else []
+    names = {p["email"]: p for p in profiles}
+    for peer, item in peers.items():
+        item.update(names.get(peer, {}))
+    return jsonify(conversations=sorted(peers.values(), key=lambda x: x["created_ts"], reverse=True))
+
+
+@app.post("/community/messages/list")
+@need_user
+def community_messages_list(email, b):
+    peer = (b.get("peer_email") or "").strip().lower()
+    if not peer or peer == email or not db_select("users", {"email": f"eq.{peer}", "select": "email"}):
+        return jsonify(error="Choose a valid community member."), 400
+    rows = db_select("community_messages", {
+        "or": f"(and(sender_email.eq.{email},recipient_email.eq.{peer}),and(sender_email.eq.{peer},recipient_email.eq.{email}))",
+        "select": "id,sender_email,recipient_email,text,created_ts,read_ts",
+        "order": "created_ts.asc", "limit": "200"
+    }) or []
+    unread = [r for r in rows if r["recipient_email"] == email and not r.get("read_ts")]
+    for row in unread:
+        db_update("community_messages", {"id": row["id"]}, {"read_ts": now()})
+        row["read_ts"] = now()
+    return jsonify(messages=rows)
+
+
+@app.post("/community/messages/send")
+@need_user
+def community_messages_send(email, b):
+    peer = (b.get("peer_email") or "").strip().lower()
+    message = (b.get("text") or "").strip()
+    if not peer or peer == email or not db_select("users", {"email": f"eq.{peer}", "select": "email"}):
+        return jsonify(error="Choose a valid community member."), 400
+    if not message or len(message) > 4000:
+        return jsonify(error="Message must be 1–4,000 characters."), 400
+    row = {
+        "id": uid(), "sender_email": email, "recipient_email": peer,
+        "text": message, "created_ts": now(), "read_ts": None
+    }
+    db_insert("community_messages", row)
+    return jsonify(ok=True, message=row)
 
 
 # ═══════════════════════════════════════════════════════════════════
