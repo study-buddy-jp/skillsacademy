@@ -2504,32 +2504,32 @@ def admin_store():
 
 def community_page():
     """Instagram/TikTok-inspired community feed and member profile screens."""
-        # Full-screen call view: rendered outside the 4-second polling fragment so
-        # Streamlit fragment refreshes cannot recreate the LiveKit iframe.
-        active_call = ss.get("comm_active_call") or {}
-        if active_call and active_call.get("status") == "accepted":
-            call_id = active_call.get("id")
-            peer = active_call.get("peer") or {}
-            peer_name = peer.get("display_name") or peer.get("username") or "Community member"
-            peer_photo = peer.get("avatar_url") or ""
-            call_type = active_call.get("call_type", "voice")
-            cached = ss.get("call_token_cache") or {}
-            if cached.get("call_id") != call_id:
-                tc, td = api("POST", "/community/calls/token", {"call_id": call_id})
-                if tc != 200:
-                    st.error(td.get("error", "Could not connect this call."))
-                    if st.button("Return to chat", key="comm_call_token_back"):
-                        ss.comm_active_call = None
-                        st.rerun()
-                    return
-                cached = {"call_id": call_id, "url": td["url"], "token": td["token"]}
-                ss.call_token_cache = cached
+    # Full-screen call view: rendered outside the 4-second polling fragment so
+    # Streamlit fragment refreshes cannot recreate the LiveKit iframe.
+    active_call = ss.get("comm_active_call") or {}
+    if active_call and active_call.get("status") == "accepted":
+        call_id = active_call.get("id")
+        peer = active_call.get("peer") or {}
+        peer_name = peer.get("display_name") or peer.get("username") or "Community member"
+        peer_photo = peer.get("avatar_url") or ""
+        call_type = active_call.get("call_type", "voice")
+        cached = ss.get("call_token_cache") or {}
+        if cached.get("call_id") != call_id:
+            tc, td = api("POST", "/community/calls/token", {"call_id": call_id})
+            if tc != 200:
+                st.error(td.get("error", "Could not connect this call."))
+                if st.button("Return to chat", key="comm_call_token_back"):
+                    ss.comm_active_call = None
+                    st.rerun()
+                return
+            cached = {"call_id": call_id, "url": td["url"], "token": td["token"]}
+            ss.call_token_cache = cached
 
-            safe_name = html.escape(peer_name)
-            cfg = json.dumps({"url": cached["url"], "token": cached["token"], "callType": call_type})
-            avatar = (f'<img src="{html.escape(peer_photo, quote=True)}" alt="" class="call-avatar">'
-                      if peer_photo else
-                      f'<div class="call-avatar call-avatar-fallback">{html.escape(initials(peer_name))}</div>')
+        safe_name = html.escape(peer_name)
+        cfg = json.dumps({"url": cached["url"], "token": cached["token"], "callType": call_type})
+        avatar = (f'<img src="{html.escape(peer_photo, quote=True)}" alt="" class="call-avatar">'
+                  if peer_photo else
+                  f'<div class="call-avatar call-avatar-fallback">{html.escape(initials(peer_name))}</div>')
             call_html = f"""<!doctype html>
 <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
@@ -2585,20 +2585,20 @@ try {{
  document.getElementById("hint").textContent=String(err && err.message || err);
 }}
 </script></body></html>"""
-            st.markdown(
-                '<div style="text-align:center;padding:8px 0 12px"><span style="font-size:13px;color:#8993aa">SKILLS ACADEMY · SECURE CALL</span></div>',
-                unsafe_allow_html=True
-            )
-            if st.button("← Return to conversation", key=f"comm_call_return_{call_id}"):
-                ss.comm_active_call = None
-                st.rerun()
-            st.components.v1.html(call_html, height=590, scrolling=False)
-            if st.button("End call", key=f"comm_end_call_{call_id}", type="primary", use_container_width=True):
-                api("POST", "/community/calls/end", {"call_id": call_id})
-                ss.call_token_cache = None
-                ss.comm_active_call = None
-                st.rerun()
-            return
+        st.markdown(
+            '<div style="text-align:center;padding:8px 0 12px"><span style="font-size:13px;color:#8993aa">SKILLS ACADEMY · SECURE CALL</span></div>',
+            unsafe_allow_html=True
+        )
+        if st.button("← Return to conversation", key=f"comm_call_return_{call_id}"):
+            ss.comm_active_call = None
+            st.rerun()
+        st.components.v1.html(call_html, height=590, scrolling=False)
+        if st.button("End call", key=f"comm_end_call_{call_id}", type="primary", use_container_width=True):
+            api("POST", "/community/calls/end", {"call_id": call_id})
+            ss.call_token_cache = None
+            ss.comm_active_call = None
+            st.rerun()
+        return
 
     st.markdown("""
     <style>
