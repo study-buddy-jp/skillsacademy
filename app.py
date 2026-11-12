@@ -2659,29 +2659,7 @@ def community_page():
                 st.rerun()
         return
 
-    # Community home: handle the dedicated friend-request screen.
-    if ss.get("comm_show_requests"):
-        if st.button("← Back to community", key="comm_requests_back"):
-            ss.comm_show_requests = False
-            st.rerun()
-        st.markdown("### Friend requests")
-        frc, frd = api("POST", "/community/follow-requests", {})
-        requests = frd.get("requests", []) if frc == 200 else []
-        if not requests:
-            st.info("You have no pending friend requests.")
-        for request in requests:
-            requester = request.get("display_name") or request.get("username") or "Community member"
-            st.markdown(f"**{html.escape(requester)}**  ·  @{html.escape(request.get('username',''))}")
-            ac, dc = st.columns(2)
-            if ac.button("✓ Accept", key=f"comm_req_accept_{request.get('id')}", type="primary", use_container_width=True):
-                rc, rd = api("POST", "/community/follow-requests/respond", {"request_id": request.get("id"), "decision": "accept"})
-                if rc == 200: st.rerun()
-                else: st.error(rd.get("error", "Could not accept request."))
-            if dc.button("Decline", key=f"comm_req_decline_{request.get('id')}", use_container_width=True):
-                rc, rd = api("POST", "/community/follow-requests/respond", {"request_id": request.get("id"), "decision": "decline"})
-                if rc == 200: st.rerun()
-                else: st.error(rd.get("error", "Could not decline request."))
-        return
+    ss.comm_show_requests = False
     if own_username:
         avatar_col, name_col, action_col = st.columns([1, 4, 2])
         if own_profile.get("avatar_url"):
