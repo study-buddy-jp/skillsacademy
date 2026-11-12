@@ -2399,171 +2399,132 @@ def admin_store():
                     st.rerun()
 
 def community_page():
-    """Threads-like community feed: post services, needs, general. Like, comment, WhatsApp contact."""
+    """Public skills showcase with profiles and social feed actions."""
     st.markdown("""
     <style>
-    .comm-hero{background:linear-gradient(135deg,#1e3a8a,#2563eb,#7c3aed);border-radius:14px;
-      padding:22px 20px;margin-bottom:16px;color:#fff;}
-    .comm-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;margin-bottom:12px;}
-    .comm-avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#2563eb,#7c3aed);
-      display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px;
-      vertical-align:middle;margin-right:10px;}
-    .comm-name{font-weight:800;color:#1e293b;font-size:.93rem;}
-    .comm-badge{display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
-      font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;}
-    .comm-need{background:#fff7ed;border:1px solid #fed7aa;}
-    .comm-offer{background:#f0fdf4;border:1px solid #bbf7d0;}
-    .comm-body{font-size:.88rem;color:#334155;margin:10px 0;line-height:1.5;}
-    .comm-price{font-weight:700;color:#16a34a;font-size:.9rem;}
-    .tab-btn{padding:7px 18px;border-radius:999px;border:2px solid #2563eb;
-      font-size:12px;font-weight:700;cursor:pointer;background:#fff;color:#2563eb;}
-    .tab-btn.active{background:#2563eb;color:#fff;}
+    .comm-hero{background:linear-gradient(135deg,#172554,#2563eb,#7c3aed);border-radius:16px;padding:22px;margin-bottom:16px;color:#fff}
+    .comm-card{border:1px solid #334155;border-radius:14px;padding:16px;margin:12px 0;background:#111827}
+    .comm-muted{color:#94a3b8;font-size:.82rem}
     </style>
     """, unsafe_allow_html=True)
-
-    st.markdown("""
-    <div class="comm-hero">
-      <div style="font-size:22px;font-weight:900;margin-bottom:4px;">🌍 Community Marketplace</div>
-      <div style="opacity:.85;font-size:14px;">
-        Post your services · Find work · Connect with clients · All payments secured via escrow
-      </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    # Member count
-    if PAYMENT_URL:
-        _mcode, _mdata = api("POST", "/community/stats")
-        member_count = _mdata.get("members", 0) if _mcode == 200 else 0
-        post_count = _mdata.get("posts", 0) if _mcode == 200 else 0
-    else:
-        member_count, post_count = 0, 0
-
-    st.markdown(f"""
-    <div style="display:flex;gap:16px;margin-bottom:16px;flex-wrap:wrap;">
-      <div style="background:#eff6ff;border-radius:10px;padding:10px 18px;text-align:center;">
-        <div style="font-size:1.3rem;font-weight:900;color:#2563eb;">{member_count or '1,000+'}</div>
-        <div style="font-size:11px;color:#64748b;font-weight:600;">Members</div>
-      </div>
-      <div style="background:#f0fdf4;border-radius:10px;padding:10px 18px;text-align:center;">
-        <div style="font-size:1.3rem;font-weight:900;color:#16a34a;">{post_count or '500+'}</div>
-        <div style="font-size:11px;color:#64748b;font-weight:600;">Posts</div>
-      </div>
-      <div style="background:#faf5ff;border-radius:10px;padding:10px 18px;text-align:center;">
-        <div style="font-size:1.3rem;font-weight:900;color:#7c3aed;">15%</div>
-        <div style="font-size:11px;color:#64748b;font-weight:600;">Platform fee</div>
-      </div>
-    </div>
-    """, unsafe_allow_html=True)
-
+    st.markdown('<div class="comm-hero"><h2 style="margin:0">🌍 Skills Academy Community</h2><div>Show your skills. Share your work. Connect with people.</div></div>', unsafe_allow_html=True)
     if not signed_in():
-        st.info("Sign in to post, like, and connect with people.")
-        if st.button("Sign in →", key="comm_signin", type="primary"):
+        st.info("Sign in to create your profile, publish posts and interact with the community.")
+        if st.button("Sign in", key="comm_signin", type="primary"):
             go_account()
-        st.markdown("---")
-
-    # Post form (signed-in users)
-    if signed_in():
-        with st.expander("✏️ Post something", expanded=False):
-            with st.form("comm_post_form", clear_on_submit=True):
-                post_type = st.selectbox("What is this post?",
-                    ["🛠️ I offer a service", "🔍 I need someone", "💬 General post"])
-                post_text = st.text_area("What would you like to share?", placeholder="Describe your service, budget, or idea...")
-                post_price = st.text_input("Price / budget (optional)", placeholder="e.g. KES 3,500/project or KES 15,000/month")
-                post_skill = st.text_input("Skill or category (optional)", placeholder="e.g. Graphic Design, SEO, Python")
-                post_wa = st.checkbox("Show my WhatsApp number on this post", value=bool(ss.me.get("whatsapp")))
-                submitted = st.form_submit_button("📤 Post", type="primary")
-            if submitted:
-                if not post_text.strip():
-                    st.error("Please write something before posting.")
-                else:
-                    ptype_map = {"🛠️ I offer a service": "offer", "🔍 I need someone": "need", "💬 General post": "general"}
-                    pcode, pdata = api("POST", "/community/post", {
-                        "text": post_text.strip(),
-                        "post_type": ptype_map.get(post_type, "general"),
-                        "price": post_price.strip(),
-                        "skill": post_skill.strip(),
-                        "show_wa": post_wa,
-                    })
-                    if pcode == 200:
-                        st.success("Posted! ✅")
-                        st.rerun()
-                    else:
-                        st.error(pdata.get("error", "Could not post. Try again."))
-
-    # Filter tabs
-    _filter = ss.get("comm_filter", "All")
-    fc1, fc2, fc3, fc4 = st.columns(4)
-    if fc1.button("All", key="cf_all", use_container_width=True,
-                  type="primary" if _filter == "All" else "secondary"):
-        ss.comm_filter = "All"; st.rerun()
-    if fc2.button("🛠️ Services", key="cf_offer", use_container_width=True,
-                  type="primary" if _filter == "offer" else "secondary"):
-        ss.comm_filter = "offer"; st.rerun()
-    if fc3.button("🔍 Needs", key="cf_need", use_container_width=True,
-                  type="primary" if _filter == "need" else "secondary"):
-        ss.comm_filter = "need"; st.rerun()
-    if fc4.button("💬 General", key="cf_gen", use_container_width=True,
-                  type="primary" if _filter == "general" else "secondary"):
-        ss.comm_filter = "general"; st.rerun()
-
-    # Load posts
-    if PAYMENT_URL:
-        filter_type = None if _filter == "All" else _filter
-        lcode, ldata = api("POST", "/community/list", {"post_type": filter_type, "limit": 20})
-        posts = ldata.get("posts", []) if lcode == 200 else []
-    else:
-        posts = []
-
-    if not posts:
-        st.markdown("""
-        <div style="text-align:center;padding:32px;color:#94a3b8;">
-          <div style="font-size:40px;margin-bottom:10px;">🌱</div>
-          <div style="font-size:16px;font-weight:700;">Be the first to post!</div>
-          <div style="font-size:13px;margin-top:4px;">Share your skills or what you need. The community is growing.</div>
-        </div>
-        """, unsafe_allow_html=True)
         return
 
-    for post in posts:
-        ptype = post.get("post_type", "general")
-        card_class = "comm-offer" if ptype == "offer" else "comm-need" if ptype == "need" else "comm-card"
-        type_label = {"offer": "🛠️ Offering service", "need": "🔍 Looking for talent", "general": "💬 General"}.get(ptype, "")
-        name = post.get("name", "Member")
-        initials = "".join(w[0].upper() for w in name.split()[:2])
-        skill = post.get("skill", "")
-        price = post.get("price", "")
-        text = post.get("text", "")
-        wa = post.get("whatsapp", "") if post.get("show_wa") else ""
-        likes = post.get("likes", 0)
-        comments = post.get("comments", 0)
-        pid = post.get("id", "")
-
-        st.markdown(f"""
-        <div class="comm-card {card_class}">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-            <div>
-              <span class="comm-avatar">{initials}</span>
-              <span class="comm-name">{html.escape(name)}</span>
-              {f'<span class="comm-badge">{html.escape(skill)}</span>' if skill else ''}
-            </div>
-            <span style="font-size:11px;font-weight:700;color:#94a3b8;">{type_label}</span>
-          </div>
-          <div class="comm-body">{html.escape(text)}</div>
-          {f'<div class="comm-price">{html.escape(price)}</div>' if price else ''}
-          <div style="display:flex;gap:10px;margin-top:10px;align-items:center;">
-            <span style="font-size:12px;color:#64748b;">❤️ {likes}</span>
-            <span style="font-size:12px;color:#64748b;">💬 {comments}</span>
-            {f'<a href="https://wa.me/{wa}?text=Hi%20I%20saw%20your%20post%20on%20Skills%20Academy" target="_blank" style="background:#25D366;color:#fff;font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;text-decoration:none;">📱 WhatsApp</a>' if wa else ''}
-          </div>
-        </div>
-        """, unsafe_allow_html=True)
-
-        if signed_in() and pid:
-            bc1, bc2 = st.columns([1, 5])
-            if bc1.button("❤️ Like", key=f"like_{pid}", use_container_width=True):
-                api("POST", "/community/like", {"post_id": pid})
+    me = ss.me or {}
+    with st.expander("👤 My public profile", expanded=False):
+        pc, pd = api("POST", "/community/profile/get", {"username": me.get("username", "")})
+        profile = pd.get("profile", {}) if pc == 200 else {}
+        with st.form("community_profile_form"):
+            display_name = st.text_input("Display name", value=profile.get("display_name") or me.get("name", ""))
+            username = st.text_input("Username", value=profile.get("username") or "")
+            bio = st.text_area("About me", value=profile.get("bio") or "", max_chars=300)
+            location = st.text_input("Location (optional)", value=profile.get("location") or "")
+            website = st.text_input("Website or portfolio link (optional)", value=profile.get("website") or "")
+            skills = st.text_input("Skills (comma-separated)", value=profile.get("skills") or "")
+            private_profile = st.checkbox("Make my profile private", value=bool(profile.get("is_private", False)))
+            save_profile = st.form_submit_button("Save profile", type="primary")
+        if save_profile:
+            sc, sd = api("POST", "/community/profile/update", {
+                "display_name": display_name, "username": username, "bio": bio,
+                "location": location, "website": website, "skills": skills,
+                "is_private": private_profile
+            })
+            if sc == 200:
+                ss.me["username"] = sd.get("username", username.strip().lstrip("@").lower())
+                st.success("Profile saved.")
                 st.rerun()
+            else:
+                st.error(sd.get("error", "Could not save your profile."))
 
+    if ss.get("comm_profile_username"):
+        vc, vd = api("POST", "/community/profile/get", {"username": ss.comm_profile_username})
+        if vc == 200:
+            p = vd.get("profile", {})
+            st.markdown("### Profile")
+            st.subheader(p.get("display_name") or p.get("username") or "Community member")
+            st.caption("@" + p.get("username", ""))
+            if p.get("bio"): st.write(p["bio"])
+            if p.get("skills"): st.write("**Skills:** " + p["skills"])
+            if p.get("location"): st.caption("📍 " + p["location"])
+            if p.get("website"): st.write(p["website"])
+            if st.button("Close profile", key="comm_close_profile"):
+                ss.comm_profile_username = None
+                st.rerun()
+        else:
+            st.warning(vd.get("error", "This profile is private or unavailable."))
+
+    with st.expander("✏️ Create a post", expanded=False):
+        with st.form("comm_post_form", clear_on_submit=True):
+            post_type = st.selectbox("Post category", ["General", "Showcase my skill", "Offer a service", "Looking for help"])
+            post_text = st.text_area("What would you like to share?", max_chars=2000)
+            post_skill = st.text_input("Skill or category (optional)")
+            submitted = st.form_submit_button("Publish publicly", type="primary")
+        if submitted:
+            if len(post_text.strip()) < 3:
+                st.error("Write at least 3 characters.")
+            else:
+                kinds = {"General":"general", "Showcase my skill":"showcase", "Offer a service":"offer", "Looking for help":"need"}
+                code, data = api("POST", "/community/post", {"text":post_text.strip(),"post_type":kinds[post_type],"skill":post_skill.strip()})
+                if code == 200:
+                    st.success("Your post is published.")
+                    st.rerun()
+                else:
+                    st.error(data.get("error", "Could not publish the post."))
+
+    code, data = api("POST", "/community/list", {"limit":30})
+    if code != 200:
+        st.error(data.get("error", "Could not load the community feed."))
+        return
+    posts = data.get("posts", [])
+    st.markdown("### Community feed")
+    if not posts:
+        st.info("No public posts yet. Be the first to showcase your skills.")
+        return
+    for post in posts:
+        pid = post.get("id")
+        author = post.get("display_name") or post.get("name") or "Community member"
+        username = post.get("username") or ""
+        st.markdown(f"**{author}**  ·  @{username}" if username else f"**{author}**")
+        if post.get("skill"): st.caption("🎯 " + post["skill"])
+        st.write(post.get("text", ""))
+        if post.get("created_ts"): st.caption(fmt_ts(post["created_ts"]))
+        like_label = "❤️" if post.get("liked_by_me") else "♡"
+        like_text = f"{like_label} Like · {post.get('likes',0)}"
+        c1,c2,c3,c4,c5 = st.columns(5)
+        if c1.button(like_text, key=f"comm_like_{pid}"):
+            api("POST", "/community/like", {"post_id":pid})
+            st.rerun()
+        if c2.button(f"💬 Comment · {post.get('comments',0)}", key=f"comm_comment_toggle_{pid}"):
+            ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
+            st.rerun()
+        if c3.button("↗ Share", key=f"comm_share_{pid}"):
+            ss.comm_share_post = pid
+        if c4.button("🔖 Saved" if post.get("saved_by_me") else "Save", key=f"comm_save_{pid}"):
+            api("POST", "/community/save", {"post_id":pid})
+            st.rerun()
+        if c5.button("Profile", key=f"comm_author_{pid}"):
+            ss.comm_profile_username = username
+            st.rerun()
+        if ss.get("comm_share_post") == pid:
+            share_text = f"{author} on Skills Academy: {post.get('text','')}"
+            st.code(share_text)
+            st.caption("Copy this text to share it with others.")
+        if ss.get(f"comm_comments_{pid}", False):
+            cc, cd = api("POST", "/community/comments/list", {"post_id":pid})
+            for comment in cd.get("comments", []) if cc == 200 else []:
+                st.caption(f"{comment.get('name','Member')}: {comment.get('text','')}")
+            with st.form(f"comm_comment_form_{pid}", clear_on_submit=True):
+                comment_text = st.text_input("Write a comment", key=f"comm_comment_text_{pid}")
+                comment_submit = st.form_submit_button("Comment")
+            if comment_submit and comment_text.strip():
+                rc, rd = api("POST", "/community/comment", {"post_id":pid,"text":comment_text.strip()})
+                if rc == 200: st.rerun()
+                else: st.error(rd.get("error", "Could not add comment."))
+        st.divider()
 
 def affiliate_page():
     """Affiliate marketplace — business owners post products, users promote for 50/50 split."""
