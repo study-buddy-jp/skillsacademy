@@ -2292,19 +2292,78 @@ def community_list():
     return jsonify(posts=visible)
 
 
+def _create_community_notification(recipient_email, actor_email, kind, message, post_id=None, call_id=None):
+    """Store an in-app notification. The service-role backend owns this table."""
+    if not recipient_email or recipient_email == actor_email:
+        return
+    db_insert("community_notifications", {
+        "id": uid(), "recipient_email": recipient_email, "actor_email": actor_email,
+        "kind": kind, "message": message[:240], "post_id": post_id, "call_id": call_id,
+        "created_ts": now(), "read_ts": None
+    })
+
+
+@app.post("/community/notifications/list")
+@need_user
+def community_notifications_list(email, b):
+    rows = db_select("community_notifications", {
+        "recipient_email": f"eq.{email}", "select": "id,actor_email,kind,message,post_id,call_id,created_ts,read_ts",
+        "order": "created_ts.desc", "limit": "30"
+    }) or []
+    actors = sorted({r.get("actor_email") for r in rows if r.get("actor_email")})
+    profiles = db_select("community_profiles", {
+        "email": "in.(" + ",".join(actors) + ")", "select": "email,username,display_name,avatar_url"
+    }) if actors else []
+    by_email = {p["email"]: p for p in (profiles or [])}
+    for row in rows:
+        actor = by_email.get(row.get("actor_email"), {})
+        row["actor"] = {
+            "username": actor.get("username", ""),
+            "display_name": actor.get("display_name") or actor.get("username") or "Community member",
+            "avatar_url": actor.get("avatar_url") or ""
+        }
+        row.pop("actor_email", None)
+    return jsonify(notifications=rows, unread_count=sum(1 for r in rows if not r.get("read_ts")))
+
+
+@app.post("/community/notifications/read")
+@need_user
+def community_notifications_read(email, b):
+    ids = b.get("ids") or []
+    if not isinstance(ids, list):
+        return jsonify(error="Invalid notification list."), 400
+    ids = [str(x) for x in ids[:100] if x]
+    if ids:
+        db_update("community_notifications", {
+            "recipient_email": f"eq.{email}", "id": "in.(" + ",".join(ids) + ")",
+            "read_ts": "is.null"
+        }, {"read_ts": now()})
+    else:
+        db_update("community_notifications", {
+            "recipient_email": f"eq.{email}", "read_ts": "is.null"
+        }, {"read_ts": now()})
+    return jsonify(ok=True)
+
+
 @app.post("/community/like")
 @need_user
 def community_like(email, b):
     pid = (b.get("post_id") or "").strip()
     if not pid:
         return jsonify(error="Missing post_id."), 400
-    if not db_select("community_posts", {"id": f"eq.{pid}", "select": "id"}):
+    post = db_select("community_posts", {"id": f"eq.{pid}", "select": "id,email"}) or []
+    if not post:
         return jsonify(error="Post not found."), 404
     liked = db_select("community_likes", {"post_id": f"eq.{pid}", "email": f"eq.{email}", "select": "id"})
     if liked:
         db_delete("community_likes", {"post_id": pid, "email": email})
         return jsonify(action="unliked")
     db_insert("community_likes", {"id": uid(), "post_id": pid, "email": email, "created_ts": now()})
+    owner = post[0].get("email")
+    if owner and owner != email:
+        actor = db_select("community_profiles", {"email": f"eq.{email}", "select": "username,display_name"}) or []
+        actor_name = (actor[0].get("display_name") or actor[0].get("username")) if actor else "Someone"
+        _create_community_notification(owner, email, "like", f"{actor_name} liked your post.", post_id=pid)
     return jsonify(action="liked")
 
 
@@ -2315,13 +2374,16 @@ def community_comment(email, b):
     text = (b.get("text") or "").strip()
     if not pid or not text or len(text) > 1000:
         return jsonify(error="A post and a comment of 1–1,000 characters are required."), 400
-    post = db_select("community_posts", {"id": f"eq.{pid}", "select": "id"})
+    post = db_select("community_posts", {"id": f"eq.{pid}", "select": "id,email"})
     if not post:
         return jsonify(error="Post not found."), 404
     user = db_select("users", {"email": f"eq.{email}", "select": "name"})
     profile = db_select("community_profiles", {"email": f"eq.{email}", "select": "display_name"})
     name = (profile[0].get("display_name") if profile else None) or (user[0]["name"] if user else "Member")
     db_insert("community_comments", {"id": uid(), "post_id": pid, "email": email, "name": name, "text": text, "created_ts": now()})
+    owner = post[0].get("email")
+    if owner and owner != email:
+        _create_community_notification(owner, email, "comment", f"{name} commented on your post.", post_id=pid)
     return jsonify(ok=True)
 
 
@@ -2577,10 +2639,12 @@ def _call_public_row(row, viewer):
     caller = _call_peer_profile(row["caller_email"])
     recipient = _call_peer_profile(row["recipient_email"])
     peer = recipient if viewer == row["caller_email"] else caller
+    peer_email = row["recipient_email"] if viewer == row["caller_email"] else row["caller_email"]
+    peer_is_online = peer_email in _online_emails([peer_email])
     return {
         "id": row["id"], "status": row["status"], "call_type": row["call_type"],
         "room_name": row["room_name"], "created_ts": row["created_ts"],
-        "is_caller": viewer == row["caller_email"],
+        "is_caller": viewer == row["caller_email"], "peer_is_online": peer_is_online,
         "peer": {
             "username": peer.get("username", ""),
             "display_name": peer.get("display_name") or peer.get("username") or "Community member",
@@ -2633,6 +2697,11 @@ def community_calls_start(email, b):
         "created_ts": now(), "updated_ts": now(), "answered_ts": None, "ended_ts": None
     }
     db_insert("community_calls", row)
+    _create_community_notification(
+        peer["email"], email, "call",
+        f"Incoming {call_type} call from " + (peer.get("display_name") or peer.get("username") or "a community member") + ".",
+        call_id=call_id
+    )
     return jsonify(ok=True, call=_call_public_row(row, email))
 
 
