@@ -620,7 +620,7 @@ def get_client():
 
 client = get_client()
 ss = st.session_state
-for _k, _v in {"open_group": None, "page": "learning", "track": None, "bundle": None, "token": None, "me": None,
+for _k, _v in {"open_group": None, "page": "community", "track": None, "bundle": None, "token": None, "me": None,
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
                "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None,
                "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None, "cert_full": {}, "store": None, "prod_titles": {},
@@ -731,7 +731,7 @@ if not ss.get("restored"):
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
     if _pg in ("skills", "learning", "store", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
-        if not ss.me and _pg not in ("learning", "account"):
+        if not ss.me and _pg not in ("community", "account"):
             _pg = None
         if _pg:
             ss.page, ss.track, ss.bundle = _pg, (_sk if _pg == "skill" else None), (_bd if _pg == "bundle" else None)
@@ -2106,19 +2106,24 @@ def learning_page():
             go("skill", track=focus_skill)
 
     receipt_banner()
-    tab_community, tab_learning, tab_my_learning, tab_account = st.tabs([
-        "🌍 Community & messages", "📚 Learning", "🎯 My learning", "👤 My account"
-    ])
-    with tab_community:
-        community_page()
+    tab_learning, tab_account = st.tabs(["📚 Explore skills", "👤 My account"])
     with tab_learning:
         skills_page()
-    with tab_my_learning:
-        library_courses()
-        st.divider()
-        library_downloads()
     with tab_account:
         account_page()
+
+def my_learning_page():
+    st.markdown("## 🎯 My learning")
+    st.caption("Your unlocked courses, progress, achievements, certificates and downloads.")
+    if not signed_in():
+        st.info("Sign in to view your learning progress.")
+        if st.button("Sign in", key="my_learning_signin", type="primary"):
+            go_account()
+        return
+    receipt_banner()
+    library_courses()
+    st.divider()
+    library_downloads()
 
 def library_courses():
     continue_button("continue_learn")
@@ -2189,6 +2194,7 @@ def after_sign_in(data):
         p, t, b = ss.return_to
         ss.return_to = None
         go(p, t, b)
+    ss.page = "community"
     st.rerun()
 
 def account_page():
@@ -2237,7 +2243,7 @@ def account_page():
             api("POST", "/logout")
             ss.token, ss.me, ss.admin, ss.jobs, ss.videos = None, None, None, None, None
             ss.quiz_result, ss.quiz_cache = {}, {}
-            go("home")
+            go("community")
         return
     t1, t2 = st.tabs(["Sign in", "Register"])
     with t1:
@@ -2670,15 +2676,7 @@ def community_page():
                 st.rerun()
         return
 
-    # Community home: messages and incoming friend requests.
-    inbox_col, requests_col = st.columns(2)
-    if inbox_col.button("✉ Messages", key="comm_open_inbox", use_container_width=True):
-        ss.comm_show_inbox = True
-        st.rerun()
-    if requests_col.button("👥 Friend requests", key="comm_open_requests", use_container_width=True):
-        ss.comm_show_requests = True
-        st.rerun()
-
+    # Community home: handle the dedicated friend-request screen.
     if ss.get("comm_show_requests"):
         if st.button("← Back to community", key="comm_requests_back"):
             ss.comm_show_requests = False
@@ -2747,107 +2745,153 @@ def community_page():
                 else:
                     st.error(sd.get("error", "Could not create your profile."))
 
-    # Feed composer
-    if own_username and not own_profile.get("is_private", False):
-        with st.expander("＋ Create a post", expanded=False):
-            with st.form("comm_post_form", clear_on_submit=True):
-                post_type = st.selectbox("Post category", ["General", "Showcase my skill", "Offer a service", "Looking for help"])
-                post_text = st.text_area("What would you like to share?", max_chars=2000)
-                post_skill = st.text_input("Skill or category (optional)")
-                post_media = st.file_uploader("Attach a photo or video (max 25 MB)", type=["jpg","jpeg","png","webp","mp4","webm","mov"], key="comm_post_media")
-                submitted = st.form_submit_button("Publish", type="primary")
-            if submitted:
-                if len(post_text.strip()) < 3 and post_media is None:
-                    st.error("Write at least 3 characters or attach a photo/video.")
-                else:
-                    kinds = {"General":"general", "Showcase my skill":"showcase", "Offer a service":"offer", "Looking for help":"need"}
-                    media_url, media_type = "", ""
-                    if post_media is not None:
-                        import base64 as _b64
-                        uc, ud = api("POST", "/community/media/upload", {"file_b64": _b64.b64encode(post_media.getvalue()).decode("ascii"), "mime_type": post_media.type})
-                        if uc != 200:
-                            st.error(ud.get("error", "Could not upload the selected media."))
-                            st.stop()
-                        media_url, media_type = ud["url"], ud["media_type"]
-                    code, data = api("POST", "/community/post", {"text":post_text.strip(),"post_type":kinds[post_type],"skill":post_skill.strip(),"media_url":media_url,"media_type":media_type})
-                    if code == 200:
-                        st.success("Your post is published.")
-                        st.rerun()
+    # Personalised community welcome and balanced three-column home.
+    local_now = datetime.now(timezone(timedelta(hours=3)))
+    hour = local_now.hour
+    greeting = "Good morning" if 5 <= hour < 12 else ("Good afternoon" if 12 <= hour < 17 else "Good evening")
+    welcome_name = (me.get("name") or "Member").strip().split()[0]
+    st.markdown(f"### {greeting}, {html.escape(welcome_name)}")
+    st.caption("Your community is active. Share something, join a discussion or connect with another member.")
+
+    left_col, center_col, right_col = st.columns([1, 2.25, 1], gap="large")
+    with left_col:
+        st.markdown("#### Your space")
+        if own_profile.get("avatar_url"):
+            st.image(own_profile["avatar_url"], width=72)
+        st.markdown(f"**{html.escape(own_profile.get('display_name') or me.get('name') or 'My profile')}**")
+        if own_username:
+            st.caption("@" + html.escape(own_username))
+            if st.button("View my profile", key="comm_sidebar_my_profile", use_container_width=True):
+                open_profile(own_username)
+        st.divider()
+        st.markdown("**Explore**")
+        if st.button("📚 Learning", key="comm_side_learning", use_container_width=True):
+            go("learning")
+        if st.button("🎯 My learning", key="comm_side_my_learning", use_container_width=True):
+            go("my_learning")
+        if st.button("💼 Jobs", key="comm_side_jobs", use_container_width=True):
+            go("jobs")
+        if st.button("🛍 Marketplace", key="comm_side_market", use_container_width=True):
+            go("affiliate")
+
+    with right_col:
+        st.markdown("#### Stay connected")
+        if st.button("✉ Messages", key="comm_open_inbox", use_container_width=True):
+            ss.comm_show_inbox = True
+            st.rerun()
+        if st.button("👥 Friend requests", key="comm_open_requests", use_container_width=True):
+            ss.comm_show_requests = True
+            st.rerun()
+        st.divider()
+        st.markdown("#### Learning inspiration")
+        st.caption("Choose a skill to explore next.")
+        sidebar_skill = st.selectbox("Skill", ALL_SKILLS, key="comm_sidebar_skill", label_visibility="collapsed")
+        if st.button("Explore this skill", key="comm_sidebar_open_skill", type="primary", use_container_width=True):
+            go("skill", track=sidebar_skill)
+        st.caption("Share a question or a small win with the community. Someone here may have useful experience.")
+
+    with center_col:
+        # Feed composer
+        if own_username and not own_profile.get("is_private", False):
+            with st.expander("＋ Create a post", expanded=False):
+                with st.form("comm_post_form", clear_on_submit=True):
+                    post_type = st.selectbox("Post category", ["General", "Showcase my skill", "Offer a service", "Looking for help"])
+                    post_text = st.text_area("What would you like to share?", max_chars=2000)
+                    post_skill = st.text_input("Skill or category (optional)")
+                    post_media = st.file_uploader("Attach a photo or video (max 25 MB)", type=["jpg","jpeg","png","webp","mp4","webm","mov"], key="comm_post_media")
+                    submitted = st.form_submit_button("Publish", type="primary")
+                if submitted:
+                    if len(post_text.strip()) < 3 and post_media is None:
+                        st.error("Write at least 3 characters or attach a photo/video.")
                     else:
-                        st.error(data.get("error", "Could not publish the post."))
-    elif own_profile.get("is_private", False):
-        st.caption("Your profile is private. Public posting is disabled while this setting is on.")
+                        kinds = {"General":"general", "Showcase my skill":"showcase", "Offer a service":"offer", "Looking for help":"need"}
+                        media_url, media_type = "", ""
+                        if post_media is not None:
+                            import base64 as _b64
+                            uc, ud = api("POST", "/community/media/upload", {"file_b64": _b64.b64encode(post_media.getvalue()).decode("ascii"), "mime_type": post_media.type})
+                            if uc != 200:
+                                st.error(ud.get("error", "Could not upload the selected media."))
+                                st.stop()
+                            media_url, media_type = ud["url"], ud["media_type"]
+                        code, data = api("POST", "/community/post", {"text":post_text.strip(),"post_type":kinds[post_type],"skill":post_skill.strip(),"media_url":media_url,"media_type":media_type})
+                        if code == 200:
+                            st.success("Your post is published.")
+                            st.rerun()
+                        else:
+                            st.error(data.get("error", "Could not publish the post."))
+        elif own_profile.get("is_private", False):
+            st.caption("Your profile is private. Public posting is disabled while this setting is on.")
 
-    feed_filter = ss.get("comm_feed_filter", "all")
-    f1, f2 = st.columns(2)
-    if f1.button("For you", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
-        ss.comm_feed_filter = "all"
-        st.rerun()
-    if f2.button("Saved", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
-        ss.comm_feed_filter = "saved"
-        st.rerun()
-    code, data = api("POST", "/community/list", {"limit":30, "saved_only":feed_filter == "saved"})
-    if code != 200:
-        st.error(data.get("error", "Could not load the community feed."))
-        return
-    posts = data.get("posts", [])
-    st.markdown("### Community")
-    if not posts:
-        st.info("No public posts yet. Be the first to share your work.")
-        return
+        feed_filter = ss.get("comm_feed_filter", "all")
+        f1, f2 = st.columns(2)
+        if f1.button("For you", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
+            ss.comm_feed_filter = "all"
+            st.rerun()
+        if f2.button("Saved", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
+            ss.comm_feed_filter = "saved"
+            st.rerun()
+        code, data = api("POST", "/community/list", {"limit":30, "saved_only":feed_filter == "saved"})
+        if code != 200:
+            st.error(data.get("error", "Could not load the community feed."))
+            return
+        posts = data.get("posts", [])
+        st.markdown("### Community")
+        if not posts:
+            st.info("No public posts yet. Be the first to share your work.")
+            return
 
-    for post in posts:
-        pid = post.get("id")
-        author = post.get("display_name") or post.get("name") or "Community member"
-        username = post.get("username") or ""
-        with st.container():
-            st.markdown('<div class="comm-post">', unsafe_allow_html=True)
-            av, author_col = st.columns([1, 8])
-            if post.get("avatar_url"):
-                av.image(post["avatar_url"], width=42)
-            else:
-                av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
-            if username and av.button("View profile", key=f"comm_avatar_{pid}"):
-                open_profile(username)
-            with author_col:
-                if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
+        for post in posts:
+            pid = post.get("id")
+            author = post.get("display_name") or post.get("name") or "Community member"
+            username = post.get("username") or ""
+            with st.container():
+                st.markdown('<div class="comm-post">', unsafe_allow_html=True)
+                av, author_col = st.columns([1, 8])
+                if post.get("avatar_url"):
+                    av.image(post["avatar_url"], width=42)
+                else:
+                    av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
+                if username and av.button("View profile", key=f"comm_avatar_{pid}"):
                     open_profile(username)
-                elif not username:
-                    st.markdown(f"**{html.escape(author)}**")
-                if post.get("created_ts"): st.caption(fmt_ts(post["created_ts"]))
-            if post.get("skill"): st.caption("🎯 " + post["skill"])
-            if post.get("text"): st.write(post.get("text", ""))
-            if post.get("media_url"):
-                if post.get("media_type") == "video": st.video(post["media_url"])
-                else: st.image(post["media_url"], use_container_width=True)
-            like_label = "❤️" if post.get("liked_by_me") else "♡"
-            c1,c2,c3,c4 = st.columns(4)
-            if c1.button(f"{like_label} {post.get('likes',0)}", key=f"comm_like_{pid}"):
-                api("POST", "/community/like", {"post_id":pid})
-                st.rerun()
-            if c2.button(f"💬 {post.get('comments',0)}", key=f"comm_comment_toggle_{pid}"):
-                ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
-                st.rerun()
-            if c3.button("↗ Share", key=f"comm_share_{pid}"):
-                ss.comm_share_post = pid
-            if c4.button("🔖" if post.get("saved_by_me") else "Save", key=f"comm_save_{pid}"):
-                api("POST", "/community/save", {"post_id":pid})
-                st.rerun()
-            if ss.get("comm_share_post") == pid:
-                st.code(f"{author} on Skills Academy: {post.get('text','')}")
-                st.caption("Copy this text to share it.")
-            if ss.get(f"comm_comments_{pid}", False):
-                cc, cd = api("POST", "/community/comments/list", {"post_id":pid})
-                for comment in cd.get("comments", []) if cc == 200 else []:
-                    st.caption(f"{comment.get('name','Member')}: {comment.get('text','')}")
-                with st.form(f"comm_comment_form_{pid}", clear_on_submit=True):
-                    comment_text = st.text_input("Write a comment", key=f"comm_comment_text_{pid}")
-                    comment_submit = st.form_submit_button("Comment")
-                if comment_submit and comment_text.strip():
-                    rc, rd = api("POST", "/community/comment", {"post_id":pid,"text":comment_text.strip()})
-                    if rc == 200: st.rerun()
-                    else: st.error(rd.get("error", "Could not add a comment."))
-            st.markdown('</div>', unsafe_allow_html=True)
+                with author_col:
+                    if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
+                        open_profile(username)
+                    elif not username:
+                        st.markdown(f"**{html.escape(author)}**")
+                    if post.get("created_ts"): st.caption(fmt_ts(post["created_ts"]))
+                if post.get("skill"): st.caption("🎯 " + post["skill"])
+                if post.get("text"): st.write(post.get("text", ""))
+                if post.get("media_url"):
+                    if post.get("media_type") == "video": st.video(post["media_url"])
+                    else: st.image(post["media_url"], use_container_width=True)
+                like_label = "❤️" if post.get("liked_by_me") else "♡"
+                c1,c2,c3,c4 = st.columns(4)
+                if c1.button(f"{like_label} {post.get('likes',0)}", key=f"comm_like_{pid}"):
+                    api("POST", "/community/like", {"post_id":pid})
+                    st.rerun()
+                if c2.button(f"💬 {post.get('comments',0)}", key=f"comm_comment_toggle_{pid}"):
+                    ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
+                    st.rerun()
+                if c3.button("↗ Share", key=f"comm_share_{pid}"):
+                    ss.comm_share_post = pid
+                if c4.button("🔖" if post.get("saved_by_me") else "Save", key=f"comm_save_{pid}"):
+                    api("POST", "/community/save", {"post_id":pid})
+                    st.rerun()
+                if ss.get("comm_share_post") == pid:
+                    st.code(f"{author} on Skills Academy: {post.get('text','')}")
+                    st.caption("Copy this text to share it.")
+                if ss.get(f"comm_comments_{pid}", False):
+                    cc, cd = api("POST", "/community/comments/list", {"post_id":pid})
+                    for comment in cd.get("comments", []) if cc == 200 else []:
+                        st.caption(f"{comment.get('name','Member')}: {comment.get('text','')}")
+                    with st.form(f"comm_comment_form_{pid}", clear_on_submit=True):
+                        comment_text = st.text_input("Write a comment", key=f"comm_comment_text_{pid}")
+                        comment_submit = st.form_submit_button("Comment")
+                    if comment_submit and comment_text.strip():
+                        rc, rd = api("POST", "/community/comment", {"post_id":pid,"text":comment_text.strip()})
+                        if rc == 200: st.rerun()
+                        else: st.error(rd.get("error", "Could not add a comment."))
+                st.markdown('</div>', unsafe_allow_html=True)
 
 def affiliate_page():
     """Affiliate marketplace — business owners post products, users promote for 50/50 split."""
@@ -3460,12 +3504,12 @@ hr {
 
 # Unauthenticated visitors are directed to sign-in before accessing app content.
 if signed_in():
-    nav = [("home", "⌂ Home"), ("skills", "▦ Skills"), ("learning", "◉ Learning"),
-           ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace")]
+    nav = [("community", "🌍 Community"), ("skills", "▦ Skills"), ("learning", "📚 Learning"),
+           ("my_learning", "🎯 My learning"), ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace")]
     if ss.me.get("is_admin"):
         nav.append(("admin", "⚙ Admin"))
 else:
-    nav = [("learning", "◉ Community"), ("account", "👤 Sign in")]
+    nav = [("community", "🌍 Community"), ("account", "👤 Sign in")]
 for col, (pg, label) in zip(st.columns(len(nav)), nav):
     if col.button(label, key=f"nav_{pg}", use_container_width=True,
                   type="primary" if ss.page == pg else "secondary"):
@@ -3561,8 +3605,8 @@ def protect_content():
 
 protect_content()
 # Enforce sign-in before opening any member or learning destination.
-if not signed_in() and ss.page not in ("learning", "account"):
-    ss.page, ss.track, ss.bundle = "learning", None, None
+if not signed_in() and ss.page not in ("community", "account"):
+    ss.page, ss.track, ss.bundle = "community", None, None
 _sync_address()
 page = ss.page
 if page == "home":
@@ -3585,6 +3629,8 @@ elif page == "bundle" and ss.bundle:
     bundle_page(ss.bundle)
 elif page == "learning":
     learning_page()
+elif page == "my_learning":
+    my_learning_page()
 elif page == "store":
     store_page()
 elif page == "jobs":
