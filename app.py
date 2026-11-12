@@ -2504,17 +2504,6 @@ def admin_store():
 
 def community_page():
     """Instagram/TikTok-inspired community feed and member profile screens."""
-    # Refresh presence in the background while the Community page stays open.
-    if signed_in():
-        if hasattr(st, "fragment"):
-            @st.fragment(run_every=30)
-            def _community_presence_pulse():
-                if signed_in():
-                    api("POST", "/community/presence/heartbeat", {})
-            _community_presence_pulse()
-        else:
-            api("POST", "/community/presence/heartbeat", {})
-
         # Full-screen call view: rendered outside the 4-second polling fragment so
         # Streamlit fragment refreshes cannot recreate the LiveKit iframe.
         active_call = ss.get("comm_active_call") or {}
@@ -3883,6 +3872,13 @@ for col, (pg, label) in zip(st.columns(len(nav)), nav):
         go(pg)
 
 if signed_in():
+    @st.fragment(run_every=30)
+    def _global_presence_pulse():
+        if signed_in():
+            api("POST", "/community/presence/heartbeat", {})
+    _global_presence_pulse()
+
+if signed_in():
     # Call invitations are polled while Community is open, including when the
     # member is viewing a profile or inbox rather than the active chat.
     @st.fragment(run_every=4)
@@ -3907,6 +3903,7 @@ if signed_in():
             active = ss.get("comm_active_call") or {}
             ss.comm_active_call = call
             if active.get("id") != call_id:
+                ss.page = "community"
                 st.rerun()
             return
         ss.comm_active_call = None
@@ -3954,6 +3951,7 @@ window.addEventListener("pagehide",stopTone);
                 if accept_col.button("Accept", key=f"comm_accept_call_{call_id}", type="primary", use_container_width=True):
                     rc, rd = api("POST", "/community/calls/respond", {"call_id": call_id, "decision": "accept"})
                     if rc == 200:
+                        ss.page = "community"
                         st.rerun()
                     else:
                         st.error(rd.get("error", "Could not accept this call."))
