@@ -2167,15 +2167,6 @@ def learning_page():
         ss.welcome_prompt = random.choice(prompts)
     st.markdown(f"### {greeting}, {html.escape(welcome_name)}")
     st.caption(ss.welcome_prompt)
-    focus_col, action_col = st.columns([3, 1])
-    with focus_col:
-        focus_skill = st.selectbox("Choose a skill to focus on", ALL_SKILLS, key="welcome_skill_focus")
-    with action_col:
-        st.write("")
-        st.write("")
-        if st.button("Open skill", key="welcome_open_skill", type="primary", use_container_width=True):
-            go("skill", track=focus_skill)
-
     receipt_banner()
     skills_page()
 
@@ -3971,8 +3962,8 @@ st.markdown("<style>" + "".join(_rules) + "</style>", unsafe_allow_html=True)
 def skills_page():
     st.markdown("## 📚 Skills")
     st.caption("Pick a group, then a skill. Each skill has lessons from zero to pro, quizzes and a certificate.")
-    if ss.open_group is None:
-        ss.open_group = list(GROUPS)[0]
+    if ss.get("open_group") is None:
+        ss.open_group = ""
     group_names = list(GROUPS)
     for r in range(0, len(group_names), 3):
         row = group_names[r:r + 3]
@@ -3982,7 +3973,7 @@ def skills_page():
             arrow = "▲" if is_open else "▼"
             if col.button(f"{group} {arrow}", key=f"g_{group_names.index(group)}", use_container_width=True,
                           type="primary" if is_open else "secondary"):
-                ss.open_group = None if is_open else group
+                ss.open_group = "" if is_open else group
                 st.rerun()
         if ss.open_group in row:
             group = ss.open_group
