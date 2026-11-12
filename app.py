@@ -897,8 +897,7 @@ def payment_box(name, kes, usd=None):
         code, data = api("POST", "/pay", {"skill": name, "phone": phone})
         if code != 200:
             st.error(data.get("error", "Payment could not start."))
-        elif data.get("already_paid"):            refresh_me()
-            st.rerun()
+        elif data.get("already_paid"):            refresh_me()            st.rerun()
         else:
             checkout_id = data["checkout_id"]
             st.info("Check your phone and enter your M-Pesa PIN to complete the payment.")
@@ -1797,8 +1796,7 @@ def home_page():
                 ".st-key-hn1 button,.st-key-hn2 button,.st-key-hn3 button,"
                 ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button{"
                 "padding:9px 4px!important;font-size:13px!important;font-weight:700!important;"                "border-radius:999px!important;border:2px solid #2563EB!important;"
-                "background:#fff!important;color:#2563EB!important;width:100%!important;}"
-                ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
+                "background:#fff!important;color:#2563EB!important;width:100%!important;}"                ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
                 ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p{"
                 "font-size:13px!important;white-space:nowrap!important;}"
                 "</style>", unsafe_allow_html=True)
@@ -2502,12 +2500,21 @@ def community_page():
                     website = st.text_input("Website or portfolio", value=own_profile.get("website") or "")
                     skills = st.text_input("Skills (comma-separated)", value=own_profile.get("skills") or "")
                     private_profile = st.checkbox("Private profile", value=bool(own_profile.get("is_private", False)))
+                    avatar_upload = st.file_uploader("Profile photo (optional)", type=["jpg","jpeg","png","webp"], key="comm_avatar_edit")
                     save_profile = st.form_submit_button("Save profile", type="primary")
                 if save_profile:
+                    avatar_url = own_profile.get("avatar_url", "")
+                    if avatar_upload is not None:
+                        import base64 as _b64
+                        uc, ud = api("POST", "/community/media/upload", {"file_b64": _b64.b64encode(avatar_upload.getvalue()).decode("ascii"), "mime_type": avatar_upload.type})
+                        if uc != 200:
+                            st.error(ud.get("error", "Could not upload profile photo."))
+                            st.stop()
+                        avatar_url = ud["url"]
                     sc, sd = api("POST", "/community/profile/update", {
                         "display_name": display_name, "username": username, "bio": bio_value,
                         "location": location, "website": website, "skills": skills,
-                        "is_private": private_profile
+                        "is_private": private_profile, "avatar_url": avatar_url
                     })
                     if sc == 200:
                         ss.comm_edit_profile = False
@@ -2586,7 +2593,10 @@ def community_page():
         st.rerun()
     if own_username:
         avatar_col, name_col, action_col = st.columns([1, 4, 2])
-        avatar_col.markdown(f'<div class="comm-avatar-small">{html.escape(initials(own_profile.get("display_name") or me.get("name")))}</div>', unsafe_allow_html=True)
+        if own_profile.get("avatar_url"):
+            avatar_col.image(own_profile["avatar_url"], width=48)
+        else:
+            avatar_col.markdown(f'<div class="comm-avatar-small">{html.escape(initials(own_profile.get("display_name") or me.get("name")))}</div>', unsafe_allow_html=True)
         name_col.markdown(f'**{html.escape(own_profile.get("display_name") or me.get("name") or "My profile")}**<div class="comm-handle">@{html.escape(own_username)}</div>', unsafe_allow_html=True)
         if action_col.button("View profile", key="comm_my_profile"):
             open_profile(own_username)
@@ -2604,12 +2614,21 @@ def community_page():
                 website = st.text_input("Website or portfolio (optional)")
                 skills = st.text_input("Skills (comma-separated)")
                 private_profile = st.checkbox("Private profile", value=False)
+                avatar_upload = st.file_uploader("Profile photo (optional)", type=["jpg","jpeg","png","webp"], key="comm_avatar_new")
                 save_profile = st.form_submit_button("Create profile", type="primary")
             if save_profile:
+                avatar_url = ""
+                if avatar_upload is not None:
+                    import base64 as _b64
+                    uc, ud = api("POST", "/community/media/upload", {"file_b64": _b64.b64encode(avatar_upload.getvalue()).decode("ascii"), "mime_type": avatar_upload.type})
+                    if uc != 200:
+                        st.error(ud.get("error", "Could not upload profile photo."))
+                        st.stop()
+                    avatar_url = ud["url"]
                 sc, sd = api("POST", "/community/profile/update", {
                     "display_name": display_name, "username": username, "bio": bio_value,
                     "location": location, "website": website, "skills": skills,
-                    "is_private": private_profile
+                    "is_private": private_profile, "avatar_url": avatar_url
                 })
                 if sc == 200:
                     ss.comm_profile_username = sd.get("username", username.strip().lstrip("@").lower())
@@ -2674,7 +2693,10 @@ def community_page():
         with st.container():
             st.markdown('<div class="comm-post">', unsafe_allow_html=True)
             av, author_col = st.columns([1, 8])
-            av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
+            if username and av.button(initials(author), key=f"comm_avatar_{pid}"):
+                open_profile(username)
+            elif not username:
+                av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
             with author_col:
                 if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
                     open_profile(username)
@@ -2697,8 +2719,7 @@ def community_page():
             if c3.button("↗ Share", key=f"comm_share_{pid}"):
                 ss.comm_share_post = pid
             if c4.button("🔖" if post.get("saved_by_me") else "Save", key=f"comm_save_{pid}"):
-                api("POST", "/community/save", {"post_id":pid})
-                st.rerun()
+                api("POST", "/community/save", {"post_id":pid})                st.rerun()
             if ss.get("comm_share_post") == pid:
                 st.code(f"{author} on Skills Academy: {post.get('text','')}")
                 st.caption("Copy this text to share it.")
