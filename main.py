@@ -419,19 +419,8 @@ def send_email(to, subject, html):
             timeout=20,
         )
         if r.status_code >= 300:
-            try:
-                payload = r.json()
-            except ValueError:
-                payload = {}
-            code = str(payload.get("code") or "unspecified")[:80] if isinstance(payload, dict) else "unspecified"
-            message = str(payload.get("message") or "Brevo returned no diagnostic message")[:300] if isinstance(payload, dict) else "Brevo returned an unexpected response"
-            app.logger.error(
-                "Brevo rejected transactional email: HTTP %s; code=%s; message=%s",
-                r.status_code, code, message,
-            )
-            return False
-        app.logger.info("Brevo accepted transactional email (HTTP %s).", r.status_code)
-        return True
+            app.logger.error(f"Brevo error {r.status_code}: {r.text[:300]}")
+        return r.status_code < 300
     except Exception:
         app.logger.exception("Email failed")
         return False
@@ -448,10 +437,7 @@ def job_email_html(job):
     return (
         f"<h2>New opportunity: {esc(job['title'])}</h2>"
         f"<p><b>Platform:</b> {esc(job.get('platform') or '')}</p>{pay}"
-        "<p><b>How to see the full details:</b> the job board is for students who have earned a certificate. "
-        "Sign in, open the <b>Jobs</b> tab and enter your certificate number to unlock it. "
-        "Each certificate number works for one account only.</p>"
-        "<p>No certificate yet? Finish all the lessons and quizzes of any skill and you will earn one.</p>"
+        f"<p>Sign in and open the <b>Jobs</b> tab to see the full details and apply.</p>"
         f"{app_line}"
         "<p style='color:#666'>Always check a job is genuine and never pay anyone to get a job.</p>"
         "<p style='color:#888;font-size:12px'>You get this because job alerts are on for your account. "
@@ -850,25 +836,13 @@ def due_reminders():
 def run_reminders(send):
     due = due_reminders()
     sent = 0
-    failed = 0
-    attempted = 0
     if send and email_enabled():
-        batch = due[:REMIND_PER_RUN]
-        attempted = len(batch)
-        for d in batch:
+        for d in due[:REMIND_PER_RUN]:
             if send_email(d["email"], f"Carry on with {d['skill']}", reminder_email_html(d["name"], d["skill"], d["lesson"])):
                 db_update("users", {"email": d["email"]}, {"last_reminder": now()})
                 sent += 1
-            else:
-                failed += 1
             time.sleep(0.2)
-    return {
-        "due": len(due),
-        "attempted": attempted,
-        "sent": sent,
-        "failed": failed,
-        "email_ready": email_enabled(),
-    }
+    return {"due": len(due), "sent": sent, "email_ready": email_enabled()}
 
 
 @app.post("/admin/remind")
@@ -1977,111 +1951,6 @@ def admin_job_delete(email, b):
     return jsonify(ok=True, archived=archived, deleted=0)
 
 
-# ---------------- Community ----------------
-def community_db_errors(fn):
-    """Return a clear JSON service error when the optional community schema is unavailable."""
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        try:
-            return fn(*args, **kwargs)
-        except requests.exceptions.HTTPError as exc:
-            response = exc.response
-            status = response.status_code if response is not None else 500
-            detail = (response.text or "").lower() if response is not None else ""
-            url = response.url.lower() if response is not None else ""
-            missing_schema = status == 404 and any(
-                table in detail or table in url
-                for table in ("community_posts", "community_likes")
-            )
-            app.logger.exception("Community database request failed (HTTP %s).", status)
-            if missing_schema:
-                return jsonify(error="Community setup is incomplete. The administrator must run docs/community_schema.sql in the Supabase SQL Editor."), 503
-            return jsonify(error="The community service could not complete the request. Please try again later."), 503
-        except requests.exceptions.RequestException:
-            app.logger.exception("Community database connection failed.")
-            return jsonify(error="The community database is temporarily unavailable. Please try again later."), 503
-    return wrapper
-
-
-@app.post("/community/stats")
-@community_db_errors
-@need_app
-@need_app
-def community_stats():
-    members = len(db_all("users", {"select": "email"}))
-    posts = len(db_all("community_posts", {"select": "id"}))
-    return jsonify(members=members, posts=posts)
-
-
-@app.post("/community/list")
-@community_db_errors
-@need_app
-def community_list():
-    b = body()
-    post_type = (b.get("post_type") or "").strip()
-    params = {"select": "id,email,name,post_type,text,price,skill,show_wa,whatsapp,created_ts",
-              "order": "created_ts.desc", "limit": min(max(int(b.get("limit") or 20), 1), 50)}
-    if post_type in ("offer", "need", "general"):
-        params["post_type"] = f"eq.{post_type}"
-    rows = db_select("community_posts", params)
-    ids = [r["id"] for r in rows]
-    likes = db_all("community_likes", {"select": "post_id"}) if ids else []
-    counts = {}
-    for like in likes:
-        counts[like["post_id"]] = counts.get(like["post_id"], 0) + 1
-    posts = []
-    for row in rows:
-        posts.append({
-            "id": row["id"], "name": row.get("name") or "Member",
-            "post_type": row.get("post_type") or "general", "text": row.get("text") or "",
-            "price": row.get("price") or "", "skill": row.get("skill") or "",
-            "show_wa": bool(row.get("show_wa")), "whatsapp": row.get("whatsapp") or "",
-            "likes": counts.get(row["id"], 0), "comments": 0, "created_ts": row.get("created_ts", 0),
-        })
-    return jsonify(posts=posts)
-
-
-@app.post("/community/post")
-@community_db_errors
-@need_user
-def community_post(email, b):
-    text_value = (b.get("text") or "").strip()
-    post_type = (b.get("post_type") or "general").strip()
-    if post_type not in ("offer", "need", "general"):
-        return jsonify(error="Choose a valid post type."), 400
-    if not (3 <= len(text_value) <= 2000):
-        return jsonify(error="Your post must be between 3 and 2,000 characters."), 400
-    user = db_select("users", {"email": f"eq.{email}", "select": "email,name"})
-    if not user:
-        return jsonify(error="Your account could not be found. Please sign in again."), 401
-    post = {
-        "id": uid(), "email": email, "name": user[0].get("name") or "Member",
-        "post_type": post_type, "text": text_value,
-        "price": (b.get("price") or "").strip()[:100],
-        "skill": (b.get("skill") or "").strip()[:80],
-        "show_wa": False, "whatsapp": "", "created_ts": now(),
-    }
-    db_insert("community_posts", post)
-    return jsonify(ok=True, id=post["id"])
-
-
-@app.post("/community/like")
-@community_db_errors
-@need_user
-def community_like(email, b):
-    post_id = (b.get("post_id") or "").strip()
-    if not post_id or len(post_id) > 64:
-        return jsonify(error="Choose a valid post."), 400
-    if not db_select("community_posts", {"id": f"eq.{post_id}", "select": "id"}):
-        return jsonify(error="That post is no longer available."), 404
-    existing = db_select("community_likes", {
-        "post_id": f"eq.{post_id}", "email": f"eq.{email}", "select": "id"
-    })
-    if not existing:
-        db_insert("community_likes", {"id": uid(), "post_id": post_id, "email": email, "created_ts": now()})
-    return jsonify(ok=True, liked=True)
-
-
 @app.post("/admin/quiz/reset")
 @need_admin
 def admin_quiz_reset(email, b):
@@ -2156,3 +2025,173 @@ def admin_video_list(email, b):
 def admin_video_delete(email, b):
     db_delete("videos", {"skill": b.get("skill") or ""})
     return jsonify(ok=True)
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  PROFILE UPDATE  (WhatsApp number etc.)
+# ═══════════════════════════════════════════════════════════════════
+
+@app.post("/profile/update")
+@need_auth
+def profile_update(email, b):
+    wa = (b.get("whatsapp") or "").strip()[:20]
+    db_update("users", {"email": email}, {"whatsapp": wa})
+    return jsonify(ok=True)
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  COMMUNITY FEED  (Threads-like posts, likes)
+# ═══════════════════════════════════════════════════════════════════
+
+@app.post("/community/stats")
+def community_stats():
+    members = len(db_select("users", {"select": "email"}) or [])
+    posts   = len(db_select("posts", {"select": "id"}) or [])
+    return jsonify(members=members, posts=posts)
+
+
+@app.post("/community/post")
+@need_auth
+def community_post(email, b):
+    text = (b.get("text") or "").strip()
+    if not text or len(text) > 1000:
+        return jsonify(error="Post must be 1–1000 characters."), 400
+    post_type = b.get("post_type") or "general"
+    if post_type not in ("offer", "need", "general"):
+        post_type = "general"
+    me = db_select("users", {"email": f"eq.{email}", "select": "name,whatsapp"})
+    name = me[0]["name"] if me else email.split("@")[0]
+    wa = (me[0].get("whatsapp") or "") if me else ""
+    row = {
+        "email": email,
+        "name": name,
+        "post_type": post_type,
+        "text": text[:1000],
+        "price": (b.get("price") or "")[:80],
+        "skill": (b.get("skill") or "")[:60],
+        "show_wa": bool(b.get("show_wa")),
+        "whatsapp": wa if b.get("show_wa") else "",
+        "likes": 0,
+        "comments": 0,
+        "ts": now(),
+    }
+    db_insert("posts", row)
+    return jsonify(ok=True)
+
+
+@app.post("/community/list")
+def community_list():
+    params = {"select": "id,name,post_type,text,price,skill,show_wa,whatsapp,likes,comments,ts",
+              "order": "ts.desc", "limit": "30"}
+    post_type = (request.json or {}).get("post_type")
+    if post_type and post_type in ("offer", "need", "general"):
+        params["post_type"] = f"eq.{post_type}"
+    limit = (request.json or {}).get("limit", 30)
+    params["limit"] = str(min(int(limit), 50))
+    posts = db_select("posts", params) or []
+    return jsonify(posts=posts)
+
+
+@app.post("/community/like")
+@need_auth
+def community_like(email, b):
+    pid = b.get("post_id")
+    if not pid:
+        return jsonify(error="Missing post_id"), 400
+    # Check if already liked
+    liked = db_select("post_likes", {"post_id": f"eq.{pid}", "email": f"eq.{email}", "select": "id"})
+    if liked:
+        # Unlike
+        db_delete("post_likes", {"post_id": pid, "email": email})
+        rows = db_select("posts", {"id": f"eq.{pid}", "select": "likes"})
+        cur = rows[0]["likes"] if rows else 0
+        db_update("posts", {"id": pid}, {"likes": max(0, cur - 1)})
+        return jsonify(action="unliked")
+    # Like
+    db_insert("post_likes", {"post_id": pid, "email": email, "ts": now()})
+    rows = db_select("posts", {"id": f"eq.{pid}", "select": "likes"})
+    cur = rows[0]["likes"] if rows else 0
+    db_update("posts", {"id": pid}, {"likes": cur + 1})
+    return jsonify(action="liked")
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  AFFILIATE MARKETPLACE
+# ═══════════════════════════════════════════════════════════════════
+
+@app.post("/affiliate/post")
+@need_auth
+def affiliate_post(email, b):
+    title = (b.get("title") or "").strip()[:120]
+    desc  = (b.get("description") or "").strip()[:500]
+    if not title or not desc:
+        return jsonify(error="Title and description required."), 400
+    price = int(b.get("price_kes") or 0)
+    if price < 100:
+        return jsonify(error="Price must be at least KES 100."), 400
+    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
+    name = me[0]["name"] if me else email.split("@")[0]
+    db_insert("affiliate_products", {
+        "owner_email": email,
+        "owner_name": name,
+        "title": title,
+        "description": desc,
+        "price_kes": price,
+        "payout_kes": price // 2,
+        "link": (b.get("link") or "")[:300],
+        "status": "active",
+        "ts": now(),
+    })
+    return jsonify(ok=True)
+
+
+@app.post("/affiliate/list")
+def affiliate_list():
+    status = (request.json or {}).get("status", "active")
+    products = db_select("affiliate_products",
+                         {"status": f"eq.{status}",
+                          "select": "id,owner_name,title,description,price_kes,payout_kes,link,ts",
+                          "order": "ts.desc"}) or []
+    return jsonify(products=products)
+
+
+@app.post("/affiliate/apply")
+@need_auth
+def affiliate_apply(email, b):
+    pid = b.get("product_id")
+    if not pid:
+        return jsonify(error="Missing product_id"), 400
+    prod = db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id,owner_email,title,payout_kes"})
+    if not prod:
+        return jsonify(error="Product not found"), 404
+    p = prod[0]
+    if p["owner_email"] == email:
+        return jsonify(error="You cannot promote your own product."), 400
+    existing = db_select("affiliate_applications",
+                         {"product_id": f"eq.{pid}", "affiliate_email": f"eq.{email}", "select": "id"})
+    if existing:
+        return jsonify(ok=True, payout_kes=p["payout_kes"], already=True)
+    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
+    name = me[0]["name"] if me else email.split("@")[0]
+    db_insert("affiliate_applications", {
+        "product_id": pid,
+        "affiliate_email": email,
+        "affiliate_name": name,
+        "payout_kes": p["payout_kes"],
+        "status": "active",
+        "ts": now(),
+    })
+    return jsonify(ok=True, payout_kes=p["payout_kes"])
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  EMAIL TEST  (admin only)
+# ═══════════════════════════════════════════════════════════════════
+
+@app.post("/admin/email/test")
+@need_admin
+def admin_email_test(email, b):
+    to = b.get("to") or email
+    ok = send_email(to, "Skills Academy email test",
+                    "<h2>✅ Email is working!</h2><p>Your Brevo integration is configured correctly.</p>")
+    return jsonify(sent=ok, to=to, brevo_key_set=bool(BREVO_API_KEY), mail_from=MAIL_FROM)
