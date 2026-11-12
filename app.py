@@ -2540,34 +2540,24 @@ def community_page():
         with s2: st.markdown(f'<div class="comm-stat"><strong>{int(p.get("followers_count", 0))}</strong><span>Followers</span></div>', unsafe_allow_html=True)
         with s3: st.markdown(f'<div class="comm-stat"><strong>{int(p.get("following_count", 0))}</strong><span>Following</span></div>', unsafe_allow_html=True)
         if not own_view:
-            # Friend requests: request, accept, or remove an existing friendship.
-            relationship = p.get("relationship_status", "none")
-            if relationship == "incoming_request":
-                st.info("This member sent you a friend request.")
-                accept_col, decline_col = st.columns(2)
-                if accept_col.button("✓ Accept request", key=f"comm_accept_{viewing}", type="primary", use_container_width=True):
-                    rc, rd = api("POST", "/community/follow-requests/respond", {"username": viewing, "decision": "accept"})
-                    if rc == 200: st.rerun()
-                    else: st.error(rd.get("error", "Could not accept request."))
-                if decline_col.button("Decline", key=f"comm_decline_{viewing}", use_container_width=True):
-                    rc, rd = api("POST", "/community/follow-requests/respond", {"username": viewing, "decision": "decline"})
-                    if rc == 200: st.rerun()
-                    else: st.error(rd.get("error", "Could not decline request."))
-            elif relationship == "friends":
-                if st.button("✓ Friends · Remove friend", key=f"comm_follow_{viewing}", use_container_width=True):
-                    fc, fd = api("POST", "/community/follow", {"username": viewing})
-                    if fc == 200: st.rerun()
-                    else: st.error(fd.get("error", "Could not update friendship."))
-            elif relationship == "requested":
-                if st.button("Requested · Cancel request", key=f"comm_follow_{viewing}", use_container_width=True):
-                    fc, fd = api("POST", "/community/follow", {"username": viewing})
-                    if fc == 200: st.rerun()
-                    else: st.error(fd.get("error", "Could not cancel request."))
+            if signed_in():
+                is_following = bool(p.get("is_following"))
+                follow_label = "✓ Following" if is_following else "＋ Follow"
+                if st.button(follow_label, key=f"comm_user_follow_{viewing}",
+                             type="secondary" if is_following else "primary",
+                             use_container_width=True):
+                    fc, fd = api("POST", "/community/user-follow", {"username": viewing})
+                    if fc == 200:
+                        st.rerun()
+                    else:
+                        st.error(fd.get("error", "Could not update follow status."))
+                if st.button("✉ Message member", key=f"comm_message_{viewing}", use_container_width=True):
+                    ss.comm_chat_username = viewing
+                    st.rerun()
             else:
-                if st.button("＋ Add friend", key=f"comm_follow_{viewing}", type="primary", use_container_width=True):
-                    fc, fd = api("POST", "/community/follow", {"username": viewing})
-                    if fc == 200: st.rerun()
-                    else: st.error(fd.get("error", "Could not send friend request."))
+                st.info("Sign in to follow or message this member.")
+                if st.button("Sign in to follow", key=f"comm_profile_signin_{viewing}", type="primary"):
+                    go_account()
             if st.button("✉ Message member", key=f"comm_message_{viewing}", use_container_width=True):
                 ss.comm_chat_username = viewing
                 st.rerun()
@@ -2771,9 +2761,6 @@ def community_page():
         st.markdown("#### Stay connected")
         if st.button("✉ Messages", key="comm_open_inbox", use_container_width=True):
             ss.comm_show_inbox = True
-            st.rerun()
-        if st.button("👥 Friend requests", key="comm_open_requests", use_container_width=True):
-            ss.comm_show_requests = True
             st.rerun()
         st.divider()
         st.markdown("#### Learning inspiration")
@@ -3519,13 +3506,15 @@ hr {
 
 # Unauthenticated visitors are directed to sign-in before accessing app content.
 if signed_in():
-    nav = [("community", "🌍 Community"), ("learning", "📚 Learning"),
-           ("my_learning", "🎯 My learning"), ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace"),
+    nav = [("community", "🌍 Community"), ("my_learning", "🎯 My learning"),
+           ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace"),
            ("account", "👤 My account")]
     if ss.me.get("is_admin"):
         nav.append(("admin", "⚙ Admin"))
 else:
-    nav = [("community", "🌍 Community"), ("account", "👤 Sign in")]
+    nav = [("community", "🌍 Community"), ("my_learning", "🎯 My learning"),
+           ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace"),
+           ("account", "👤 Sign in")]
 for col, (pg, label) in zip(st.columns(len(nav)), nav):
     if col.button(label, key=f"nav_{pg}", use_container_width=True,
                   type="primary" if ss.page == pg else "secondary"):
