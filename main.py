@@ -2607,7 +2607,41 @@ def community_messages_list(email, b):
         db_update("community_messages", {"id": row["id"]}, {"read_ts": now()})
         row["read_ts"] = now()
     safe_messages = [{"id": row["id"], "text": row["text"], "created_ts": row["created_ts"],
-                      "is_mine": row["sender_email"] == email} for row in rows]
+                      "is_mine": row["sender_email"] == email, "kind": "text"} for row in rows]
+
+    # Calls are rendered in the same chronological stream as chat messages.
+    # Expired ringing calls are finalized here too, so both participants see
+    # a durable missed-call entry even if one of them was offline at timeout.
+    call_rows = db_select("community_calls", {
+        "or": f"(and(caller_email.eq.{email},recipient_email.eq.{peer}),and(caller_email.eq.{peer},recipient_email.eq.{email}))",
+        "select": "id,caller_email,recipient_email,call_type,status,created_ts,updated_ts,answered_ts,ended_ts",
+        "order": "created_ts.asc", "limit": "200"
+    }) or []
+    call_messages = []
+    current_time = now()
+    for call_row in call_rows:
+        if call_row.get("status") == "ringing" and current_time - int(call_row.get("created_ts") or 0) > 60:
+            db_update("community_calls", {"id": call_row["id"], "status": "ringing"}, {
+                "status": "missed", "updated_ts": current_time, "ended_ts": current_time
+            })
+            call_row["status"] = "missed"
+            call_row["updated_ts"] = current_time
+            call_row["ended_ts"] = current_time
+        answered_ts = int(call_row.get("answered_ts") or 0)
+        ended_ts = int(call_row.get("ended_ts") or 0)
+        duration_seconds = max(0, ended_ts - answered_ts) if answered_ts and ended_ts else 0
+        call_messages.append({
+            "id": "call-" + str(call_row["id"]),
+            "kind": "call",
+            "call_id": str(call_row["id"]),
+            "call_type": call_row.get("call_type") or "voice",
+            "call_status": call_row.get("status") or "ended",
+            "created_ts": int(call_row.get("created_ts") or 0),
+            "duration_seconds": duration_seconds,
+            "is_mine": call_row.get("caller_email") == email
+        })
+    safe_messages.extend(call_messages)
+    safe_messages.sort(key=lambda item: (int(item.get("created_ts") or 0), item.get("id") or ""))
     return jsonify(messages=safe_messages)
 
 
