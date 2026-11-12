@@ -2543,6 +2543,25 @@ def community_page():
                 return
             ss.comm_active_call = None
 
+            if status == "ringing":
+                is_incoming = not call.get("is_caller")
+                should_ring = is_incoming or bool(call.get("peer_is_online"))
+                sound_mode = "incoming" if is_incoming else "outgoing"
+                if should_ring:
+                    sound_html = f"""<!doctype html><html><body style="margin:0;font:13px Arial;color:#64748b">
+<button id="sound-enable" style="border:1px solid #cbd5e1;border-radius:9px;padding:7px 11px;background:#fff;color:#334155">Enable call sounds</button>
+<span id="sound-state" style="margin-left:8px">Sound is controlled by your browser.</span>
+<script>
+const callId={json.dumps(str(call_id))}, mode={json.dumps(sound_mode)};
+let ctx=null, timer=null;
+function stopTone(){{if(timer)clearInterval(timer);timer=null;if(ctx){{ctx.close().catch(()=>{{}});ctx=null;}}}}
+function tone(){{if(!ctx)return;const t=ctx.currentTime;[0,0.55].forEach((offset)=>{{const o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.value=mode==="incoming"?880:440;g.gain.setValueAtTime(0.0001,t+offset);g.gain.exponentialRampToValueAtTime(0.13,t+offset+0.04);g.gain.setValueAtTime(0.13,t+offset+0.28);g.gain.exponentialRampToValueAtTime(0.0001,t+offset+0.38);o.connect(g);g.connect(ctx.destination);o.start(t+offset);o.stop(t+offset+0.4);}});}}
+document.getElementById("sound-enable").addEventListener("click",async()=>{{try{{ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();localStorage.setItem("sa_call_sound_enabled","1");document.getElementById("sound-state").textContent="Call sounds enabled";tone();if(timer)clearInterval(timer);timer=setInterval(tone,1800);}}catch(e){{document.getElementById("sound-state").textContent="Sound is unavailable in this browser.";}}}});
+if(localStorage.getItem("sa_call_sound_enabled")==="1"){{try{{ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume().then(()=>{{tone();timer=setInterval(tone,1800);}});}}catch(e){{}}}}
+window.addEventListener("pagehide",stopTone);
+</script></body></html>"""
+                    st.components.v1.html(sound_html, height=42, scrolling=False)
+
             with st.container(border=True):
                 if peer_photo:
                     left, right = st.columns([1, 4], vertical_alignment="center")
@@ -2556,13 +2575,13 @@ def community_page():
                     st.caption(label)
 
                 if status == "ringing" and call.get("is_caller"):
-                    st.info(f"Calling {peer_name}…")
+                    st.info(f"Ringing {peer_name}…" if call.get("peer_is_online") else f"Calling {peer_name}…")
                     if st.button("Cancel call", key=f"comm_cancel_call_{call_id}", use_container_width=True):
                         api("POST", "/community/calls/end", {"call_id": call_id})
                         ss.call_token_cache = None
                         st.rerun()
                 elif status == "ringing":
-                    st.info(f"Incoming {label.lower()}")
+                    st.warning(f"Incoming {label.lower()} from {peer_name}")
                     accept_col, decline_col = st.columns(2)
                     if accept_col.button("Accept", key=f"comm_accept_call_{call_id}", type="primary", use_container_width=True):
                         rc, rd = api("POST", "/community/calls/respond", {"call_id": call_id, "decision": "accept"})
@@ -2578,6 +2597,30 @@ def community_page():
                     st.caption("Call declined." if status == "declined" else ("No answer." if status == "missed" else "Call ended."))
 
         _community_call_panel()
+
+        # In-app activity notifications (likes, comments and call invitations).
+        @st.fragment(run_every=12)
+        def _community_notification_panel():
+            nc, nd = api("POST", "/community/notifications/list", {})
+            if nc != 200:
+                return
+            notifications = nd.get("notifications", [])
+            unread = [n for n in notifications if not n.get("read_ts")]
+            seen = set(ss.get("comm_seen_notification_ids", []))
+            fresh = [n for n in unread if n.get("id") not in seen]
+            for item in fresh:
+                st.toast(item.get("message") or "New community activity", icon="🔔")
+            if notifications:
+                ss.comm_seen_notification_ids = list((seen | {n.get("id") for n in notifications if n.get("id")}))[-100:]
+                with st.expander(f"🔔 Notifications · {len(unread)} unread", expanded=bool(fresh)):
+                    for item in notifications[:8]:
+                        actor = item.get("actor") or {}
+                        label = item.get("message") or "Community activity"
+                        st.markdown(("**New** · " if not item.get("read_ts") else "") + html.escape(label))
+                    if unread and st.button("Mark all as read", key="comm_notifications_read_all"):
+                        api("POST", "/community/notifications/read", {})
+                        st.rerun()
+        _community_notification_panel()
 
         # Full-screen call view: rendered outside the 4-second polling fragment so
         # Streamlit fragment refreshes cannot recreate the LiveKit iframe.
