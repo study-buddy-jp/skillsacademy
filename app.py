@@ -2522,7 +2522,11 @@ def community_page():
                 st.rerun()
             return
         p = pd.get("profile", {}) or {}
-        profile_posts = p.get("posts", []) or []
+        # Profile galleries contain media posts only; legacy text-only posts stay out of the grid.
+        profile_posts = [
+            item for item in (p.get("posts", []) or [])
+            if item.get("media_url") and item.get("media_type") in ("image", "video")
+        ]
         display = p.get("display_name") or p.get("username") or "Community member"
         own_view = bool(own_username and p.get("username") == own_username)
 
@@ -2611,41 +2615,61 @@ def community_page():
 
         st.markdown("### Posts")
         if profile_posts:
-            grid = st.columns(3)
+            grid = st.columns(3, gap="small")
             for i, item in enumerate(profile_posts):
-                tile_text = str(item.get("text", ""))[:90]
                 with grid[i % 3]:
-                    st.markdown(f'<div class="comm-grid-tile"><div style="font-size:11px;color:#a78bfa;font-weight:700">{html.escape(str(item.get("post_type","POST")).upper())}</div><div style="font-size:13px;margin-top:8px">{html.escape(tile_text)}</div></div>', unsafe_allow_html=True)
-                    with st.expander("Open post", expanded=False):
-                        st.write(item.get("text", ""))
-                        if item.get("media_url"):
-                            if item.get("media_type") == "video": st.video(item["media_url"])
-                            else: st.image(item["media_url"], use_container_width=True)
-                        if item.get("skill"): st.caption("🎯 " + item["skill"])
+                    if item.get("media_type") == "video":
+                        st.video(item["media_url"])
+                    else:
+                        st.image(item["media_url"], use_container_width=True)
         else:
-            st.info("No public posts yet.")
+            st.caption("No photo or video posts yet.")
         return
 
-    # Direct-message screens and inbox are opened from profiles or the Messages control.
+    # Dedicated direct-message conversation view.
     if ss.get("comm_chat_username"):
         peer_username = ss.comm_chat_username
-        if st.button("← Back to community", key="comm_chat_back"):
-            ss.comm_chat_username = None
-            st.rerun()
         pc, pd = api("POST", "/community/profile/get", {"username": peer_username})
         peer_profile = pd.get("profile", {}) if pc == 200 else {}
-        st.markdown(f"### Chat with {html.escape(peer_profile.get('display_name') or peer_username)}")
+        peer_name = peer_profile.get("display_name") or peer_username
+        st.markdown("""
+        <style>
+        .dm-shell{border:1px solid rgba(148,163,184,.24);border-radius:18px;overflow:hidden;background:var(--secondary-background-color)}
+        .dm-head{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid rgba(148,163,184,.2)}
+        .dm-head-name{font-weight:800;font-size:16px}.dm-head-handle{font-size:12px;opacity:.65}
+        .dm-thread{padding:16px 12px;min-height:180px}
+        .dm-row{display:flex;margin:9px 0}.dm-row.mine{justify-content:flex-end}
+        .dm-bubble{max-width:78%;padding:10px 13px;border-radius:17px;background:rgba(148,163,184,.16);overflow-wrap:anywhere}
+        .dm-row.mine .dm-bubble{background:#4f46e5;color:white;border-bottom-right-radius:5px}
+        .dm-row:not(.mine) .dm-bubble{border-bottom-left-radius:5px}
+        .dm-time{font-size:10px;opacity:.65;margin-top:5px;text-align:right}
+        </style>
+        """, unsafe_allow_html=True)
+        back_col, heading_col = st.columns([1, 5])
+        if back_col.button("← Back", key="comm_chat_back"):
+            ss.comm_chat_username = None
+            st.rerun()
+        with heading_col:
+            st.markdown(f"**Conversation with {html.escape(peer_name)}**")
+            st.caption(f"@{html.escape(peer_username)}")
         mc, md = api("POST", "/community/messages/list", {"peer_username": peer_username})
-        if mc == 200:
-            for msg in md.get("messages", []):
-                mine = bool(msg.get("is_mine"))
-                st.markdown(("**You**" if mine else f"**@{peer_username}**") + "\n\n" + html.escape(msg.get("text", "")))
-                st.caption(fmt_ts(msg.get("created_ts")))
-        else:
+        messages = md.get("messages", []) if mc == 200 else []
+        if mc != 200:
             st.error(md.get("error", "Could not load messages."))
+        st.markdown('<div class="dm-shell"><div class="dm-thread">', unsafe_allow_html=True)
+        if messages:
+            for msg in messages:
+                mine = bool(msg.get("is_mine"))
+                row_class = "dm-row mine" if mine else "dm-row"
+                body = html.escape(msg.get("text", "")).replace("\\n", "<br>")
+                timestamp = html.escape(fmt_ts(msg.get("created_ts")) or "")
+                st.markdown(f'<div class="{row_class}"><div class="dm-bubble">{body}<div class="dm-time">{timestamp}</div></div></div>', unsafe_allow_html=True)
+        else:
+            st.caption("This is the beginning of your conversation.")
+        st.markdown('</div></div>', unsafe_allow_html=True)
         with st.form("comm_message_form", clear_on_submit=True):
-            message_text = st.text_area("Write a message", max_chars=4000)
-            send_message = st.form_submit_button("Send", type="primary")
+            message_text = st.text_input("Message", max_chars=4000, placeholder="Write a message…", label_visibility="collapsed")
+            send_message = st.form_submit_button("Send ➤", type="primary", use_container_width=True)
         if send_message and message_text.strip():
             sc, sd = api("POST", "/community/messages/send", {"peer_username": peer_username, "text": message_text.strip()})
             if sc == 200: st.rerun()
@@ -2756,7 +2780,7 @@ def community_page():
                 else:
                     st.error(data.get("error", "Could not publish the post."))
 
-            photo_tab, video_tab, text_tab = st.tabs(["📷 Photos", "🎬 Videos", "✍️ Text"])
+            photo_tab, video_tab = st.tabs(["📷 Photos", "🎬 Videos"])
             with photo_tab:
                 with st.form("comm_photo_post_form", clear_on_submit=True):
                     photo_caption = st.text_area("Caption (optional)", max_chars=2000, key="comm_photo_caption")
@@ -2777,15 +2801,7 @@ def community_page():
                         st.warning("Choose a video before publishing.")
                     else:
                         publish_community_post(video_caption, video_file)
-            with text_tab:
-                with st.form("comm_text_post_form", clear_on_submit=True):
-                    text_content = st.text_area("What would you like to share?", max_chars=2000, key="comm_text_content")
-                    text_submit = st.form_submit_button("Publish text", type="primary")
-                if text_submit:
-                    if len(text_content.strip()) < 3:
-                        st.warning("Write at least 3 characters before publishing.")
-                    else:
-                        publish_community_post(text_content)
+
 
     elif own_profile.get("is_private", False):
         st.caption("Your profile is private. Public posting is disabled while this setting is on.")
@@ -2833,8 +2849,11 @@ def community_page():
                 av.image(post["avatar_url"], width=42)
             else:
                 av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
-            if username and av.button("View profile", key=f"comm_avatar_{pid}"):
-                open_profile(username)
+            if username and post.get("avatar_url"):
+                av.image(post["avatar_url"], width=42, on_click=lambda u=username: open_profile(u))
+            elif username:
+                if av.button("👤", key=f"comm_avatar_{pid}", help="Open profile"):
+                    open_profile(username)
             with author_col:
                 if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
                     open_profile(username)
