@@ -149,3 +149,13 @@ CREATE TABLE IF NOT EXISTS public.community_user_follows (
 CREATE INDEX IF NOT EXISTS community_user_follows_following_idx ON public.community_user_follows (following_email, created_ts DESC);
 CREATE INDEX IF NOT EXISTS community_user_follows_follower_idx ON public.community_user_follows (follower_email, created_ts DESC);
 ALTER TABLE public.community_user_follows ENABLE ROW LEVEL SECURITY;
+
+ 
+-- One-way member presence. Online means active within the last 120 seconds.
+CREATE TABLE IF NOT EXISTS public.community_presence (
+    email TEXT PRIMARY KEY,
+    last_seen BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS community_presence_last_seen_idx
+    ON public.community_presence (last_seen DESC);
+ALTER TABLE public.community_presence ENABLE ROW LEVEL SECURITY;
