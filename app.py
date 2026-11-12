@@ -2770,7 +2770,17 @@ def community_page():
                 else:
                     st.error(data.get("error", "Could not publish the post."))
 
-            photo_tab, video_tab = st.tabs(["📷 Photos", "🎬 Videos"])
+            text_tab, photo_tab, video_tab = st.tabs(["✍️ Text", "📷 Photos", "🎬 Videos"])
+            with text_tab:
+                with st.form("comm_text_post_form", clear_on_submit=True):
+                    text_content = st.text_area("What's on your mind?", max_chars=2000, key="comm_text_content")
+                    text_submit = st.form_submit_button("Publish text post", type="primary")
+                if text_submit:
+                    if not text_content.strip():
+                        st.warning("Write something before publishing.")
+                    else:
+                        publish_community_post(text_content)
+
             with photo_tab:
                 with st.form("comm_photo_post_form", clear_on_submit=True):
                     photo_caption = st.text_area("Caption (optional)", max_chars=2000, key="comm_photo_caption")
