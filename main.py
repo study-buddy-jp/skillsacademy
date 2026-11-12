@@ -2046,73 +2046,160 @@ def profile_update(email, b):
 @app.post("/community/stats")
 def community_stats():
     members = len(db_select("users", {"select": "email"}) or [])
-    posts   = len(db_select("posts", {"select": "id"}) or [])
+    posts = len(db_select("community_posts", {"select": "id"}) or [])
     return jsonify(members=members, posts=posts)
+
+
+@app.post("/community/profile/get")
+def community_profile_get():
+    b = body()
+    username = (b.get("username") or "").strip().lstrip("@").lower()
+    if not username:
+        return jsonify(error="Enter a username to view this profile."), 400
+    rows = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,username,display_name,bio,location,website,skills,is_private"})
+    if not rows:
+        return jsonify(error="Profile not found."), 404
+    p = rows[0]
+    viewer = user_email(b) if authorized() else None
+    if p.get("is_private") and viewer != p["email"]:
+        return jsonify(error="This profile is private."), 403
+    p.pop("email", None)
+    return jsonify(profile=p)
+
+
+@app.post("/community/profile/update")
+@need_user
+def community_profile_update(email, b):
+    username = (b.get("username") or "").strip().lstrip("@").lower()
+    if not re.fullmatch(r"[a-z0-9_]{3,24}", username):
+        return jsonify(error="Username must be 3–24 characters using letters, numbers or underscores."), 400
+    existing = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"})
+    if existing and existing[0]["email"] != email:
+        return jsonify(error="That username is already taken."), 409
+    row = {
+        "email": email, "username": username,
+        "display_name": (b.get("display_name") or "")[:80],
+        "bio": (b.get("bio") or "")[:300],
+        "location": (b.get("location") or "")[:100],
+        "website": (b.get("website") or "")[:300],
+        "skills": (b.get("skills") or "")[:300],
+        "is_private": bool(b.get("is_private")),
+        "updated_ts": now(),
+    }
+    current = db_select("community_profiles", {"email": f"eq.{email}", "select": "email"})
+    if current:
+        db_update("community_profiles", {"email": email}, row)
+    else:
+        db_insert("community_profiles", row)
+    return jsonify(ok=True, username=username)
 
 
 @app.post("/community/post")
 @need_user
 def community_post(email, b):
-    text = (b.get("text") or "").strip()
-    if not text or len(text) > 1000:
-        return jsonify(error="Post must be 1–1000 characters."), 400
+    post_text = (b.get("text") or "").strip()
+    if len(post_text) < 3 or len(post_text) > 2000:
+        return jsonify(error="Post must be 3–2,000 characters."), 400
     post_type = b.get("post_type") or "general"
-    if post_type not in ("offer", "need", "general"):
-        post_type = "general"
-    me = db_select("users", {"email": f"eq.{email}", "select": "name,whatsapp"})
-    name = me[0]["name"] if me else email.split("@")[0]
-    wa = (me[0].get("whatsapp") or "") if me else ""
-    row = {
-        "email": email,
-        "name": name,
-        "post_type": post_type,
-        "text": text[:1000],
-        "price": (b.get("price") or "")[:80],
-        "skill": (b.get("skill") or "")[:60],
-        "show_wa": bool(b.get("show_wa")),
-        "whatsapp": wa if b.get("show_wa") else "",
-        "likes": 0,
-        "comments": 0,
-        "ts": now(),
-    }
-    db_insert("posts", row)
+    if post_type not in ("offer", "need", "general", "showcase"):
+        return jsonify(error="Invalid post category."), 400
+    profile = db_select("community_profiles", {"email": f"eq.{email}", "select": "username,display_name,is_private"})
+    if profile and profile[0].get("is_private"):
+        return jsonify(error="Switch your profile to public before publishing to the public feed."), 403
+    user = db_select("users", {"email": f"eq.{email}", "select": "name,whatsapp"})
+    name = (profile[0].get("display_name") if profile else None) or (user[0]["name"] if user else email.split("@")[0])
+    db_insert("community_posts", {
+        "id": uid(), "email": email, "name": name, "post_type": post_type,
+        "text": post_text, "price": (b.get("price") or "")[:80],
+        "skill": (b.get("skill") or "")[:100], "show_wa": False, "whatsapp": "",
+        "created_ts": now(),
+    })
     return jsonify(ok=True)
 
 
 @app.post("/community/list")
 def community_list():
-    params = {"select": "id,name,post_type,text,price,skill,show_wa,whatsapp,likes,comments,ts",
-              "order": "ts.desc", "limit": "30"}
-    post_type = (request.json or {}).get("post_type")
-    if post_type and post_type in ("offer", "need", "general"):
+    b = body()
+    params = {"select": "id,email,name,post_type,text,price,skill,created_ts",
+              "order": "created_ts.desc", "limit": str(min(max(int(b.get("limit", 30)), 1), 50))}
+    post_type = b.get("post_type")
+    if post_type in ("offer", "need", "general", "showcase"):
         params["post_type"] = f"eq.{post_type}"
-    limit = (request.json or {}).get("limit", 30)
-    params["limit"] = str(min(int(limit), 50))
-    posts = db_select("posts", params) or []
-    return jsonify(posts=posts)
+    rows = db_select("community_posts", params) or []
+    viewer = user_email(b) if authorized() else None
+    visible = []
+    for post in rows:
+        profiles = db_select("community_profiles", {"email": f"eq.{post['email']}", "select": "username,display_name,is_private"})
+        profile = profiles[0] if profiles else {}
+        if profile.get("is_private") and profile.get("email") != viewer:
+            continue
+        likes = db_select("community_likes", {"post_id": f"eq.{post['id']}", "select": "email"})
+        comments = db_select("community_comments", {"post_id": f"eq.{post['id']}", "select": "id"})
+        liked = bool(viewer and db_select("community_likes", {"post_id": f"eq.{post['id']}", "email": f"eq.{viewer}", "select": "id"}))
+        saved = bool(viewer and db_select("community_saves", {"post_id": f"eq.{post['id']}", "email": f"eq.{viewer}", "select": "id"}))
+        post.update({"username": profile.get("username", ""), "display_name": profile.get("display_name") or post.get("name"),
+                     "likes": len(likes), "comments": len(comments), "liked_by_me": liked, "saved_by_me": saved})
+        post.pop("email", None)
+        visible.append(post)
+    return jsonify(posts=visible)
 
 
 @app.post("/community/like")
 @need_user
 def community_like(email, b):
-    pid = b.get("post_id")
+    pid = (b.get("post_id") or "").strip()
     if not pid:
-        return jsonify(error="Missing post_id"), 400
-    # Check if already liked
-    liked = db_select("post_likes", {"post_id": f"eq.{pid}", "email": f"eq.{email}", "select": "id"})
+        return jsonify(error="Missing post_id."), 400
+    if not db_select("community_posts", {"id": f"eq.{pid}", "select": "id"}):
+        return jsonify(error="Post not found."), 404
+    liked = db_select("community_likes", {"post_id": f"eq.{pid}", "email": f"eq.{email}", "select": "id"})
     if liked:
-        # Unlike
-        db_delete("post_likes", {"post_id": pid, "email": email})
-        rows = db_select("posts", {"id": f"eq.{pid}", "select": "likes"})
-        cur = rows[0]["likes"] if rows else 0
-        db_update("posts", {"id": pid}, {"likes": max(0, cur - 1)})
+        db_delete("community_likes", {"post_id": pid, "email": email})
         return jsonify(action="unliked")
-    # Like
-    db_insert("post_likes", {"post_id": pid, "email": email, "ts": now()})
-    rows = db_select("posts", {"id": f"eq.{pid}", "select": "likes"})
-    cur = rows[0]["likes"] if rows else 0
-    db_update("posts", {"id": pid}, {"likes": cur + 1})
+    db_insert("community_likes", {"id": uid(), "post_id": pid, "email": email, "created_ts": now()})
     return jsonify(action="liked")
+
+
+@app.post("/community/comment")
+@need_user
+def community_comment(email, b):
+    pid = (b.get("post_id") or "").strip()
+    text = (b.get("text") or "").strip()
+    if not pid or not text or len(text) > 1000:
+        return jsonify(error="A post and a comment of 1–1,000 characters are required."), 400
+    post = db_select("community_posts", {"id": f"eq.{pid}", "select": "id"})
+    if not post:
+        return jsonify(error="Post not found."), 404
+    user = db_select("users", {"email": f"eq.{email}", "select": "name"})
+    profile = db_select("community_profiles", {"email": f"eq.{email}", "select": "display_name"})
+    name = (profile[0].get("display_name") if profile else None) or (user[0]["name"] if user else "Member")
+    db_insert("community_comments", {"id": uid(), "post_id": pid, "email": email, "name": name, "text": text, "created_ts": now()})
+    return jsonify(ok=True)
+
+
+@app.post("/community/comments/list")
+def community_comments_list():
+    pid = (body().get("post_id") or "").strip()
+    if not pid:
+        return jsonify(error="Missing post_id."), 400
+    rows = db_select("community_comments", {"post_id": f"eq.{pid}", "select": "id,name,text,created_ts", "order": "created_ts.asc", "limit": "100"})
+    return jsonify(comments=rows or [])
+
+
+@app.post("/community/save")
+@need_user
+def community_save(email, b):
+    pid = (b.get("post_id") or "").strip()
+    if not pid:
+        return jsonify(error="Missing post_id."), 400
+    if not db_select("community_posts", {"id": f"eq.{pid}", "select": "id"}):
+        return jsonify(error="Post not found."), 404
+    saved = db_select("community_saves", {"post_id": f"eq.{pid}", "email": f"eq.{email}", "select": "id"})
+    if saved:
+        db_delete("community_saves", {"post_id": pid, "email": email})
+        return jsonify(action="unsaved")
+    db_insert("community_saves", {"id": uid(), "post_id": pid, "email": email, "created_ts": now()})
+    return jsonify(action="saved")
 
 
 # ═══════════════════════════════════════════════════════════════════
