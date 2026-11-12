@@ -2523,6 +2523,125 @@ def community_page():
             _community_presence_pulse()
         else:
             api("POST", "/community/presence/heartbeat", {})
+
+        # Call invitations are polled while Community is open, including when the
+        # member is viewing a profile or inbox rather than the active chat.
+        @st.fragment(run_every=4)
+        def _community_call_panel():
+            call_code, call_data = api("POST", "/community/calls/current", {})
+            call = call_data.get("call") if call_code == 200 else None
+            if not call:
+                ss.call_token_cache = None
+                return
+            peer = call.get("peer") or {}
+            peer_name = peer.get("display_name") or peer.get("username") or "Community member"
+            peer_photo = peer.get("avatar_url") or ""
+            call_id = call.get("id")
+            call_type = call.get("call_type", "voice")
+            label = "Video call" if call_type == "video" else "Voice call"
+
+            with st.container(border=True):
+                if peer_photo:
+                    left, right = st.columns([1, 4], vertical_alignment="center")
+                    with left:
+                        st.image(peer_photo, width=76)
+                    with right:
+                        st.markdown(f"**{html.escape(peer_name)}**")
+                        st.caption(f"@{html.escape(peer.get('username') or '')} · {label}")
+                else:
+                    st.markdown(f"**{html.escape(peer_name)}**")
+                    st.caption(label)
+
+                if call.get("status") == "ringing" and call.get("is_caller"):
+                    st.info(f"Calling {peer_name}…")
+                    if st.button("Cancel call", key=f"comm_cancel_call_{call_id}", use_container_width=True):
+                        api("POST", "/community/calls/end", {"call_id": call_id})
+                        ss.call_token_cache = None
+                        st.rerun()
+                elif call.get("status") == "ringing":
+                    st.success(f"Incoming {call_type} call")
+                    accept_col, decline_col = st.columns(2)
+                    if accept_col.button("Accept", key=f"comm_accept_call_{call_id}", type="primary", use_container_width=True):
+                        rc, rd = api("POST", "/community/calls/respond", {"call_id": call_id, "decision": "accept"})
+                        if rc == 200:
+                            st.rerun()
+                        else:
+                            st.error(rd.get("error", "Could not accept this call."))
+                    if decline_col.button("Decline", key=f"comm_decline_call_{call_id}", use_container_width=True):
+                        api("POST", "/community/calls/respond", {"call_id": call_id, "decision": "decline"})
+                        ss.call_token_cache = None
+                        st.rerun()
+                elif call.get("status") == "accepted":
+                    cached = ss.get("call_token_cache") or {}
+                    if cached.get("call_id") != call_id:
+                        tc, td = api("POST", "/community/calls/token", {"call_id": call_id})
+                        if tc != 200:
+                            st.error(td.get("error", "Could not connect this call."))
+                            return
+                        cached = {"call_id": call_id, "url": td["url"], "token": td["token"]}
+                        ss.call_token_cache = cached
+
+                    cfg = json.dumps({"url": cached["url"], "token": cached["token"], "callType": call_type})
+                    call_html = f"""<!doctype html>
+<html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{{box-sizing:border-box}}body{{margin:0;background:#101426;color:#fff;font-family:Arial,sans-serif}}
+#stage{{position:relative;width:100%;height:430px;background:#080b16;border-radius:18px;overflow:hidden}}
+#remote{{width:100%;height:100%;display:flex;align-items:center;justify-content:center;flex-wrap:wrap}}
+#remote video{{width:100%;height:100%;object-fit:contain;background:#080b16}}
+#remote audio{{display:none}}#local{{position:absolute;right:12px;bottom:12px;width:112px;height:150px;border:2px solid #fff;border-radius:12px;overflow:hidden;background:#242b40}}
+#local video{{width:100%;height:100%;object-fit:cover}}#state{{position:absolute;left:14px;top:14px;padding:8px 11px;border-radius:20px;background:#252d46;font-size:13px}}
+#hint{{padding:10px 4px;font-size:13px;color:#c5cbe0}}@media(max-width:520px){{#stage{{height:360px}}#local{{width:84px;height:116px}}}}
+</style></head><body>
+<div id="stage"><div id="remote"></div><div id="local"></div><div id="state">Connecting…</div></div>
+<div id="hint">Keep this screen open while the call is active.</div>
+<script type="module">
+const cfg={cfg};
+const state=document.getElementById("state"), remote=document.getElementById("remote"), local=document.getElementById("local");
+try {{
+ const {{Room,RoomEvent,Track}}=await import("https://cdn.jsdelivr.net/npm/livekit-client@2.15.6/dist/livekit-client.esm.mjs");
+ const room=new Room({{adaptiveStream:true,dynacast:true}});
+ const attach=(track,participant)=>{{
+   const el=track.attach();
+   if(track.kind===Track.Kind.Video) {{
+     if(participant===room.localParticipant) {{el.muted=true;local.appendChild(el);}}
+     else remote.appendChild(el);
+   }} else remote.appendChild(el);
+ }};
+ room.on(RoomEvent.TrackSubscribed,(track,publication,participant)=>attach(track,participant));
+ room.on(RoomEvent.TrackUnsubscribed,(track)=>track.detach().forEach(el=>el.remove()));
+ room.on(RoomEvent.ParticipantConnected,()=>{{state.textContent="Connected";}});
+ room.on(RoomEvent.ParticipantDisconnected,()=>{{state.textContent="The other member left";}});
+ room.on(RoomEvent.Disconnected,()=>{{state.textContent="Call disconnected";}});
+ await room.connect(cfg.url,cfg.token);
+ await room.localParticipant.setMicrophoneEnabled(true);
+ if(cfg.callType==="video") {{
+   const publication=await room.localParticipant.setCameraEnabled(true);
+   if(publication && publication.track) attach(publication.track,room.localParticipant);
+   state.textContent="Video call connected";
+ }} else state.textContent="Voice call connected";
+}} catch(err) {{
+ state.textContent="Could not connect. Check microphone/camera permissions.";
+ document.getElementById("hint").textContent=String(err && err.message || err);
+}}
+</script></body></html>"""
+                    st.components.v1.html(call_html, height=455, scrolling=False)
+                    if st.button("End call", key=f"comm_end_call_{call_id}", type="primary", use_container_width=True):
+                        api("POST", "/community/calls/end", {"call_id": call_id})
+                        ss.call_token_cache = None
+                        st.rerun()
+                elif call.get("status") == "declined":
+                    st.warning(f"{peer_name} declined the call.")
+                    ss.call_token_cache = None
+                elif call.get("status") == "missed":
+                    st.warning("No answer. The call timed out.")
+                    ss.call_token_cache = None
+                elif call.get("status") in ("cancelled", "ended"):
+                    st.caption("Call ended.")
+                    ss.call_token_cache = None
+
+        _community_call_panel()
+
     st.markdown("""
     <style>
     /* Keep Community navigation, back control and profile tightly grouped. */
@@ -2805,11 +2924,25 @@ def community_page():
                 unsafe_allow_html=True
             )
         with header_voice:
-            if st.button(" ", key="comm_voice_call", help="Call"):
-                st.info("Voice calling is a visual control for now; calling service is not connected yet.")
+            if st.button(" ", key="comm_voice_call", help="Start voice call"):
+                call_code, call_result = api("POST", "/community/calls/start", {
+                    "peer_username": peer_username, "call_type": "voice"
+                })
+                if call_code == 200:
+                    ss.call_token_cache = None
+                    st.rerun()
+                else:
+                    st.error(call_result.get("error", "Could not start the voice call."))
         with header_video:
-            if st.button(" ", key="comm_video_call", help="Video call"):
-                st.info("Video calling is a visual control for now; calling service is not connected yet.")
+            if st.button(" ", key="comm_video_call", help="Start video call"):
+                call_code, call_result = api("POST", "/community/calls/start", {
+                    "peer_username": peer_username, "call_type": "video"
+                })
+                if call_code == 200:
+                    ss.call_token_cache = None
+                    st.rerun()
+                else:
+                    st.error(call_result.get("error", "Could not start the video call."))
 
         mc, md = api("POST", "/community/messages/list", {"peer_username": peer_username})
         messages = md.get("messages", []) if mc == 200 else []
