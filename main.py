@@ -2627,6 +2627,8 @@ def community_messages_list(email, b):
             call_row["status"] = "missed"
             call_row["updated_ts"] = current_time
             call_row["ended_ts"] = current_time
+        if call_row.get("status") in ("ringing", "accepted"):
+            continue
         answered_ts = int(call_row.get("answered_ts") or 0)
         ended_ts = int(call_row.get("ended_ts") or 0)
         duration_seconds = max(0, ended_ts - answered_ts) if answered_ts and ended_ts else 0
