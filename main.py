@@ -34,7 +34,10 @@ STORE_NUMBER = env("DARAJA_STORE_NUMBER")   # head office number (BusinessShortC
 TILL_NUMBER = env("DARAJA_TILL_NUMBER")     # your Buy Goods till (PartyB)
 PASSKEY = env("DARAJA_PASSKEY")
 CALLBACK_TOKEN = env("CALLBACK_TOKEN")      # long random text, part of the callback address
-APP_TOKEN = env("APP_TOKEN")                # shared secret between this service and the app
+APP_TOKEN = env("APP_TOKEN")
+LIVEKIT_URL = env("LIVEKIT_URL").rstrip("/")
+LIVEKIT_API_KEY = env("LIVEKIT_API_KEY")
+LIVEKIT_API_SECRET = env("LIVEKIT_API_SECRET")                # shared secret between this service and the app
 PUBLIC_URL = env("PUBLIC_URL").rstrip("/")  # e.g. https://skills-pay.onrender.com
 DARAJA = env("DARAJA_BASE", "https://api.safaricom.co.ke")
 TEST_AMOUNT = env("TEST_AMOUNT")            # set to 1 ONLY while testing; remove afterwards
@@ -2555,6 +2558,178 @@ def community_messages_send(email, b):
     }
     db_insert("community_messages", row)
     return jsonify(ok=True, message=row)
+
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  PRIVATE COMMUNITY CALLS (LiveKit)
+# ═══════════════════════════════════════════════════════════════════
+
+def _call_peer_profile(email):
+    rows = db_select("community_profiles", {
+        "email": f"eq.{email}",
+        "select": "username,display_name,avatar_url"
+    }) or []
+    return rows[0] if rows else {}
+
+
+def _call_public_row(row, viewer):
+    caller = _call_peer_profile(row["caller_email"])
+    recipient = _call_peer_profile(row["recipient_email"])
+    peer = recipient if viewer == row["caller_email"] else caller
+    return {
+        "id": row["id"], "status": row["status"], "call_type": row["call_type"],
+        "room_name": row["room_name"], "created_ts": row["created_ts"],
+        "is_caller": viewer == row["caller_email"],
+        "peer": {
+            "username": peer.get("username", ""),
+            "display_name": peer.get("display_name") or peer.get("username") or "Community member",
+            "avatar_url": peer.get("avatar_url") or ""
+        }
+    }
+
+
+@app.post("/community/calls/start")
+@need_user
+def community_calls_start(email, b):
+    if not (LIVEKIT_URL and LIVEKIT_API_KEY and LIVEKIT_API_SECRET):
+        return jsonify(error="In-app calling is not fully configured on the server yet."), 503
+    username = (b.get("peer_username") or "").strip().lstrip("@").lower()
+    call_type = (b.get("call_type") or "").strip().lower()
+    if call_type not in ("voice", "video"):
+        return jsonify(error="Choose a voice or video call."), 400
+    target = db_select("community_profiles", {
+        "username": f"eq.{username}",
+        "select": "email,username,display_name,avatar_url,is_private"
+    }) if username else []
+    if not target or target[0]["email"] == email:
+        return jsonify(error="Choose a valid community member."), 400
+    peer = target[0]
+    if peer.get("is_private"):
+        # A private profile can only be called by an existing follower.
+        follows = db_select("community_user_follows", {
+            "follower_email": f"eq.{email}", "following_email": f"eq.{peer['email']}",
+            "select": "follower_email"
+        }) or []
+        if not follows:
+            return jsonify(error="You cannot call this private profile unless they follow you."), 403
+    active = db_select("community_calls", {
+        "or": f"(and(caller_email.eq.{email},status.in.(ringing,accepted)),and(recipient_email.eq.{email},status.in.(ringing,accepted)))",
+        "select": "id", "limit": "1"
+    }) or []
+    if active:
+        return jsonify(error="You already have an active call."), 409
+    peer_active = db_select("community_calls", {
+        "or": f"(and(caller_email.eq.{peer['email']},status.in.(ringing,accepted)),and(recipient_email.eq.{peer['email']},status.in.(ringing,accepted)))",
+        "select": "id", "limit": "1"
+    }) or []
+    if peer_active:
+        return jsonify(error="This member is already in another call."), 409
+    call_id = uid()
+    room_name = "skills-academy-" + uuid.uuid4().hex
+    row = {
+        "id": call_id, "caller_email": email, "recipient_email": peer["email"],
+        "room_name": room_name, "call_type": call_type, "status": "ringing",
+        "created_ts": now(), "updated_ts": now(), "answered_ts": None, "ended_ts": None
+    }
+    db_insert("community_calls", row)
+    return jsonify(ok=True, call=_call_public_row(row, email))
+
+
+@app.post("/community/calls/current")
+@need_user
+def community_calls_current(email, b):
+    rows = db_select("community_calls", {
+        "or": f"(caller_email.eq.{email},recipient_email.eq.{email})",
+        "status": "in.(ringing,accepted)",
+        "select": "id,caller_email,recipient_email,room_name,call_type,status,created_ts,answered_ts",
+        "order": "created_ts.desc", "limit": "1"
+    }) or []
+    if not rows:
+        return jsonify(call=None)
+    row = rows[0]
+    if row["status"] == "ringing" and now() - int(row["created_ts"]) > 60:
+        db_update("community_calls", {"id": row["id"], "status": "ringing"},
+                  {"status": "missed", "updated_ts": now(), "ended_ts": now()})
+        return jsonify(call=None)
+    return jsonify(call=_call_public_row(row, email))
+
+
+@app.post("/community/calls/respond")
+@need_user
+def community_calls_respond(email, b):
+    call_id = (b.get("call_id") or "").strip()
+    decision = (b.get("decision") or "").strip().lower()
+    if decision not in ("accept", "decline") or not call_id:
+        return jsonify(error="Invalid call response."), 400
+    rows = db_select("community_calls", {
+        "id": f"eq.{call_id}", "recipient_email": f"eq.{email}",
+        "status": "eq.ringing",
+        "select": "id,created_ts"
+    }) or []
+    if not rows:
+        return jsonify(error="This call is no longer available."), 404
+    if now() - int(rows[0]["created_ts"]) > 60:
+        db_update("community_calls", {"id": call_id}, {"status": "missed", "updated_ts": now(), "ended_ts": now()})
+        return jsonify(error="This call has expired."), 410
+    new_status = "accepted" if decision == "accept" else "declined"
+    fields = {"status": new_status, "updated_ts": now()}
+    if decision == "accept":
+        fields["answered_ts"] = now()
+    else:
+        fields["ended_ts"] = now()
+    db_update("community_calls", {"id": call_id, "recipient_email": email, "status": "ringing"}, fields)
+    return jsonify(ok=True, status=new_status)
+
+
+@app.post("/community/calls/end")
+@need_user
+def community_calls_end(email, b):
+    call_id = (b.get("call_id") or "").strip()
+    rows = db_select("community_calls", {
+        "id": f"eq.{call_id}",
+        "or": f"(caller_email.eq.{email},recipient_email.eq.{email})",
+        "status": "in.(ringing,accepted)",
+        "select": "id,caller_email"
+    }) if call_id else []
+    if not rows:
+        return jsonify(ok=True, status="ended")
+    status = "cancelled" if rows[0]["caller_email"] == email and rows[0].get("status") == "ringing" else "ended"
+    db_update("community_calls", {"id": call_id}, {"status": status, "updated_ts": now(), "ended_ts": now()})
+    return jsonify(ok=True, status=status)
+
+
+@app.post("/community/calls/token")
+@need_user
+def community_calls_token(email, b):
+    call_id = (b.get("call_id") or "").strip()
+    rows = db_select("community_calls", {
+        "id": f"eq.{call_id}",
+        "or": f"(caller_email.eq.{email},recipient_email.eq.{email})",
+        "status": "eq.accepted",
+        "select": "id,room_name,call_type,caller_email,recipient_email"
+    }) if call_id else []
+    if not rows:
+        return jsonify(error="The call is not active or you are not a participant."), 403
+    try:
+        from livekit import api as livekit_api
+        profile = _call_peer_profile(email)
+        identity = "member-" + hashlib.sha256(email.encode("utf-8")).hexdigest()[:24]
+        token = (
+            livekit_api.AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+            .with_identity(identity)
+            .with_name(profile.get("display_name") or profile.get("username") or "Skills Academy member")
+            .with_ttl(timedelta(minutes=60))
+            .with_grants(livekit_api.VideoGrants(
+                room_join=True, room=rows[0]["room_name"],
+                can_publish=True, can_subscribe=True, can_publish_data=True
+            ))
+            .to_jwt()
+        )
+        return jsonify(url=LIVEKIT_URL, token=token, call_type=rows[0]["call_type"])
+    except Exception:
+        app.logger.exception("Could not issue LiveKit call token")
+        return jsonify(error="Could not prepare the call connection. Please try again."), 503
 
 
 # ═══════════════════════════════════════════════════════════════════
