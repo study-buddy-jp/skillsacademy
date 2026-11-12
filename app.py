@@ -3301,6 +3301,117 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+# Global visual system: consistent spacing, surfaces, typography and responsive navigation.
+st.markdown("""
+<style>
+:root {
+  --sa-accent: #4f46e5;
+  --sa-accent-2: #7c3aed;
+  --sa-border: rgba(148,163,184,.22);
+  --sa-surface: rgba(148,163,184,.045);
+}
+.stApp {
+  background:
+    radial-gradient(ellipse at 8% 0%, rgba(99,102,241,.075), transparent 34%),
+    radial-gradient(ellipse at 95% 12%, rgba(124,58,237,.055), transparent 30%),
+    var(--background-color);
+}
+.block-container {
+  max-width: 1180px;
+  padding-top: 1.25rem;
+  padding-bottom: 3rem;
+}
+.topbar {
+  border: 1px solid var(--sa-border);
+  border-radius: 16px;
+  padding: 10px 16px;
+  margin: 0 0 14px;
+  background: var(--secondary-background-color);
+  box-shadow: 0 5px 20px rgba(15,23,42,.045);
+}
+h1, h2, h3 {
+  letter-spacing: -.025em;
+  font-weight: 800 !important;
+}
+h1 { line-height: 1.15 !important; }
+[data-testid="stCaptionContainer"] {
+  line-height: 1.55;
+}
+div[data-testid="stVerticalBlockBorderWrapper"] {
+  border-radius: 16px;
+  border-color: var(--sa-border);
+}
+div[data-testid="stMetric"] {
+  border: 1px solid var(--sa-border);
+  border-radius: 14px;
+  padding: 13px 15px;
+  background: var(--sa-surface);
+}
+div[data-testid="stMetricValue"] {
+  font-weight: 850;
+  letter-spacing: -.03em;
+}
+div[data-testid="stForm"] {
+  border: 1px solid var(--sa-border);
+  border-radius: 16px;
+  padding: 16px;
+  background: var(--sa-surface);
+}
+div[data-testid="stExpander"] {
+  border: 1px solid var(--sa-border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+div.stButton > button, div.stDownloadButton > button {
+  min-height: 42px;
+  border-radius: 12px;
+  font-weight: 700;
+  transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease;
+}
+div.stButton > button:hover, div.stDownloadButton > button:hover {
+  border-color: rgba(99,102,241,.65);
+  box-shadow: 0 5px 16px rgba(79,70,229,.10);
+  transform: translateY(-1px);
+}
+div.stButton > button[kind="primary"] {
+  border: 1px solid transparent;
+  box-shadow: 0 5px 15px rgba(79,70,229,.17);
+}
+div[data-testid="stTabs"] button {
+  font-weight: 700;
+}
+input, textarea, div[data-baseweb="select"] > div {
+  border-radius: 10px !important;
+}
+hr {
+  border-color: var(--sa-border);
+  margin: 1.25rem 0;
+}
+@media (max-width: 700px) {
+  .block-container {
+    padding-left: 1rem;
+    padding-right: 1rem;
+    padding-top: .75rem;
+  }
+  .topbar {
+    border-radius: 13px;
+    padding: 8px 11px;
+  }
+  div.stButton > button {
+    min-height: 40px;
+    font-size: .88rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
+</style>
+""", unsafe_allow_html=True)
+
 nav = [("home", "🏠"), ("skills", "📚"), ("community", "🌍"), ("jobs", "💼"), ("affiliate", "💸"),
        ("account", f"👤" if signed_in() else "👤")]
 if signed_in() and ss.me.get("is_admin"):
