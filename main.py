@@ -2073,8 +2073,8 @@ def community_profile_get():
         return jsonify(error="This profile is private."), 403
     author_email = p["email"]
     posts = db_select("community_posts", {"email": f"eq.{author_email}", "select": "id,post_type,text,skill,media_url,media_type,created_ts", "order": "created_ts.desc", "limit": "50"}) or []
-    followers = db_all("community_follows", {"following_email": f"eq.{author_email}", "select": "follower_email"}) or []
-    following = db_all("community_follows", {"follower_email": f"eq.{author_email}", "select": "following_email"}) or []
+    followers = db_all("community_user_follows", {"following_email": f"eq.{author_email}", "select": "follower_email"}) or []
+    following = db_all("community_user_follows", {"follower_email": f"eq.{author_email}", "select": "following_email"}) or []
     p["followers_count"] = len(followers)
     p["following_count"] = len(following)
     p["is_following"] = bool(viewer and viewer != author_email and any(x["follower_email"] == viewer for x in followers))
@@ -2303,6 +2303,31 @@ def community_save(email, b):
 
 
 
+
+@app.post("/community/user-follow")
+@need_user
+def community_user_follow(email, b):
+    """Toggle an independent one-way follow; friend requests remain separate."""
+    username = (b.get("username") or "").strip().lstrip("@").lower()
+    if not username:
+        return jsonify(error="Missing username."), 400
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,username"})
+    if not target:
+        return jsonify(error="Profile not found."), 404
+    target_email = target[0]["email"]
+    if target_email == email:
+        return jsonify(error="You cannot follow yourself."), 400
+    filters = {"follower_email": f"eq.{email}", "following_email": f"eq.{target_email}", "select": "follower_email"}
+    existing = db_select("community_user_follows", filters) or []
+    if existing:
+        db_delete("community_user_follows", {"follower_email": email, "following_email": target_email})
+        action, is_following = "unfollowed", False
+    else:
+        db_insert("community_user_follows", {"follower_email": email, "following_email": target_email, "created_ts": now()})
+        action, is_following = "followed", True
+    follower_count = len(db_all("community_user_follows", {"following_email": f"eq.{target_email}", "select": "follower_email"}) or [])
+    following_count = len(db_all("community_user_follows", {"follower_email": f"eq.{email}", "select": "following_email"}) or [])
+    return jsonify(ok=True, action=action, is_following=is_following, target_followers_count=follower_count, my_following_count=following_count)
 
 @app.post("/community/follow")
 @need_user
