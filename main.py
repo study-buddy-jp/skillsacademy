@@ -2032,7 +2032,7 @@ def admin_video_delete(email, b):
 # ═══════════════════════════════════════════════════════════════════
 
 @app.post("/profile/update")
-@need_auth
+@need_user
 def profile_update(email, b):
     wa = (b.get("whatsapp") or "").strip()[:20]
     db_update("users", {"email": email}, {"whatsapp": wa})
@@ -2051,7 +2051,7 @@ def community_stats():
 
 
 @app.post("/community/post")
-@need_auth
+@need_user
 def community_post(email, b):
     text = (b.get("text") or "").strip()
     if not text or len(text) > 1000:
@@ -2093,7 +2093,7 @@ def community_list():
 
 
 @app.post("/community/like")
-@need_auth
+@need_user
 def community_like(email, b):
     pid = b.get("post_id")
     if not pid:
@@ -2120,7 +2120,7 @@ def community_like(email, b):
 # ═══════════════════════════════════════════════════════════════════
 
 @app.post("/affiliate/post")
-@need_auth
+@need_user
 def affiliate_post(email, b):
     title = (b.get("title") or "").strip()[:120]
     desc  = (b.get("description") or "").strip()[:500]
@@ -2156,7 +2156,7 @@ def affiliate_list():
 
 
 @app.post("/affiliate/apply")
-@need_auth
+@need_user
 def affiliate_apply(email, b):
     pid = b.get("product_id")
     if not pid:
