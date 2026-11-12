@@ -3925,7 +3925,7 @@ document.getElementById("sound-enable").addEventListener("click",async()=>{{try{
 if(localStorage.getItem("sa_call_sound_enabled")==="1"){{try{{ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume().then(()=>{{tone();timer=setInterval(tone,1800);}});}}catch(e){{}}}}
 window.addEventListener("pagehide",stopTone);
 </script></body></html>"""
-                st.components.v1.html(sound_html, height=42, scrolling=False)
+                st.components.v1.html(sound_html, height=42, scrolling=False, key="comm_call_sound")
 
         with st.container(border=True):
             if peer_photo:
