@@ -2510,6 +2510,10 @@ def community_page():
             api("POST", "/community/presence/heartbeat", {})
     st.markdown("""
     <style>
+    /* Tighten the gap between the global navigation and Community/profile content. */
+    .main .block-container{padding-top:.45rem!important}
+    div[data-testid="stAppViewBlockContainer"]{padding-top:.45rem!important}
+    .comm-profile-screen{margin:0!important;padding:0!important;height:0!important}
     .comm-hero{position:relative;overflow:hidden;background:linear-gradient(120deg,#101a35 0%,#263b79 58%,#6842b8 100%);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:26px 28px;margin:4px 0 18px;color:#fff;box-shadow:0 14px 38px rgba(30,41,90,.18)}
     .comm-hero:after{content:"";position:absolute;width:230px;height:230px;border:1px solid rgba(255,255,255,.12);border-radius:50%;right:-65px;top:-110px;box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 58px rgba(255,255,255,.025)}
     .comm-kicker{font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#c7d2fe;margin-bottom:7px}
