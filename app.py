@@ -1680,6 +1680,47 @@ def why_box(compact=False):
     .why-title{font-size:.95rem;font-weight:800;color:#f1f5f9;margin-bottom:6px;}
     .why-desc{font-size:.78rem;color:#94a3b8;line-height:1.5;}
     .why-heading{text-align:center;font-size:1.2rem;font-weight:800;color:#f1f5f9;margin:16px 0 10px 0;}
+
+    /* Dedicated member profile and conversation screens */
+    .main:has(.comm-profile-screen) .comm-hero,
+    .main:has(.comm-chat-screen) .comm-hero{display:none!important}
+    .main:has(.comm-profile-screen) .block-container,
+    .main:has(.comm-chat-screen) .block-container{max-width:1120px;padding-top:1.1rem;padding-bottom:3rem}
+    .comm-profile-screen,.comm-chat-screen{height:1px;overflow:hidden}
+    .comm-profile-cover{min-height:150px;padding:30px 26px 22px}
+    .comm-profile-summary{position:relative;margin:-2px 0 18px;padding:0 22px 20px;border:1px solid rgba(148,163,184,.2);border-top:0;border-radius:0 0 22px 22px;background:var(--secondary-background-color,rgba(15,23,42,.025))}
+    .comm-profile-identity{display:flex;align-items:flex-end;gap:17px;margin-top:-48px;position:relative;z-index:2}
+    .comm-profile-avatar{width:104px;height:104px;flex:0 0 104px;object-fit:cover;border-radius:26px;border:5px solid var(--background-color,#fff);box-shadow:0 8px 24px rgba(0,0,0,.18)}
+    .comm-profile-avatar-fallback{width:104px;height:104px;flex:0 0 104px;border-radius:26px;border:5px solid var(--background-color,#fff);display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff;font-size:30px;font-weight:900;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+    .comm-profile-meta{padding:0 0 7px;min-width:0}
+    .comm-profile-meta .comm-name{font-size:clamp(21px,3vw,28px);line-height:1.1}
+    .comm-profile-bio{font-size:14px;line-height:1.65;margin:18px 0 12px;max-width:760px;overflow-wrap:anywhere}
+    .comm-profile-links{display:flex;flex-wrap:wrap;gap:12px;color:#8b93a7;font-size:12px}
+    .comm-profile-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0 4px}
+    .comm-profile-stats .comm-stat{padding:13px 8px}
+    .comm-profile-actions{margin:12px 0 22px}
+    .comm-gallery-title{font-size:19px;margin:24px 0 12px}
+    .comm-profile-screen~* .stImage img{border-radius:12px}
+    .comm-chat-top{display:flex;align-items:center;gap:12px;padding:15px 17px;border-radius:20px;background:linear-gradient(115deg,#111a35,#293b76 62%,#563b87);color:#fff;margin:8px 0 12px;box-shadow:0 12px 30px rgba(24,31,70,.18)}
+    .comm-chat-top .comm-chat-avatar,.comm-chat-top .comm-chat-avatar-fallback{width:54px;height:54px;flex:0 0 54px;border-radius:18px}
+    .comm-chat-actions{display:flex;justify-content:flex-end;gap:8px}
+    .comm-chat-actions div[data-testid="stButton"] button{min-height:42px;border-radius:14px;background:rgba(99,102,241,.1);border:1px solid rgba(129,140,248,.25)}
+    .comm-chat-shell{min-height:280px;padding:16px 14px;border-radius:20px}
+    .comm-chat-bubble{width:fit-content;max-width:min(78%,520px);padding:12px 15px;border-radius:18px;margin:9px 0;box-shadow:0 3px 12px rgba(15,23,42,.05)}
+    .comm-chat-mine{margin-left:auto}
+    .comm-chat-theirs{margin-right:auto}
+    @media(max-width:640px){
+      .main:has(.comm-profile-screen) .block-container,.main:has(.comm-chat-screen) .block-container{padding-left:12px;padding-right:12px}
+      .comm-profile-cover{min-height:132px;padding:23px 18px 18px}
+      .comm-profile-summary{padding:0 14px 16px}
+      .comm-profile-identity{gap:11px;margin-top:-39px;align-items:flex-end}
+      .comm-profile-avatar,.comm-profile-avatar-fallback{width:82px;height:82px;flex-basis:82px;border-radius:22px;font-size:24px}
+      .comm-profile-meta .comm-name{font-size:20px}
+      .comm-profile-stats{gap:6px}
+      .comm-profile-stats .comm-stat{padding:10px 3px}
+      .comm-chat-top{padding:12px;border-radius:16px}
+      .comm-chat-bubble{max-width:88%}
+    }
     </style>
     <div class="why-heading">🚀 This is where your income journey begins</div>
     """, unsafe_allow_html=True)
@@ -2554,27 +2595,32 @@ def community_page():
             ss.comm_edit_profile = True
             st.rerun()
 
-        st.markdown(f'<div class="comm-profile-cover"><div class="comm-profile-kicker">Skills Academy · Member profile</div><div class="comm-profile-title">{html.escape(display)}</div><div class="comm-profile-sub">@{html.escape(p.get("username", ""))} · {len(profile_posts)} photos & videos</div></div>', unsafe_allow_html=True)
-        st.markdown('<div class="comm-profile">', unsafe_allow_html=True)
-        av, details = st.columns([1, 3])
-        if p.get("avatar_url"):
-            av.image(p["avatar_url"], width=76)
-        else:
-            av.markdown(f'<div class="comm-avatar">{html.escape(initials(display))}</div>', unsafe_allow_html=True)
-        with details:
-            status_class = "online" if p.get("is_online") else "offline"
-            status_label = "Online" if p.get("is_online") else "Offline"
-            st.markdown(f'<div class="comm-name">{html.escape(display)}</div><div class="comm-handle">@{html.escape(p.get("username", ""))}</div><div class="comm-presence"><span class="comm-presence-dot {status_class}"></span>{status_label}</div>', unsafe_allow_html=True)
-            bio = p.get("bio") or ""
-            if bio: st.write(bio)
-            if p.get("location"): st.caption("📍 " + str(p["location"]))
-            if p.get("website"): st.markdown(f"[{html.escape(str(p['website']))}]({p['website']})")
-        st.markdown('</div>', unsafe_allow_html=True)
-
-        s1, s2, s3 = st.columns(3)
-        with s1: st.markdown(f'<div class="comm-stat"><strong>{len(profile_posts)}</strong><span>Posts</span></div>', unsafe_allow_html=True)
-        with s2: st.markdown(f'<div class="comm-stat"><strong>{int(p.get("followers_count", 0))}</strong><span>Followers</span></div>', unsafe_allow_html=True)
-        with s3: st.markdown(f'<div class="comm-stat"><strong>{int(p.get("following_count", 0))}</strong><span>Following</span></div>', unsafe_allow_html=True)
+        st.markdown('<div class="comm-profile-screen" aria-hidden="true"></div>', unsafe_allow_html=True)
+        status_class = "online" if p.get("is_online") else "offline"
+        status_label = "Online" if p.get("is_online") else "Offline"
+        avatar_markup = (
+            f'<img class="comm-profile-avatar" src="{html.escape(str(p["avatar_url"]), quote=True)}" alt="Profile photo">'
+            if p.get("avatar_url") else
+            f'<div class="comm-profile-avatar-fallback">{html.escape(initials(display))}</div>'
+        )
+        bio_markup = f'<div class="comm-profile-bio">{html.escape(str(p.get("bio") or ""))}</div>' if p.get("bio") else ""
+        location_markup = f'<span>⌖ {html.escape(str(p.get("location")))}</span>' if p.get("location") else ""
+        website_value = str(p.get("website") or "").strip()
+        website_markup = f'<a href="{html.escape(website_value, quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(website_value)}</a>' if website_value.startswith(("https://", "http://")) else ""
+        st.markdown(
+            f'<div class="comm-profile-cover"><div class="comm-profile-kicker">SKILLS ACADEMY · MEMBER PROFILE</div>'
+            f'<div class="comm-profile-title">{html.escape(display)}</div>'
+            f'<div class="comm-profile-sub">@{html.escape(str(p.get("username", "")))} · Member profile</div></div>'
+            f'<div class="comm-profile-summary"><div class="comm-profile-identity">{avatar_markup}'
+            f'<div class="comm-profile-meta"><div class="comm-name">{html.escape(display)}</div>'
+            f'<div class="comm-handle">@{html.escape(str(p.get("username", "")))}</div>'
+            f'<div class="comm-presence"><span class="comm-presence-dot {status_class}"></span>{status_label}</div></div></div>'
+            f'{bio_markup}<div class="comm-profile-links">{location_markup}{website_markup}</div>'
+            f'<div class="comm-profile-stats"><div class="comm-stat"><strong>{len(profile_posts)}</strong><span>Media</span></div>'
+            f'<div class="comm-stat"><strong>{int(p.get("followers_count", 0))}</strong><span>Followers</span></div>'
+            f'<div class="comm-stat"><strong>{int(p.get("following_count", 0))}</strong><span>Following</span></div></div></div>',
+            unsafe_allow_html=True
+        )
         if not own_view:
             if signed_in():
                 is_following = bool(p.get("is_following"))
@@ -2655,6 +2701,7 @@ def community_page():
                        if peer_profile.get("avatar_url") else
                        f'<div class="comm-chat-avatar-fallback">{html.escape(initials(peer_name))}</div>')
 
+        st.markdown('<div class="comm-chat-screen" aria-hidden="true"></div>', unsafe_allow_html=True)
         if st.button("← Back", key="comm_chat_back", help="Return to the previous screen"):
             return_profile = ss.get("comm_chat_return_profile")
             ss.comm_chat_username = None
@@ -2666,17 +2713,20 @@ def community_page():
             st.rerun()
 
         st.markdown(
-            f'<div class="comm-chat-head">{avatar_html}<div style="flex:1;min-width:0">'
+            f'<div class="comm-chat-top">{avatar_html}<div style="flex:1;min-width:0">'
             f'<div class="comm-chat-name">{html.escape(peer_name)}</div>'
-            f'<div class="comm-chat-handle">@{html.escape(peer_username)} · Direct message</div></div></div>',
+            f'<div class="comm-chat-handle">@{html.escape(peer_username)} · Active conversation</div></div></div>',
             unsafe_allow_html=True
         )
         call_a, call_b, call_c = st.columns([1, 1, 5])
-        if call_a.button("☎", key="comm_voice_call", help="Voice call"):
-            st.info("Voice calling is a visual control for now; calling service is not connected yet.")
-        if call_b.button("▣", key="comm_video_call", help="Video call"):
-            st.info("Video calling is a visual control for now; calling service is not connected yet.")
-        call_c.caption("Private conversation")
+        with call_a:
+            if st.button("☎ Voice", key="comm_voice_call", help="Voice call"):
+                st.info("Voice calling is a visual control for now; calling service is not connected yet.")
+        with call_b:
+            if st.button("▣ Video", key="comm_video_call", help="Video call"):
+                st.info("Video calling is a visual control for now; calling service is not connected yet.")
+        with call_c:
+            st.caption("Private conversation")
 
         mc, md = api("POST", "/community/messages/list", {"peer_username": peer_username})
         messages = md.get("messages", []) if mc == 200 else []
