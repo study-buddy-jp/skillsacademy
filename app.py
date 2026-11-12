@@ -3941,6 +3941,7 @@ if signed_in():
         call_code, call_data = api("POST", "/community/calls/current", {})
         call = call_data.get("call") if call_code == 200 else None
         if not call:
+            st.components.v1.html("<script>try{const a=window.parent.__saCallAudio;if(a&&a.timer){clearInterval(a.timer);a.timer=null;}}</script>", height=0)
             ss.call_token_cache = None
             ss.comm_active_call = None
             return
@@ -3955,6 +3956,9 @@ if signed_in():
             ss.comm_last_finalized_call_id = call_id
             st.rerun()
 
+        # Stop the persistent browser ringtone as soon as a call is no longer ringing.
+        if status != "ringing":
+            st.components.v1.html("<script>try{const a=window.parent.__saCallAudio;if(a&&a.timer){clearInterval(a.timer);a.timer=null;}}</script>", height=0)
         # Keep the polling fragment limited to invitation/status controls.
         # The LiveKit room is rendered by the main app, never inside this fragment.
         if status == "accepted":
