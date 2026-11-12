@@ -2129,7 +2129,7 @@ def community_list():
     viewer = user_email(b) if authorized() else None
     visible = []
     for post in rows:
-        profiles = db_select("community_profiles", {"email": f"eq.{post['email']}", "select": "username,display_name,is_private"})
+        profiles = db_select("community_profiles", {"email": f"eq.{post['email']}", "select": "email,username,display_name,is_private"})
         profile = profiles[0] if profiles else {}
         if profile.get("is_private") and profile.get("email") != viewer:
             continue
