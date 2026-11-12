@@ -2481,14 +2481,16 @@ def community_page():
         with s2: st.markdown(f'<div class="comm-stat"><strong>{int(p.get("followers_count", 0))}</strong><span>Followers</span></div>', unsafe_allow_html=True)
         with s3: st.markdown(f'<div class="comm-stat"><strong>{int(p.get("following_count", 0))}</strong><span>Following</span></div>', unsafe_allow_html=True)
         if not own_view:
-            fcol, mcol = st.columns(2)
-            if fcol.button("Following" if p.get("is_following") else "＋ Follow", key=f"comm_follow_{viewing}", type="primary" if not p.get("is_following") else "secondary", use_container_width=True):
-                fc, fd = api("POST", "/community/follow", {"username": viewing})
-                if fc == 200: st.rerun()
-                else: st.error(fd.get("error", "Could not update follow status."))
-            if mcol.button("Message", key=f"comm_message_{viewing}", use_container_width=True):
+            # Keep messaging clearly visible and independent of the follow action.
+            if st.button("✉ Message member", key=f"comm_message_{viewing}", use_container_width=True):
                 ss.comm_chat_username = viewing
                 st.rerun()
+            if st.button("✓ Following" if p.get("is_following") else "＋ Follow", key=f"comm_follow_{viewing}", type="primary" if not p.get("is_following") else "secondary", use_container_width=True):
+                fc, fd = api("POST", "/community/follow", {"username": viewing})
+                if fc == 200:
+                    st.rerun()
+                else:
+                    st.error(fd.get("error", "Could not update follow status."))
         if p.get("skills"): st.markdown("**Skills**  ·  " + str(p["skills"]))
 
         if own_view and (ss.get("comm_edit_profile") or not own_profile.get("username")):
