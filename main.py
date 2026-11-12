@@ -2173,13 +2173,13 @@ def community_post(email, b):
     post_text = (b.get("text") or "").strip()
     media_url = (b.get("media_url") or "").strip()
     media_type = (b.get("media_type") or "").strip().lower()
-    if not media_url:
-        return jsonify(error="Community posts must include a photo or video."), 400
     if len(post_text) > 2000:
-        return jsonify(error="Caption must be 2,000 characters or fewer."), 400
+        return jsonify(error="Post text or caption must be 2,000 characters or fewer."), 400
     public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
-    if not media_url.startswith(public_prefix) or media_type not in ("image", "video"):
-        return jsonify(error="Invalid community media attachment.")
+    if media_url and (not media_url.startswith(public_prefix) or media_type not in ("image", "video")):
+        return jsonify(error="Invalid community media attachment."), 400
+    if not media_url:
+        media_type = ""
     post_type = b.get("post_type") or "general"
     if post_type not in ("offer", "need", "general", "showcase"):
         return jsonify(error="Invalid post category."), 400
