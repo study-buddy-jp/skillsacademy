@@ -2571,11 +2571,8 @@ def community_page():
                     st.rerun()
             else:
                 st.info("Sign in to follow or message this member.")
-                if st.button("Sign in to follow", key=f"comm_profile_signin_{viewing}", type="primary"):
+                if st.button("Sign in to continue", key=f"comm_profile_signin_{viewing}", type="primary"):
                     go_account()
-            if st.button("✉ Message member", key=f"comm_message_{viewing}", use_container_width=True):
-                ss.comm_chat_username = viewing
-                st.rerun()
         if p.get("skills"): st.markdown("**Skills**  ·  " + str(p["skills"]))
 
         if own_view and (ss.get("comm_edit_profile") or not own_profile.get("username")):
@@ -2764,35 +2761,63 @@ def community_page():
         st.caption("Share a question or a small win with the community. Someone here may have useful experience.")
 
     with center_col:
-        # Feed composer
+        # Feed composer: separate text, photo and video publishing flows.
         if own_username and not own_profile.get("is_private", False):
             with st.expander("＋ Create a post", expanded=False):
-                with st.form("comm_post_form", clear_on_submit=True):
-                    post_type = st.selectbox("Post category", ["General", "Showcase my skill", "Offer a service", "Looking for help"])
-                    post_text = st.text_area("What would you like to share?", max_chars=2000)
-                    post_skill = st.text_input("Skill or category (optional)")
-                    post_media = st.file_uploader("Attach a photo or video (max 25 MB)", type=["jpg","jpeg","png","webp","mp4","webm","mov"], key="comm_post_media")
-                    submitted = st.form_submit_button("Publish", type="primary")
-                if submitted:
-                    if len(post_text.strip()) < 3 and post_media is None:
-                        st.error("Write at least 3 characters or attach a photo/video.")
+                def publish_community_post(post_text, media_file=None):
+                    media_url, media_type = "", ""
+                    if media_file is not None:
+                        import base64 as _b64
+                        uc, ud = api("POST", "/community/media/upload", {
+                            "file_b64": _b64.b64encode(media_file.getvalue()).decode("ascii"),
+                            "mime_type": media_file.type
+                        })
+                        if uc != 200:
+                            st.error(ud.get("error", "Could not upload the selected media."))
+                            return
+                        media_url, media_type = ud["url"], ud["media_type"]
+                    code, data = api("POST", "/community/post", {
+                        "text": post_text.strip(), "post_type": "general",
+                        "media_url": media_url, "media_type": media_type
+                    })
+                    if code == 200:
+                        ss.comm_feed_offset, ss.comm_posts_cache = 0, []
+                        st.success("Your post is published.")
+                        st.rerun()
                     else:
-                        kinds = {"General":"general", "Showcase my skill":"showcase", "Offer a service":"offer", "Looking for help":"need"}
-                        media_url, media_type = "", ""
-                        if post_media is not None:
-                            import base64 as _b64
-                            uc, ud = api("POST", "/community/media/upload", {"file_b64": _b64.b64encode(post_media.getvalue()).decode("ascii"), "mime_type": post_media.type})
-                            if uc != 200:
-                                st.error(ud.get("error", "Could not upload the selected media."))
-                                st.stop()
-                            media_url, media_type = ud["url"], ud["media_type"]
-                        code, data = api("POST", "/community/post", {"text":post_text.strip(),"post_type":kinds[post_type],"skill":post_skill.strip(),"media_url":media_url,"media_type":media_type})
-                        if code == 200:
-                            ss.comm_feed_offset, ss.comm_posts_cache = 0, []
-                            st.success("Your post is published.")
-                            st.rerun()
+                        st.error(data.get("error", "Could not publish the post."))
+
+                photo_tab, video_tab, text_tab = st.tabs(["📷 Photos", "🎬 Videos", "✍️ Text"])
+                with photo_tab:
+                    with st.form("comm_photo_post_form", clear_on_submit=True):
+                        photo_caption = st.text_area("Caption (optional)", max_chars=2000, key="comm_photo_caption")
+                        photo_file = st.file_uploader("Choose a photo", type=["jpg", "jpeg", "png", "webp"], key="comm_photo_upload")
+                        photo_submit = st.form_submit_button("Publish photo", type="primary")
+                    if photo_submit:
+                        if photo_file is None:
+                            st.warning("Choose a photo before publishing.")
                         else:
-                            st.error(data.get("error", "Could not publish the post."))
+                            publish_community_post(photo_caption, photo_file)
+                with video_tab:
+                    with st.form("comm_video_post_form", clear_on_submit=True):
+                        video_caption = st.text_area("Caption (optional)", max_chars=2000, key="comm_video_caption")
+                        video_file = st.file_uploader("Choose a video (max 25 MB)", type=["mp4", "webm", "mov"], key="comm_video_upload")
+                        video_submit = st.form_submit_button("Publish video", type="primary")
+                    if video_submit:
+                        if video_file is None:
+                            st.warning("Choose a video before publishing.")
+                        else:
+                            publish_community_post(video_caption, video_file)
+                with text_tab:
+                    with st.form("comm_text_post_form", clear_on_submit=True):
+                        text_content = st.text_area("What would you like to share?", max_chars=2000, key="comm_text_content")
+                        text_submit = st.form_submit_button("Publish text", type="primary")
+                    if text_submit:
+                        if len(text_content.strip()) < 3:
+                            st.warning("Write at least 3 characters before publishing.")
+                        else:
+                            publish_community_post(text_content)
+
         elif own_profile.get("is_private", False):
             st.caption("Your profile is private. Public posting is disabled while this setting is on.")
 
