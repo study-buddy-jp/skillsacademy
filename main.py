@@ -2401,6 +2401,48 @@ def affiliate_post(email, b):
         return jsonify(error="Price must be at least KES 100."), 400
     me = db_select("users", {"email": f"eq.{email}", "select": "name"})
     name = me[0]["name"] if me else email.split("@")[0]
+    db_insert("affiliate_products", {
+        "owner_email": email,
+        "owner_name": name,
+        "title": title,
+        "description": desc,
+        "price_kes": price,
+        "payout_kes": price // 2,
+        "link": (b.get("link") or "")[:300],
+        "status": "active",
+        "ts": now(),
+    })
+    return jsonify(ok=True)
+
+
+@app.post("/affiliate/list")
+def affiliate_list():
+    status = (request.json or {}).get("status", "active")
+    products = db_select("affiliate_products",
+                         {"status": f"eq.{status}",
+                          "select": "id,owner_name,title,description,price_kes,payout_kes,link,ts",
+                          "order": "ts.desc"}) or []
+    return jsonify(products=products)
+
+
+@app.post("/affiliate/apply")
+@need_user
+def affiliate_apply(email, b):
+    pid = b.get("product_id")
+    if not pid:
+        return jsonify(error="Missing product_id"), 400
+    prod = db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id,owner_email,title,payout_kes"})
+    if not prod:
+        return jsonify(error="Product not found"), 404
+    p = prod[0]
+    if p["owner_email"] == email:
+        return jsonify(error="You cannot promote your own product."), 400
+    existing = db_select("affiliate_applications",
+                         {"product_id": f"eq.{pid}", "affiliate_email": f"eq.{email}", "select": "id"})
+    if existing:
+        return jsonify(ok=True, payout_kes=p["payout_kes"], already=True)
+    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
+    name = me[0]["name"] if me else email.split("@")[0]
     db_insert("affiliate_applications", {
         "product_id": pid,
         "affiliate_email": email,
