@@ -2068,6 +2068,7 @@ def community_profile_get():
     if not rows:
         return jsonify(error="Profile not found."), 404
     p = rows[0]
+    p["is_online"] = p["email"] in _online_emails([p["email"]])
     viewer = user_email(b) if authorized() else None
     if p.get("is_private") and viewer != p["email"]:
         return jsonify(error="This profile is private."), 403
@@ -2198,6 +2199,29 @@ def community_post(email, b):
     return jsonify(ok=True)
 
 
+@app.post("/community/presence/heartbeat")
+@need_user
+def community_presence_heartbeat(email, b):
+    current = db_select("community_presence", {"email": f"eq.{email}", "select": "email"})
+    if current:
+        db_update("community_presence", {"email": email}, {"last_seen": now()})
+    else:
+        db_insert("community_presence", {"email": email, "last_seen": now()})
+    return jsonify(ok=True)
+
+
+def _online_emails(emails):
+    unique = sorted({e for e in emails if e})
+    if not unique:
+        return set()
+    rows = db_select("community_presence", {
+        "email": "in.(" + ",".join(unique) + ")",
+        "last_seen": "gte." + str(now() - 120),
+        "select": "email"
+    }) or []
+    return {r["email"] for r in rows}
+
+
 @app.post("/community/list")
 def community_list():
     b = body()
@@ -2225,6 +2249,7 @@ def community_list():
     comments = db_select("community_comments", {"post_id": "in.(" + ",".join(post_ids) + ")", "select": "post_id,id"}) if post_ids else []
     saves = db_select("community_saves", {"post_id": "in.(" + ",".join(post_ids) + ")", "select": "post_id,email"}) if post_ids and viewer else []
     profile_by_email = {p["email"]: p for p in profiles}
+    online_emails = _online_emails(emails)
     visible = []
     for post in rows:
         profile = profile_by_email.get(post["email"], {})
@@ -2235,7 +2260,7 @@ def community_list():
         post_comments = [x for x in comments if x["post_id"] == pid]
         post_saves = [x for x in saves if x["post_id"] == pid]
         post.update({"username": profile.get("username", ""), "display_name": profile.get("display_name") or post.get("name"),
-                     "avatar_url": profile.get("avatar_url", ""),
+                     "avatar_url": profile.get("avatar_url", ""), "is_online": post["email"] in online_emails,
                      "likes": len(post_likes), "comments": len(post_comments),
                      "liked_by_me": bool(viewer and any(x["email"] == viewer for x in post_likes)),
                      "saved_by_me": bool(viewer and any(x["email"] == viewer for x in post_saves))})
