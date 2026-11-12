@@ -2442,9 +2442,16 @@ def admin_store():
 
 def community_page():
     """Instagram/TikTok-inspired community feed and member profile screens."""
-    # Keep the signed-in member's presence fresh while they use Community.
+    # Refresh presence in the background while the Community page stays open.
     if signed_in():
-        api("POST", "/community/presence/heartbeat", {})
+        if hasattr(st, "fragment"):
+            @st.fragment(run_every=30)
+            def _community_presence_pulse():
+                if signed_in():
+                    api("POST", "/community/presence/heartbeat", {})
+            _community_presence_pulse()
+        else:
+            api("POST", "/community/presence/heartbeat", {})
     st.markdown("""
     <style>
     .comm-hero{position:relative;overflow:hidden;background:linear-gradient(120deg,#101a35 0%,#263b79 58%,#6842b8 100%);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:26px 28px;margin:4px 0 18px;color:#fff;box-shadow:0 14px 38px rgba(30,41,90,.18)}
