@@ -2770,21 +2770,20 @@ def community_page():
                 ss.comm_show_inbox = True
             st.rerun()
 
-        st.markdown(
-            f'<div class="comm-chat-top">{avatar_html}<div style="flex:1;min-width:0">'
-            f'<div class="comm-chat-name">{html.escape(peer_name)}</div>'
-            f'<div class="comm-chat-handle">@{html.escape(peer_username)} · Active conversation</div></div></div>',
-            unsafe_allow_html=True
-        )
-        call_a, call_b, call_c = st.columns([1, 1, 5])
-        with call_a:
-            if st.button("☎ Voice", key="comm_voice_call", help="Voice call"):
+        header_name, header_voice, header_video = st.columns([7, 0.8, 0.8], vertical_alignment="center")
+        with header_name:
+            st.markdown(
+                f'<div class="comm-chat-top">{avatar_html}<div style="flex:1;min-width:0">'
+                f'<div class="comm-chat-name">{html.escape(peer_name)}</div>'
+                f'<div class="comm-chat-handle">@{html.escape(peer_username)} · Active conversation</div></div></div>',
+                unsafe_allow_html=True
+            )
+        with header_voice:
+            if st.button("☎", key="comm_voice_call", help="Call"):
                 st.info("Voice calling is a visual control for now; calling service is not connected yet.")
-        with call_b:
-            if st.button("▣ Video", key="comm_video_call", help="Video call"):
+        with header_video:
+            if st.button("📹", key="comm_video_call", help="Video call"):
                 st.info("Video calling is a visual control for now; calling service is not connected yet.")
-        with call_c:
-            st.caption("Private conversation")
 
         mc, md = api("POST", "/community/messages/list", {"peer_username": peer_username})
         messages = md.get("messages", []) if mc == 200 else []
