@@ -2445,10 +2445,7 @@ def community_page():
     # Profile screen: opened by tapping an avatar/name, not through a profile tab.
     viewing = ss.get("comm_profile_username")
     if viewing:
-        if viewing == own_username and own_code == 200:
-            pc, pd = 200, {"profile": own_profile}
-        else:
-            pc, pd = api("POST", "/community/profile/get", {"username": viewing})
+        pc, pd = api("POST", "/community/profile/get", {"username": viewing})
         if pc != 200:
             st.warning(pd.get("error", "This profile is private or unavailable."))
             if st.button("← Back to community", key="comm_profile_back_error"):
