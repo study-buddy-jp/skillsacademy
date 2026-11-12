@@ -2646,7 +2646,7 @@ def community_page():
                     ss.comm_chat_return_profile = viewing
                     ss.comm_chat_username = viewing
                     st.rerun()
-                wa_digits = re.sub(r"\\D", "", str(p.get("whatsapp") or ""))
+                wa_digits = re.sub(r"\D", "", str(p.get("whatsapp") or ""))
                 if wa_digits:
                     wa_col.link_button("WhatsApp", f"https://wa.me/{wa_digits}", use_container_width=True)
                 else:
