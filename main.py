@@ -2073,8 +2073,8 @@ def community_profile_get():
         return jsonify(error="This profile is private."), 403
     author_email = p["email"]
     posts = db_select("community_posts", {"email": f"eq.{author_email}", "select": "id,post_type,text,skill,media_url,media_type,created_ts", "order": "created_ts.desc", "limit": "50"}) or []
-    followers = db_select("community_follows", {"following_email": f"eq.{author_email}", "select": "follower_email"}) or []
-    following = db_select("community_follows", {"follower_email": f"eq.{author_email}", "select": "following_email"}) or []
+    followers = db_all("community_follows", {"following_email": f"eq.{author_email}", "select": "follower_email"}) or []
+    following = db_all("community_follows", {"follower_email": f"eq.{author_email}", "select": "following_email"}) or []
     p["followers_count"] = len(followers)
     p["following_count"] = len(following)
     p["is_following"] = bool(viewer and viewer != author_email and any(x["follower_email"] == viewer for x in followers))
@@ -2306,10 +2306,10 @@ def community_follow(email, b):
             "follower_email": email, "following_email": target_email, "created_ts": now()
         })
         action = "followed"
-    followers_count = len(db_select("community_follows", {
+    followers_count = len(db_all("community_follows", {
         "following_email": f"eq.{target_email}", "select": "follower_email"
     }) or [])
-    following_count = len(db_select("community_follows", {
+    following_count = len(db_all("community_follows", {
         "follower_email": f"eq.{target_email}", "select": "following_email"
     }) or [])
     return jsonify(action=action, followers_count=followers_count, following_count=following_count)
@@ -2361,7 +2361,9 @@ def community_messages_list(email, b):
     for row in unread:
         db_update("community_messages", {"id": row["id"]}, {"read_ts": now()})
         row["read_ts"] = now()
-    return jsonify(messages=rows)
+    safe_messages = [{"id": row["id"], "text": row["text"], "created_ts": row["created_ts"],
+                      "is_mine": row["sender_email"] == email} for row in rows]
+    return jsonify(messages=safe_messages)
 
 
 @app.post("/community/messages/send")
