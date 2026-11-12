@@ -620,7 +620,7 @@ def get_client():
 
 client = get_client()
 ss = st.session_state
-for _k, _v in {"open_group": None, "page": "home", "track": None, "bundle": None, "token": None, "me": None,
+for _k, _v in {"open_group": None, "page": "learning", "track": None, "bundle": None, "token": None, "me": None,
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
                "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None,
                "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None, "cert_full": {}, "store": None, "prod_titles": {},
@@ -731,7 +731,7 @@ if not ss.get("restored"):
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
     if _pg in ("skills", "learning", "store", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
-        if _pg in ("learning", "jobs", "admin") and not ss.me:
+        if not ss.me and _pg not in ("learning", "account"):
             _pg = None
         if _pg:
             ss.page, ss.track, ss.bundle = _pg, (_sk if _pg == "skill" else None), (_bd if _pg == "bundle" else None)
@@ -2054,7 +2054,7 @@ def home_page():
                     st.error(d.get("error", "Could not check right now."))
 
 def learning_page():
-    """Central member hub: learning, community conversations and account."""
+    """Member landing hub. Community opens first after sign-in."""
     st.markdown("""
     <div class="learn-hero">
       <div class="learn-kicker">YOUR SKILLS ACADEMY SPACE</div>
@@ -2077,21 +2077,46 @@ def learning_page():
         st.info("Accounts are not connected yet.")
         return
     if not signed_in():
-        st.info("Sign in to access your learning hub, community and account.")
+        st.info("Sign in or create an account to enter Skills Academy.")
         if st.button("Sign in or create account", key="learn_si", type="primary"):
             go_account()
         return
+
     me = ss.me or {}
-    welcome_name = (me.get("name") or "Learner").split()[0]
-    st.markdown(f"### Welcome back, {html.escape(welcome_name)}")
+    welcome_name = (me.get("name") or "Learner").strip().split()[0]
+    local_now = datetime.now(timezone(timedelta(hours=3)))
+    hour = local_now.hour
+    greeting = "Good morning" if 5 <= hour < 12 else ("Good afternoon" if 12 <= hour < 17 else "Good evening")
+    prompts = [
+        "What skill would you like to build today?",
+        "What would you like to learn next?",
+        "Which skill are you ready to make progress in?"
+    ]
+    if not ss.get("welcome_prompt"):
+        ss.welcome_prompt = random.choice(prompts)
+    st.markdown(f"### {greeting}, {html.escape(welcome_name)}")
+    st.caption(ss.welcome_prompt)
+    focus_col, action_col = st.columns([3, 1])
+    with focus_col:
+        focus_skill = st.selectbox("Choose a skill to focus on", ALL_SKILLS, key="welcome_skill_focus")
+    with action_col:
+        st.write("")
+        st.write("")
+        if st.button("Open skill", key="welcome_open_skill", type="primary", use_container_width=True):
+            go("skill", track=focus_skill)
+
     receipt_banner()
-    tab_learn, tab_community, tab_account = st.tabs(["📚 My learning", "🌍 Community & messages", "👤 My account"])
-    with tab_learn:
+    tab_community, tab_learning, tab_my_learning, tab_account = st.tabs([
+        "🌍 Community & messages", "📚 Learning", "🎯 My learning", "👤 My account"
+    ])
+    with tab_community:
+        community_page()
+    with tab_learning:
+        skills_page()
+    with tab_my_learning:
         library_courses()
         st.divider()
         library_downloads()
-    with tab_community:
-        community_page()
     with tab_account:
         account_page()
 
@@ -3433,10 +3458,14 @@ hr {
 </style>
 """, unsafe_allow_html=True)
 
-nav = [("home", "⌂ Home"), ("skills", "▦ Skills"), ("learning", "◉ Learning"),
-       ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace")]
-if signed_in() and ss.me.get("is_admin"):
-    nav.append(("admin", "⚙ Admin"))
+# Unauthenticated visitors are directed to sign-in before accessing app content.
+if signed_in():
+    nav = [("home", "⌂ Home"), ("skills", "▦ Skills"), ("learning", "◉ Learning"),
+           ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace")]
+    if ss.me.get("is_admin"):
+        nav.append(("admin", "⚙ Admin"))
+else:
+    nav = [("learning", "◉ Community"), ("account", "👤 Sign in")]
 for col, (pg, label) in zip(st.columns(len(nav)), nav):
     if col.button(label, key=f"nav_{pg}", use_container_width=True,
                   type="primary" if ss.page == pg else "secondary"):
@@ -3531,6 +3560,9 @@ def protect_content():
     </script>""", height=0)
 
 protect_content()
+# Enforce sign-in before opening any member or learning destination.
+if not signed_in() and ss.page not in ("learning", "account"):
+    ss.page, ss.track, ss.bundle = "learning", None, None
 _sync_address()
 page = ss.page
 if page == "home":
