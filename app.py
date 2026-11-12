@@ -2808,6 +2808,7 @@ def community_page():
                             media_url, media_type = ud["url"], ud["media_type"]
                         code, data = api("POST", "/community/post", {"text":post_text.strip(),"post_type":kinds[post_type],"skill":post_skill.strip(),"media_url":media_url,"media_type":media_type})
                         if code == 200:
+                            ss.comm_feed_offset, ss.comm_posts_cache = 0, []
                             st.success("Your post is published.")
                             st.rerun()
                         else:
@@ -2817,18 +2818,32 @@ def community_page():
 
         feed_filter = ss.get("comm_feed_filter", "all")
         f1, f2 = st.columns(2)
-        if f1.button("For you", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
+        if f1.button("Latest", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
             ss.comm_feed_filter = "all"
+            ss.comm_feed_offset, ss.comm_posts_cache = 0, []
             st.rerun()
         if f2.button("Saved", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
             ss.comm_feed_filter = "saved"
+            ss.comm_feed_offset, ss.comm_posts_cache = 0, []
             st.rerun()
-        code, data = api("POST", "/community/list", {"limit":30, "saved_only":feed_filter == "saved"})
+        if ss.get("comm_feed_cache_filter") != feed_filter:
+            ss.comm_feed_offset = 0
+            ss.comm_posts_cache = []
+            ss.comm_feed_cache_filter = feed_filter
+        feed_offset = int(ss.get("comm_feed_offset", 0))
+        code, data = api("POST", "/community/list", {
+            "limit": 30, "offset": feed_offset, "saved_only": feed_filter == "saved"
+        })
         if code != 200:
             st.error(data.get("error", "Could not load the community feed."))
             return
-        posts = data.get("posts", [])
-        st.markdown("### Community")
+        page_posts = data.get("posts", [])
+        cached = ss.get("comm_posts_cache", [])
+        known_ids = {str(p.get("id")) for p in cached}
+        cached.extend(p for p in page_posts if str(p.get("id")) not in known_ids)
+        ss.comm_posts_cache = cached
+        posts = cached
+        st.markdown("### Latest community posts")
         if not posts:
             st.info("No public posts yet. Be the first to share your work.")
             return
@@ -2885,6 +2900,13 @@ def community_page():
                         if rc == 200: st.rerun()
                         else: st.error(rd.get("error", "Could not add a comment."))
                 st.markdown('</div>', unsafe_allow_html=True)
+
+        if len(page_posts) == 30:
+            if st.button("Load older posts", key="comm_load_older", use_container_width=True):
+                ss.comm_feed_offset = feed_offset + 30
+                st.rerun()
+        elif feed_offset > 0:
+            st.caption("You've reached the end of the community feed.")
 
 def affiliate_page():
     """Affiliate marketplace — business owners post products, users promote for 50/50 split."""
