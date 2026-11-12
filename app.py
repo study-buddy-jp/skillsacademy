@@ -2796,7 +2796,8 @@ def affiliate_page():
             """, unsafe_allow_html=True)
         else:
             for prod in products:
-                pid = prod.get("id", "")                price = prod.get("price_kes", 0)
+                pid = prod.get("id", "")
+                price = prod.get("price_kes", 0)
                 payout = int(price * 0.5) if price else 0
                 st.markdown(f"""
                 <div class="aff-card">
