@@ -106,7 +106,9 @@ function account() {
   const m = S.me;
   return `<h2>Account</h2>${flash()}<div class="card"><b>${esc(m.name)}</b><br><span class="mut">${esc(m.email)}</span></div>
   <div class="card"><label><input type="checkbox" id="t_alerts" data-act="alerts" ${m.alerts ? "checked" : ""}> Email me new freelance job alerts</label>
-  <label><input type="checkbox" id="t_rem" data-act="reminders" ${m.reminders ? "checked" : ""}> Email me study reminders</label></div>${installBox()}
+  <label><input type="checkbox" id="t_rem" data-act="reminders" ${m.reminders ? "checked" : ""}> Email me study reminders</label></div>
+  <div class="card"><b>📞 Incoming call alerts</b><p class="mut">Enable browser notifications so Skills Academy can alert this device when someone calls, even when the app is not open.</p>
+  <button class="btn" data-act="enablepush">Enable call notifications</button><p class="mut" id="pushstatus">Notification permission: ${("Notification" in window) ? Notification.permission : "not supported"}</p></div>${installBox()}
   <button class="btn alt" data-act="signout">Sign out</button>`;
 }
 
@@ -283,6 +285,22 @@ document.addEventListener("click", async e => {
   if (!t) return;
   const a = t.dataset.act;
   if (a === "install" && deferred) { deferred.prompt(); await deferred.userChoice; deferred = null; render(); }
+  else if (a === "enablepush") {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) { S.err = "This browser does not support push notifications. Update Chrome and try again."; render(); return; }
+    if (!S.token) { S.err = "Please sign in first."; render(); return; }
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") { S.err = permission === "denied" ? "Notifications are blocked for this site. Allow them in Chrome site settings, then try again." : "Notification permission was not granted."; render(); return; }
+    const [cfgCode, cfg] = await api("GET", "/community/push/config");
+    if (cfgCode !== 200 || !cfg.public_key) { S.err = "Push notifications are not configured on the server yet."; render(); return; }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) { const raw = atob(cfg.public_key.replace(/-/g, "+").replace(/_/g, "/")); const key = Uint8Array.from(raw, ch => ch.charCodeAt(0)); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
+      const [code, result] = await api("POST", "/community/push/subscribe", { subscription: sub.toJSON() });
+      if (code === 200 && result.ok) S.msg = "Call notifications enabled on this device."; else S.err = result.error || "Could not save this device for call notifications.";
+    } catch (err) { S.err = "Could not enable notifications. Check Chrome site permissions and try again."; }
+    render();
+  }
   else if (a === "home") nav("#/");
   else if (a === "group") nav("#/group/" + t.dataset.i);
   else if (a === "skill" || a === "open") nav("#/skill/" + encodeURIComponent(t.dataset.s));
