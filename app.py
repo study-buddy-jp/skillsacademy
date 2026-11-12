@@ -2475,6 +2475,22 @@ def community_page():
     .comm-presence{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#64748b;margin-top:3px}
     .comm-presence-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#94a3b8;box-shadow:0 0 0 2px rgba(148,163,184,.16)}
     .comm-presence-dot.online{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.16)}
+    .comm-profile-cover{position:relative;overflow:hidden;border-radius:24px;padding:24px 20px 18px;margin:8px 0 14px;background:radial-gradient(circle at 88% 8%,rgba(167,139,250,.42),transparent 34%),linear-gradient(135deg,#10172e 0%,#27366b 55%,#5b3c91 100%);border:1px solid rgba(196,181,253,.25);box-shadow:0 18px 44px rgba(15,23,42,.2);color:#fff}
+    .comm-profile-cover:after{content:"";position:absolute;width:180px;height:180px;border:1px solid rgba(255,255,255,.13);border-radius:50%;right:-55px;bottom:-105px;box-shadow:0 0 0 22px rgba(255,255,255,.035),0 0 0 45px rgba(255,255,255,.025)}
+    .comm-profile-kicker{font-size:10px;letter-spacing:.17em;text-transform:uppercase;font-weight:800;color:#c4b5fd;margin-bottom:8px}
+    .comm-profile-title{font-size:clamp(22px,4vw,30px);font-weight:900;letter-spacing:-.04em;line-height:1.1}
+    .comm-profile-sub{font-size:12px;color:#e0e7ff;margin-top:6px}
+    .comm-chat-shell{border:1px solid rgba(148,163,184,.2);border-radius:22px;padding:12px;background:linear-gradient(160deg,rgba(99,102,241,.075),rgba(148,163,184,.025))}
+    .comm-chat-head{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:17px;background:linear-gradient(120deg,#111a35,#293b76 65%,#563b87);color:white;margin:8px 0 14px}
+    .comm-chat-avatar{width:48px;height:48px;object-fit:cover;border-radius:17px;border:2px solid rgba(196,181,253,.8)}
+    .comm-chat-avatar-fallback{width:48px;height:48px;border-radius:17px;background:linear-gradient(135deg,#8b5cf6,#2563eb);display:flex;align-items:center;justify-content:center;color:white;font-weight:900;font-size:17px}
+    .comm-chat-name{font-weight:850;font-size:15px;line-height:1.2}
+    .comm-chat-handle{font-size:11px;color:#dbeafe;margin-top:4px}
+    .comm-chat-bubble{max-width:82%;padding:11px 14px;border-radius:18px;margin:8px 0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+    .comm-chat-mine{margin-left:auto;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:white;border-bottom-right-radius:5px}
+    .comm-chat-theirs{margin-right:auto;background:rgba(148,163,184,.15);border:1px solid rgba(148,163,184,.18);border-bottom-left-radius:5px}
+    .comm-chat-time{font-size:10px;opacity:.7;margin-top:5px}
+    .comm-gallery-title{font-size:17px;font-weight:850;letter-spacing:-.02em;margin:20px 0 10px}
     div.stButton>button{border-radius:12px;font-weight:700;transition:all .16s ease}
     div.stButton>button:hover{border-color:#818cf8;color:#6366f1;transform:translateY(-1px)}
     div[data-testid="stForm"]{border:1px solid rgba(148,163,184,.2);border-radius:16px;padding:16px;background:rgba(148,163,184,.035)}
@@ -2538,6 +2554,7 @@ def community_page():
             ss.comm_edit_profile = True
             st.rerun()
 
+        st.markdown(f'<div class="comm-profile-cover"><div class="comm-profile-kicker">Skills Academy · Member profile</div><div class="comm-profile-title">{html.escape(display)}</div><div class="comm-profile-sub">@{html.escape(p.get("username", ""))} · {len(profile_posts)} photos & videos</div></div>', unsafe_allow_html=True)
         st.markdown('<div class="comm-profile">', unsafe_allow_html=True)
         av, details = st.columns([1, 3])
         if p.get("avatar_url"):
@@ -2562,15 +2579,17 @@ def community_page():
             if signed_in():
                 is_following = bool(p.get("is_following"))
                 follow_label = "✓ Following" if is_following else "＋ Follow"
-                if st.button(follow_label, key=f"comm_user_follow_{viewing}",
-                             type="secondary" if is_following else "primary",
-                             use_container_width=True):
+                follow_col, message_col = st.columns(2)
+                if follow_col.button(follow_label, key=f"comm_user_follow_{viewing}",
+                                     type="secondary" if is_following else "primary",
+                                     use_container_width=True):
                     fc, fd = api("POST", "/community/user-follow", {"username": viewing})
                     if fc == 200:
                         st.rerun()
                     else:
                         st.error(fd.get("error", "Could not update follow status."))
-                if st.button("✉ Message member", key=f"comm_message_{viewing}", use_container_width=True):
+                if message_col.button("✉ Message", key=f"comm_message_{viewing}", use_container_width=True):
+                    ss.comm_chat_return_profile = viewing
                     ss.comm_chat_username = viewing
                     st.rerun()
             else:
@@ -2613,7 +2632,7 @@ def community_page():
                     else:
                         st.error(sd.get("error", "Could not save your profile."))
 
-        st.markdown("### Posts")
+        st.markdown('<div class="comm-gallery-title">Photos & videos</div>', unsafe_allow_html=True)
         if profile_posts:
             grid = st.columns(3, gap="small")
             for i, item in enumerate(profile_posts):
@@ -2626,44 +2645,59 @@ def community_page():
             st.caption("No photo or video posts yet.")
         return
 
-    # Dedicated direct-message conversation view using Streamlit's native chat layout.
+    # Dedicated, full-screen-style direct-message view.
     if ss.get("comm_chat_username"):
         peer_username = ss.comm_chat_username
         pc, pd = api("POST", "/community/profile/get", {"username": peer_username})
         peer_profile = pd.get("profile", {}) if pc == 200 else {}
         peer_name = peer_profile.get("display_name") or peer_username
+        avatar_html = (f'<img class="comm-chat-avatar" src="{html.escape(peer_profile["avatar_url"], quote=True)}" alt="Profile photo">'
+                       if peer_profile.get("avatar_url") else
+                       f'<div class="comm-chat-avatar-fallback">{html.escape(initials(peer_name))}</div>')
 
-        back_col, avatar_col, heading_col = st.columns([1, 1, 5])
-        if back_col.button("←", key="comm_chat_back", help="Back to messages"):
+        if st.button("← Back", key="comm_chat_back", help="Return to the previous screen"):
+            return_profile = ss.get("comm_chat_return_profile")
             ss.comm_chat_username = None
+            ss.comm_chat_return_profile = None
+            if return_profile:
+                ss.comm_profile_username = return_profile
+            else:
+                ss.comm_show_inbox = True
             st.rerun()
-        if peer_profile.get("avatar_url"):
-            avatar_col.image(peer_profile["avatar_url"], width=46)
-        else:
-            avatar_col.markdown(f'<div class="comm-avatar-small">{html.escape(initials(peer_name))}</div>', unsafe_allow_html=True)
-        with heading_col:
-            st.markdown(f"**{html.escape(peer_name)}**")
-            st.caption(f"@{html.escape(peer_username)}")
 
-        st.divider()
+        st.markdown(
+            f'<div class="comm-chat-head">{avatar_html}<div style="flex:1;min-width:0">'
+            f'<div class="comm-chat-name">{html.escape(peer_name)}</div>'
+            f'<div class="comm-chat-handle">@{html.escape(peer_username)} · Direct message</div></div></div>',
+            unsafe_allow_html=True
+        )
+        call_a, call_b, call_c = st.columns([1, 1, 5])
+        if call_a.button("☎", key="comm_voice_call", help="Voice call"):
+            st.info("Voice calling is a visual control for now; calling service is not connected yet.")
+        if call_b.button("▣", key="comm_video_call", help="Video call"):
+            st.info("Video calling is a visual control for now; calling service is not connected yet.")
+        call_c.caption("Private conversation")
+
         mc, md = api("POST", "/community/messages/list", {"peer_username": peer_username})
         messages = md.get("messages", []) if mc == 200 else []
         if mc != 200:
             st.error(md.get("error", "Could not load messages."))
-        elif not messages:
-            st.info("This is the beginning of your conversation. Send a message to get started.")
         else:
-            for msg in messages:
-                mine = bool(msg.get("is_mine"))
-                with st.chat_message("user" if mine else "assistant"):
-                    st.markdown(msg.get("text", ""))
-                    st.caption(fmt_ts(msg.get("created_ts")))
+            st.markdown('<div class="comm-chat-shell">', unsafe_allow_html=True)
+            if not messages:
+                st.markdown('<div style="text-align:center;padding:34px 10px;color:#8b93a7"><div style="font-size:30px">✦</div><strong>Start the conversation</strong><div style="font-size:12px;margin-top:5px">Send a message to connect.</div></div>', unsafe_allow_html=True)
+            else:
+                for msg in messages:
+                    mine = bool(msg.get("is_mine"))
+                    bubble_class = "comm-chat-mine" if mine else "comm-chat-theirs"
+                    safe_text = html.escape(str(msg.get("text", ""))).replace("\\n", "<br>")
+                    time_label = html.escape(str(fmt_ts(msg.get("created_ts"))))
+                    st.markdown(f'<div class="comm-chat-bubble {bubble_class}">{safe_text}<div class="comm-chat-time">{time_label}</div></div>', unsafe_allow_html=True)
+            st.markdown('</div>', unsafe_allow_html=True)
 
-        message_text = st.chat_input("Write a message…", max_chars=4000, key="comm_chat_input")
+        message_text = st.chat_input("Message…", max_chars=4000, key="comm_chat_input")
         if message_text and message_text.strip():
-            sc, sd = api("POST", "/community/messages/send", {
-                "peer_username": peer_username, "text": message_text.strip()
-            })
+            sc, sd = api("POST", "/community/messages/send", {"peer_username": peer_username, "text": message_text.strip()})
             if sc == 200:
                 st.rerun()
             else:
