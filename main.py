@@ -2078,6 +2078,25 @@ def community_profile_get():
     p["followers_count"] = len(followers)
     p["following_count"] = len(following)
     p["is_following"] = bool(viewer and viewer != author_email and any(x["follower_email"] == viewer for x in followers))
+    p["relationship_status"] = "none"
+    if viewer and viewer != author_email:
+        outgoing = db_select("community_follow_requests", {
+            "sender_email": f"eq.{viewer}", "recipient_email": f"eq.{author_email}",
+            "status": "eq.pending", "select": "id"
+        }) or []
+        incoming = db_select("community_follow_requests", {
+            "sender_email": f"eq.{author_email}", "recipient_email": f"eq.{viewer}",
+            "status": "eq.pending", "select": "id"
+        }) or []
+        reverse_follow = db_select("community_follows", {
+            "follower_email": f"eq.{author_email}", "following_email": f"eq.{viewer}", "select": "follower_email"
+        }) or []
+        if p["is_following"] and reverse_follow:
+            p["relationship_status"] = "friends"
+        elif incoming:
+            p["relationship_status"] = "incoming_request"
+        elif outgoing:
+            p["relationship_status"] = "requested"
     p.pop("email", None)
     p["posts"] = posts
     return jsonify(profile=p)
@@ -2286,6 +2305,7 @@ def community_save(email, b):
 @app.post("/community/follow")
 @need_user
 def community_follow(email, b):
+    """Send/cancel a friend request, or remove an existing friendship."""
     username = (b.get("username") or "").strip().lstrip("@").lower()
     if not username:
         return jsonify(error="Missing username."), 400
@@ -2294,25 +2314,105 @@ def community_follow(email, b):
         return jsonify(error="Profile not found."), 404
     target_email = target[0]["email"]
     if target_email == email:
-        return jsonify(error="You cannot follow your own profile."), 400
-    existing = db_select("community_follows", {
+        return jsonify(error="You cannot add yourself as a friend."), 400
+
+    friendship = db_select("community_follows", {
         "follower_email": f"eq.{email}", "following_email": f"eq.{target_email}", "select": "follower_email"
-    })
-    if existing:
+    }) or []
+    reverse = db_select("community_follows", {
+        "follower_email": f"eq.{target_email}", "following_email": f"eq.{email}", "select": "follower_email"
+    }) or []
+    if friendship and reverse:
         db_delete("community_follows", {"follower_email": email, "following_email": target_email})
-        action = "unfollowed"
+        db_delete("community_follows", {"follower_email": target_email, "following_email": email})
+        db_delete("community_follow_requests", {"sender_email": email, "recipient_email": target_email})
+        db_delete("community_follow_requests", {"sender_email": target_email, "recipient_email": email})
+        return jsonify(action="unfriended", relationship_status="none")
+
+    pending = db_select("community_follow_requests", {
+        "sender_email": f"eq.{email}", "recipient_email": f"eq.{target_email}",
+        "status": "eq.pending", "select": "id"
+    }) or []
+    if pending:
+        db_delete("community_follow_requests", {"id": pending[0]["id"]})
+        return jsonify(action="request_cancelled", relationship_status="none")
+
+    incoming = db_select("community_follow_requests", {
+        "sender_email": f"eq.{target_email}", "recipient_email": f"eq.{email}",
+        "status": "eq.pending", "select": "id"
+    }) or []
+    if incoming:
+        return jsonify(action="request_received", relationship_status="incoming_request",
+                       message="This member has already sent you a friend request. Accept it from Friend requests.")
+
+    db_insert("community_follow_requests", {
+        "id": uid(), "sender_email": email, "recipient_email": target_email,
+        "status": "pending", "created_ts": now(), "responded_ts": None
+    })
+    return jsonify(action="request_sent", relationship_status="requested")
+
+
+@app.post("/community/follow-requests")
+@need_user
+def community_follow_requests(email, b):
+    rows = db_select("community_follow_requests", {
+        "recipient_email": f"eq.{email}", "status": "eq.pending",
+        "select": "id,sender_email,created_ts", "order": "created_ts.desc", "limit": "100"
+    }) or []
+    senders = [r["sender_email"] for r in rows]
+    profiles = db_select("community_profiles", {
+        "email": "in.(" + ",".join(senders) + ")", "select": "email,username,display_name"
+    }) if senders else []
+    by_email = {p["email"]: p for p in (profiles or [])}
+    result = []
+    for row in rows:
+        profile = by_email.get(row["sender_email"], {})
+        result.append({"id": row["id"], "username": profile.get("username", ""),
+                       "display_name": profile.get("display_name", ""),
+                       "created_ts": row["created_ts"]})
+    return jsonify(requests=result)
+
+
+@app.post("/community/follow-requests/respond")
+@need_user
+def community_follow_requests_respond(email, b):
+    decision = (b.get("decision") or "").strip().lower()
+    if decision not in ("accept", "decline"):
+        return jsonify(error="Choose accept or decline."), 400
+    request_id = (b.get("request_id") or "").strip()
+    username = (b.get("username") or "").strip().lstrip("@").lower()
+    if request_id:
+        rows = db_select("community_follow_requests", {
+            "id": f"eq.{request_id}", "recipient_email": f"eq.{email}",
+            "status": "eq.pending", "select": "id,sender_email,recipient_email"
+        }) or []
+    elif username:
+        sender = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) or []
+        rows = db_select("community_follow_requests", {
+            "sender_email": f"eq.{sender[0]['email'] if sender else ''}",
+            "recipient_email": f"eq.{email}", "status": "eq.pending",
+            "select": "id,sender_email,recipient_email"
+        }) or []
     else:
-        db_insert("community_follows", {
-            "follower_email": email, "following_email": target_email, "created_ts": now()
-        })
-        action = "followed"
-    followers_count = len(db_all("community_follows", {
-        "following_email": f"eq.{target_email}", "select": "follower_email"
-    }) or [])
-    following_count = len(db_all("community_follows", {
-        "follower_email": f"eq.{target_email}", "select": "following_email"
-    }) or [])
-    return jsonify(action=action, followers_count=followers_count, following_count=following_count)
+        rows = []
+    if not rows:
+        return jsonify(error="Pending friend request not found."), 404
+    request = rows[0]
+    if decision == "accept":
+        for follower, following in ((email, request["sender_email"]), (request["sender_email"], email)):
+            exists = db_select("community_follows", {
+                "follower_email": f"eq.{follower}", "following_email": f"eq.{following}", "select": "follower_email"
+            }) or []
+            if not exists:
+                db_insert("community_follows", {
+                    "follower_email": follower, "following_email": following, "created_ts": now()
+                })
+        db_update("community_follow_requests", {"id": request["id"]},
+                  {"status": "accepted", "responded_ts": now()})
+        return jsonify(ok=True, action="accepted", relationship_status="friends")
+    db_update("community_follow_requests", {"id": request["id"]},
+              {"status": "declined", "responded_ts": now()})
+    return jsonify(ok=True, action="declined", relationship_status="none")
 
 
 @app.post("/community/inbox")
