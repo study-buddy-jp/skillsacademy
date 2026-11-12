@@ -2050,6 +2050,13 @@ def community_stats():
     return jsonify(members=members, posts=posts)
 
 
+@app.post("/community/profile/me")
+@need_user
+def community_profile_me(email, b):
+    rows = db_select("community_profiles", {"email": f"eq.{email}", "select": "username,display_name,bio,location,website,skills,is_private"})
+    return jsonify(profile=rows[0] if rows else {})
+
+
 @app.post("/community/profile/get")
 def community_profile_get():
     b = body()
