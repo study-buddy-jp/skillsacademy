@@ -2397,4 +2397,25 @@ def affiliate_post(email, b):
     price = int(b.get("price_kes") or 0)
     if price < 100:
         return jsonify(error="Price must be at least KES 100."), 400
-    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
+    me = db_select("users", {"email": f"eq.{email}", "select": "name"})    db_insert("affiliate_applications", {
+        "product_id": pid,
+        "affiliate_email": email,
+        "affiliate_name": name,
+        "payout_kes": p["payout_kes"],
+        "status": "active",
+        "ts": now(),
+    })
+    return jsonify(ok=True, payout_kes=p["payout_kes"])
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  EMAIL TEST  (admin only)
+# ═══════════════════════════════════════════════════════════════════
+
+@app.post("/admin/email/test")
+@need_admin
+def admin_email_test(email, b):
+    to = b.get("to") or email
+    ok = send_email(to, "Skills Academy email test",
+                    "<h2>✅ Email is working!</h2><p>Your Brevo integration is configured correctly.</p>")
+    return jsonify(sent=ok, to=to, brevo_key_set=bool(BREVO_API_KEY), mail_from=MAIL_FROM)
