@@ -2070,7 +2070,10 @@ def community_profile_get():
     viewer = user_email(b) if authorized() else None
     if p.get("is_private") and viewer != p["email"]:
         return jsonify(error="This profile is private."), 403
+    author_email = p["email"]
+    posts = db_select("community_posts", {"email": f"eq.{author_email}", "select": "id,post_type,text,skill,created_ts", "order": "created_ts.desc", "limit": "50"}) or []
     p.pop("email", None)
+    p["posts"] = posts
     return jsonify(profile=p)
 
 
@@ -2134,18 +2137,26 @@ def community_list():
         params["post_type"] = f"eq.{post_type}"
     rows = db_select("community_posts", params) or []
     viewer = user_email(b) if authorized() else None
+    post_ids = [str(p["id"]) for p in rows]
+    emails = sorted({p["email"] for p in rows if p.get("email")})
+    profiles = db_select("community_profiles", {"email": "in.(" + ",".join(emails) + ")", "select": "email,username,display_name,is_private"}) if emails else []
+    likes = db_select("community_likes", {"post_id": "in.(" + ",".join(post_ids) + ")", "select": "post_id,email"}) if post_ids else []
+    comments = db_select("community_comments", {"post_id": "in.(" + ",".join(post_ids) + ")", "select": "post_id,id"}) if post_ids else []
+    saves = db_select("community_saves", {"post_id": "in.(" + ",".join(post_ids) + ")", "select": "post_id,email"}) if post_ids and viewer else []
+    profile_by_email = {p["email"]: p for p in profiles}
     visible = []
     for post in rows:
-        profiles = db_select("community_profiles", {"email": f"eq.{post['email']}", "select": "email,username,display_name,is_private"})
-        profile = profiles[0] if profiles else {}
-        if profile.get("is_private") and profile.get("email") != viewer:
+        profile = profile_by_email.get(post["email"], {})
+        if profile.get("is_private") and post["email"] != viewer:
             continue
-        likes = db_select("community_likes", {"post_id": f"eq.{post['id']}", "select": "email"})
-        comments = db_select("community_comments", {"post_id": f"eq.{post['id']}", "select": "id"})
-        liked = bool(viewer and db_select("community_likes", {"post_id": f"eq.{post['id']}", "email": f"eq.{viewer}", "select": "id"}))
-        saved = bool(viewer and db_select("community_saves", {"post_id": f"eq.{post['id']}", "email": f"eq.{viewer}", "select": "id"}))
+        pid = str(post["id"])
+        post_likes = [x for x in likes if x["post_id"] == pid]
+        post_comments = [x for x in comments if x["post_id"] == pid]
+        post_saves = [x for x in saves if x["post_id"] == pid]
         post.update({"username": profile.get("username", ""), "display_name": profile.get("display_name") or post.get("name"),
-                     "likes": len(likes), "comments": len(comments), "liked_by_me": liked, "saved_by_me": saved})
+                     "likes": len(post_likes), "comments": len(post_comments),
+                     "liked_by_me": bool(viewer and any(x["email"] == viewer for x in post_likes)),
+                     "saved_by_me": bool(viewer and any(x["email"] == viewer for x in post_saves))})
         post.pop("email", None)
         visible.append(post)
     return jsonify(posts=visible)
