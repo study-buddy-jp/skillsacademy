@@ -2451,6 +2451,11 @@ def community_page():
             if p.get("skills"): st.write("**Skills:** " + p["skills"])
             if p.get("location"): st.caption("📍 " + p["location"])
             if p.get("website"): st.write(p["website"])
+            if p.get("posts"):
+                st.markdown("#### Posts")
+                for profile_post in p["posts"]:
+                    st.write(profile_post.get("text", ""))
+                    if profile_post.get("skill"): st.caption("🎯 " + profile_post["skill"])
             if st.button("Close profile", key="comm_close_profile"):
                 ss.comm_profile_username = None
                 st.rerun()
