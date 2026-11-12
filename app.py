@@ -2620,7 +2620,7 @@ def community_page():
             f'<div class="comm-handle">@{html.escape(str(p.get("username", "")))}</div>'
             f'<div class="comm-presence"><span class="comm-presence-dot {status_class}"></span>{status_label}</div></div></div>'
             f'{bio_markup}<div class="comm-profile-links">{location_markup}{website_markup}</div>'
-            f'</div></div>',
+            f'</div>',
             unsafe_allow_html=True
         )
         if not own_view:
