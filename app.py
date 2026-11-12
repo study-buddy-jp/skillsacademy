@@ -2399,25 +2399,39 @@ def community_page():
     """Instagram/TikTok-inspired community feed and member profile screens."""
     st.markdown("""
     <style>
-    .comm-hero{background:linear-gradient(120deg,#111827,#312e81 65%,#6d28d9);border-radius:18px;padding:22px;margin-bottom:18px;color:#fff}
-    .comm-profile{border:1px solid rgba(148,163,184,.25);border-radius:18px;padding:20px;margin:10px 0 18px;background:rgba(15,23,42,.55)}
-    .comm-avatar{width:76px;height:76px;border-radius:50%;display:flex;align-items:center;justify-content:center;
-      background:linear-gradient(135deg,#7c3aed,#2563eb);color:white;font-size:27px;font-weight:800;
-      border:3px solid rgba(167,139,250,.8);margin:auto}
-    .comm-avatar-small{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;
-      background:linear-gradient(135deg,#7c3aed,#2563eb);color:white;font-size:15px;font-weight:800;
-      border:2px solid rgba(167,139,250,.65)}
-    .comm-name{font-size:1.2rem;font-weight:800;margin:0}
-    .comm-handle{color:#94a3b8;font-size:.88rem}
-    .comm-stat{text-align:center;padding:8px 2px}
-    .comm-stat strong{display:block;font-size:1.05rem}
-    .comm-stat span{color:#94a3b8;font-size:.78rem}
-    .comm-post{border:1px solid rgba(148,163,184,.22);border-radius:16px;padding:15px 16px;margin:12px 0;background:rgba(15,23,42,.42)}
-    .comm-grid-tile{border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:10px;min-height:110px;background:rgba(30,41,59,.55)}
-    .comm-muted{color:#94a3b8;font-size:.82rem}
+    .comm-hero{position:relative;overflow:hidden;background:linear-gradient(120deg,#101a35 0%,#263b79 58%,#6842b8 100%);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:26px 28px;margin:4px 0 18px;color:#fff;box-shadow:0 14px 38px rgba(30,41,90,.18)}
+    .comm-hero:after{content:"";position:absolute;width:230px;height:230px;border:1px solid rgba(255,255,255,.12);border-radius:50%;right:-65px;top:-110px;box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 58px rgba(255,255,255,.025)}
+    .comm-kicker{font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#c7d2fe;margin-bottom:7px}
+    .comm-hero-title{font-size:clamp(23px,3vw,31px);font-weight:900;line-height:1.15;letter-spacing:-.035em}
+    .comm-hero-sub{font-size:13px;color:#e0e7ff;opacity:.9;margin-top:8px;max-width:560px;line-height:1.55}
+    .comm-hero-pills{display:flex;gap:7px;flex-wrap:wrap;margin-top:15px}
+    .comm-hero-pills span{font-size:11px;font-weight:700;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.15)}
+    .comm-profile{border:1px solid rgba(148,163,184,.22);border-radius:20px;padding:22px;margin:10px 0 12px;background:linear-gradient(145deg,rgba(99,102,241,.09),rgba(148,163,184,.035));box-shadow:0 8px 25px rgba(15,23,42,.06)}
+    .comm-avatar{width:76px;height:76px;border-radius:22px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#7c3aed,#2563eb);color:white;font-size:27px;font-weight:850;border:3px solid rgba(167,139,250,.55);margin:auto}
+    .comm-avatar-small{width:42px;height:42px;border-radius:15px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#7c3aed,#2563eb);color:white;font-size:15px;font-weight:800;border:2px solid rgba(167,139,250,.45)}
+    .comm-name{font-size:1.35rem;font-weight:850;letter-spacing:-.025em;margin:0}
+    .comm-handle{color:#8b93a7;font-size:.88rem}
+    .comm-stat{text-align:center;padding:12px 5px;border:1px solid rgba(148,163,184,.18);border-radius:14px;background:rgba(148,163,184,.045);margin:4px 0}
+    .comm-stat strong{display:block;font-size:1.2rem;font-weight:850}
+    .comm-stat span{color:#8b93a7;font-size:.75rem;font-weight:650;letter-spacing:.03em;text-transform:uppercase}
+    .comm-post{border:1px solid rgba(148,163,184,.2);border-radius:18px;padding:17px 18px;margin:13px 0;background:var(--secondary-background-color,rgba(148,163,184,.035));box-shadow:0 6px 22px rgba(15,23,42,.045)}
+    .comm-grid-tile{border:1px solid rgba(148,163,184,.2);border-radius:14px;padding:13px;min-height:115px;background:rgba(148,163,184,.055)}
+    .comm-muted{color:#8b93a7;font-size:.82rem}
+    div.stButton>button{border-radius:12px;font-weight:700;transition:all .16s ease}
+    div.stButton>button:hover{border-color:#818cf8;color:#6366f1;transform:translateY(-1px)}
+    div[data-testid="stForm"]{border:1px solid rgba(148,163,184,.2);border-radius:16px;padding:16px;background:rgba(148,163,184,.035)}
+    div[data-testid="stExpander"]{border:1px solid rgba(148,163,184,.2);border-radius:15px}
+    @media(max-width:640px){.comm-hero{padding:21px 18px;border-radius:17px}.comm-profile{padding:16px}.comm-post{padding:14px}.comm-stat{padding:9px 3px}}
     </style>
     """, unsafe_allow_html=True)
-    st.markdown('<div class="comm-hero"><div style="font-size:23px;font-weight:850">Skills Academy</div><div style="opacity:.85">Discover people, share your work and build your professional identity.</div></div>', unsafe_allow_html=True)
+    st.markdown("""
+    <div class="comm-hero">
+      <div class="comm-kicker">Skills Academy · Community</div>
+      <div class="comm-hero-title">Build your network.<br>Show what you can do.</div>
+      <div class="comm-hero-sub">Meet skilled members, share your projects, connect with collaborators and discover opportunities in one welcoming space.</div>
+      <div class="comm-hero-pills"><span>✦ Share your work</span><span>◎ Build connections</span><span>↗ Discover opportunities</span></div>
+    </div>
+    """, unsafe_allow_html=True)
     if not signed_in():
         st.info("Sign in to create your profile, publish posts and interact with the community.")
         if st.button("Sign in", key="comm_signin", type="primary"):
