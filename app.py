@@ -2598,11 +2598,11 @@ def community_page():
         display = p.get("display_name") or p.get("username") or "Community member"
         own_view = bool(own_username and p.get("username") == own_username)
 
-        top_back, top_action = st.columns([3, 1])
+        top_back, _top_spacer = st.columns([3, 1])
         if top_back.button("← Community", key="comm_profile_back"):
             ss.comm_profile_username = None
             st.rerun()
-        if own_view and top_action.button("Edit profile", key="comm_profile_edit_jump"):
+        if own_view and st.button("Edit profile", key="comm_profile_edit_jump"):
             ss.comm_edit_profile = True
             st.rerun()
 
@@ -2619,9 +2619,6 @@ def community_page():
         website_value = str(p.get("website") or "").strip()
         website_markup = f'<a href="{html.escape(website_value, quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(website_value)}</a>' if website_value.startswith(("https://", "http://")) else ""
         st.markdown(
-            f'<div class="comm-profile-cover"><div class="comm-profile-kicker">SKILLS ACADEMY · MEMBER PROFILE</div>'
-            f'<div class="comm-profile-title">{html.escape(display)}</div>'
-            f'<div class="comm-profile-sub">@{html.escape(str(p.get("username", "")))} · Member profile</div></div>'
             f'<div class="comm-profile-summary"><div class="comm-profile-identity">{avatar_markup}'
             f'<div class="comm-profile-meta"><div class="comm-name">{html.escape(display)}</div>'
             f'<div class="comm-handle">@{html.escape(str(p.get("username", "")))}</div>'
@@ -2636,7 +2633,7 @@ def community_page():
             if signed_in():
                 is_following = bool(p.get("is_following"))
                 follow_label = "✓ Following" if is_following else "＋ Follow"
-                follow_col, message_col = st.columns(2)
+                follow_col, message_col, wa_col = st.columns(3)
                 if follow_col.button(follow_label, key=f"comm_user_follow_{viewing}",
                                      type="secondary" if is_following else "primary",
                                      use_container_width=True):
@@ -2649,6 +2646,12 @@ def community_page():
                     ss.comm_chat_return_profile = viewing
                     ss.comm_chat_username = viewing
                     st.rerun()
+                wa_digits = re.sub(r"\\D", "", str(p.get("whatsapp") or ""))
+                if wa_digits:
+                    wa_col.link_button("WhatsApp", f"https://wa.me/{wa_digits}", use_container_width=True)
+                else:
+                    wa_col.button("WhatsApp", key=f"comm_wa_unavailable_{viewing}", disabled=True,
+                                  help="This member has not added a WhatsApp number.")
             else:
                 st.info("Sign in to follow or message this member.")
                 if st.button("Sign in to continue", key=f"comm_profile_signin_{viewing}", type="primary"):
@@ -2746,7 +2749,17 @@ def community_page():
         else:
             st.markdown('<div class="comm-chat-shell">', unsafe_allow_html=True)
             if not messages:
-                st.markdown('<div style="text-align:center;padding:34px 10px;color:#8b93a7"><div style="font-size:30px">✦</div><strong>Start the conversation</strong><div style="font-size:12px;margin-top:5px">Send a message to connect.</div></div>', unsafe_allow_html=True)
+                welcome_left, welcome_center, welcome_right = st.columns([1, 2, 1])
+                with welcome_center:
+                    st.markdown('<div style="text-align:center;padding:42px 12px 24px;color:#8b93a7"><div style="font-size:38px">👋</div><strong>Say hello!</strong><div style="font-size:13px;margin-top:6px">Start a friendly conversation.</div></div>', unsafe_allow_html=True)
+                    if st.button("👋 Say hello", key=f"comm_quick_hello_{peer_username}", use_container_width=True):
+                        hc, hd = api("POST", "/community/messages/send", {
+                            "peer_username": peer_username, "text": "Hi! 👋"
+                        })
+                        if hc == 200:
+                            st.rerun()
+                        else:
+                            st.error(hd.get("error", "Could not send your greeting."))
             else:
                 for msg in messages:
                     mine = bool(msg.get("is_mine"))
@@ -2830,6 +2843,36 @@ def community_page():
     # Clean single-column Community page. Navigation lives in the global horizontal bar.
     st.markdown("## Community")
     st.caption("Share your work, join discussions and connect with other members.")
+    member_query = st.text_input("🔎 Find community members", placeholder="Search by name or username…",
+                                 key="comm_member_search", max_chars=60)
+    if member_query.strip():
+        search_code, search_data = api("POST", "/community/members/search", {"query": member_query.strip()})
+        if search_code == 200:
+            found_members = [m for m in (search_data.get("members", []) or [])
+                             if m.get("username") != own_username]
+            st.markdown("#### People")
+            if not found_members:
+                st.caption("No matching public profiles found.")
+            for member in found_members:
+                member_username = member.get("username") or ""
+                member_name = member.get("display_name") or member_username
+                result_avatar, result_details, result_follow = st.columns([1, 5, 2])
+                if member.get("avatar_url"):
+                    result_avatar.image(member["avatar_url"], width=42)
+                else:
+                    result_avatar.markdown(f'<div class="comm-avatar-small">{html.escape(initials(member_name))}</div>', unsafe_allow_html=True)
+                with result_details:
+                    if st.button(f"{member_name}  ·  @{member_username}", key=f"comm_search_open_{member_username}"):
+                        open_profile(member_username)
+                if own_username:
+                    if result_follow.button("＋ Follow", key=f"comm_search_follow_{member_username}"):
+                        fc, fd = api("POST", "/community/user-follow", {"username": member_username})
+                        if fc == 200:
+                            st.rerun()
+                        else:
+                            st.error(fd.get("error", "Could not follow this member."))
+        else:
+            st.warning(search_data.get("error", "Member search is temporarily unavailable."))
     top_left, top_right = st.columns([5, 1])
     with top_left:
         if own_username:
