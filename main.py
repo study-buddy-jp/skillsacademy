@@ -2130,13 +2130,21 @@ def community_post(email, b):
 @app.post("/community/list")
 def community_list():
     b = body()
+    viewer = user_email(b) if authorized() else None
     params = {"select": "id,email,name,post_type,text,price,skill,created_ts",
               "order": "created_ts.desc", "limit": str(min(max(int(b.get("limit", 30)), 1), 50))}
+    if b.get("saved_only"):
+        if not viewer:
+            return jsonify(error="Sign in to view saved posts."), 401
+        saved_rows = db_select("community_saves", {"email": f"eq.{viewer}", "select": "post_id"})
+        saved_ids = [str(x["post_id"]) for x in saved_rows]
+        if not saved_ids:
+            return jsonify(posts=[])
+        params["id"] = "in.(" + ",".join(saved_ids) + ")"
     post_type = b.get("post_type")
     if post_type in ("offer", "need", "general", "showcase"):
         params["post_type"] = f"eq.{post_type}"
     rows = db_select("community_posts", params) or []
-    viewer = user_email(b) if authorized() else None
     post_ids = [str(p["id"]) for p in rows]
     emails = sorted({p["email"] for p in rows if p.get("email")})
     profiles = db_select("community_profiles", {"email": "in.(" + ",".join(emails) + ")", "select": "email,username,display_name,is_private"}) if emails else []
