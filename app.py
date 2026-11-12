@@ -701,6 +701,10 @@ def refresh_me():
         ss.me = d
 
 def go(page, track=None, bundle=None):
+    # Close any open community comment composers when navigating to another section.
+    for key in list(ss.keys()):
+        if str(key).startswith("comm_comments_"):
+            ss[key] = False
     ss.page, ss.track, ss.bundle, ss.open_group = page, track, bundle, None
     st.rerun()
 
