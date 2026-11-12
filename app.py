@@ -1076,36 +1076,36 @@ def quizzes_tab(name):
     data = ss.quiz_cache.get(qkey)
     if data is None:
         if st.button("Start quiz", key=f"qstart_{qkey}", type="primary"):
-            with st.spinner("Getting your quiz ready..."):
-                code, d = api("POST", "/quiz/get", {"skill": name, "level": level})
-                data = d.get("quiz") if code == 200 else None
-                if not data:
-                    data = make_quiz(name, level, lessons[level])
-                    if data:
-                        api("POST", "/quiz/save", {"skill": name, "level": level, "data": data})
-            if data:
-                ss.quiz_cache[qkey] = data
+            with st.spinner("Preparing your questions..."):
+                code, d = api("POST", "/quiz/play", {"skill": name, "level": level})
+                questions = d.get("questions") if code == 200 else None
+            if isinstance(questions, list) and len(questions) >= 3:
+                ss.quiz_cache[qkey] = {"questions": questions}
                 st.rerun()
             else:
-                st.error("Could not prepare the quiz right now. Please try again.")
+                message = d.get("error") if isinstance(d, dict) else None
+                st.error(message or "The questions could not be prepared. Please try again.")
         return
 
     attempt = ss.quiz_attempt.get(qkey, 0)
     result = ss.quiz_result.get(qkey)
     qs = data["questions"]
     if result and result["attempt"] == attempt:
-        total = len(qs)
+        total = result.get("total", len(qs))
         score = result["score"]
-        (st.success if score * 100 >= 70 * total else st.warning)(
-            f"You scored {score} out of {total}. " + ("Passed! 🎉" if score * 100 >= 70 * total else "You need 70% to pass. Review the lessons and try again."))
+        passed = bool(result.get("passed", score * 100 >= 70 * total))
+        (st.success if passed else st.warning)(
+            f"You scored {score} out of {total}. " + ("Passed! 🎉" if passed else "You need 70% to pass. Review the lessons and try again."))
+        review = result.get("review") or []
         for i, q in enumerate(qs):
             picked = result["answers"][i]
-            right = q["answer"]
+            right = review[i].get("correct", -1) if i < len(review) else -1
             mark_ = "✅" if picked == right else "❌"
             st.markdown(f"**{i + 1}. {q['q']}** {mark_}")
-            st.caption(f"Your answer: {q['options'][picked]}" + ("" if picked == right else f" · Correct: {q['options'][right]}"))
-            if q.get("explanation"):
-                st.caption(q["explanation"])
+            st.caption(f"Your answer: {q['options'][picked]}" + ("" if picked == right else (f" · Correct: {q['options'][right]}" if 0 <= right < len(q["options"]) else "")))
+            explanation = review[i].get("explanation", "") if i < len(review) else ""
+            if explanation:
+                st.caption(explanation)
         if st.button("Retake quiz", key=f"qretry_{qkey}"):
             ss.quiz_attempt[qkey] = attempt + 1
             st.rerun()
@@ -1121,12 +1121,17 @@ def quizzes_tab(name):
             st.warning("Please answer every question.")
         else:
             idx = [qs[i]["options"].index(p) for i, p in enumerate(picks)]
-            score = sum(1 for i in range(len(qs)) if idx[i] == qs[i]["answer"])
-            code, d = api("POST", "/quiz/submit", {"skill": name, "level": level, "score": score, "total": len(qs)})
-            if code == 200:
+            code, d = api("POST", "/quiz/grade", {"skill": name, "level": level, "picks": idx})
+            if code == 200 and isinstance(d, dict) and "score" in d:
                 update_me(d)
-            ss.quiz_result[qkey] = {"attempt": attempt, "answers": idx, "score": score}
-            st.rerun()
+                ss.quiz_result[qkey] = {
+                    "attempt": attempt, "answers": idx, "score": int(d["score"]),
+                    "total": int(d.get("total", len(qs))), "passed": bool(d.get("passed")),
+                    "review": d.get("review") or []
+                }
+                st.rerun()
+            else:
+                st.error(d.get("error", "Your answers could not be submitted. Please try again."))
 
 GOWN_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 122" width="96" height="98"><path d="M26 120 L36 78 Q60 92 84 78 L94 120 Z" fill="#1E3A8A"/><path d="M48 82 L60 108 L72 82 Q60 90 48 82Z" fill="#F59E0B"/><rect x="52" y="68" width="16" height="14" rx="6" fill="#E8B98E"/><circle cx="60" cy="58" r="17" fill="#F1C9A5"/><path d="M52 64 Q60 71 68 64" stroke="#8B4A2B" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="54" cy="58" r="2" fill="#3B2300"/><circle cx="66" cy="58" r="2" fill="#3B2300"/><path d="M43 43 v5 q17 8 34 0 v-5 l-17 6z" fill="#1F2937"/><polygon points="60,16 102,31 60,46 18,31" fill="#111827"/><path d="M60 31 L98 33 L98 54" stroke="#F59E0B" stroke-width="2.4" fill="none"/><rect x="95" y="52" width="6" height="12" rx="2" fill="#F59E0B"/><rect x="74" y="98" width="34" height="11" rx="5.5" fill="#FFF3B0" stroke="#B8860B" stroke-width="1.5"/><rect x="87" y="98" width="8" height="11" fill="#DC2626"/></svg>'''
 
