@@ -2416,7 +2416,7 @@ def community_page():
 
     me = ss.me or {}
     with st.expander("👤 My public profile", expanded=False):
-        pc, pd = api("POST", "/community/profile/get", {"username": me.get("username", "")})
+        pc, pd = api("POST", "/community/profile/me", {})
         profile = pd.get("profile", {}) if pc == 200 else {}
         with st.form("community_profile_form"):
             display_name = st.text_input("Display name", value=profile.get("display_name") or me.get("name", ""))
@@ -2457,23 +2457,33 @@ def community_page():
         else:
             st.warning(vd.get("error", "This profile is private or unavailable."))
 
-    with st.expander("✏️ Create a post", expanded=False):
-        with st.form("comm_post_form", clear_on_submit=True):
-            post_type = st.selectbox("Post category", ["General", "Showcase my skill", "Offer a service", "Looking for help"])
-            post_text = st.text_area("What would you like to share?", max_chars=2000)
-            post_skill = st.text_input("Skill or category (optional)")
-            submitted = st.form_submit_button("Publish publicly", type="primary")
-        if submitted:
-            if len(post_text.strip()) < 3:
-                st.error("Write at least 3 characters.")
-            else:
-                kinds = {"General":"general", "Showcase my skill":"showcase", "Offer a service":"offer", "Looking for help":"need"}
-                code, data = api("POST", "/community/post", {"text":post_text.strip(),"post_type":kinds[post_type],"skill":post_skill.strip()})
-                if code == 200:
-                    st.success("Your post is published.")
-                    st.rerun()
+    profile_ready = bool(profile.get("username"))
+    with st.expander("🔎 Find a member", expanded=False):
+        lookup = st.text_input("Username", placeholder="Enter a username")
+        if st.button("View profile", key="comm_find_profile") and lookup.strip():
+            ss.comm_profile_username = lookup.strip().lstrip("@").lower()
+            st.rerun()
+
+    if not profile_ready:
+        st.info("Create your public profile above before publishing your first post.")
+    else:
+        with st.expander("✏️ Create a post", expanded=False):
+            with st.form("comm_post_form", clear_on_submit=True):
+                post_type = st.selectbox("Post category", ["General", "Showcase my skill", "Offer a service", "Looking for help"])
+                post_text = st.text_area("What would you like to share?", max_chars=2000)
+                post_skill = st.text_input("Skill or category (optional)")
+                submitted = st.form_submit_button("Publish publicly", type="primary")
+            if submitted:
+                if len(post_text.strip()) < 3:
+                    st.error("Write at least 3 characters.")
                 else:
-                    st.error(data.get("error", "Could not publish the post."))
+                    kinds = {"General":"general", "Showcase my skill":"showcase", "Offer a service":"offer", "Looking for help":"need"}
+                    code, data = api("POST", "/community/post", {"text":post_text.strip(),"post_type":kinds[post_type],"skill":post_skill.strip()})
+                    if code == 200:
+                        st.success("Your post is published.")
+                        st.rerun()
+                    else:
+                        st.error(data.get("error", "Could not publish the post."))
 
     code, data = api("POST", "/community/list", {"limit":30})
     if code != 200:
