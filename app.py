@@ -2770,7 +2770,33 @@ def community_page():
                 ss.comm_show_inbox = True
             st.rerun()
 
-        header_name, header_voice, header_video = st.columns([7, 0.8, 0.8], vertical_alignment="center")
+        st.markdown("""
+        <style>
+        .st-key-comm_voice_call button, .st-key-comm_video_call button {
+            width: 42px !important; min-width: 42px !important; height: 42px !important;
+            min-height: 42px !important; padding: 0 !important; border-radius: 50% !important;
+            background: #f1f3f5 !important; border: 1px solid rgba(120,130,150,.22) !important;
+            box-shadow: none !important; color: transparent !important; font-size: 0 !important;
+        }
+        .st-key-comm_voice_call button:hover, .st-key-comm_video_call button:hover {
+            background: #e4e8ed !important; border-color: rgba(90,105,130,.45) !important;
+        }
+        .st-key-comm_voice_call button p, .st-key-comm_video_call button p {
+            display: none !important;
+        }
+        .st-key-comm_voice_call button::before, .st-key-comm_video_call button::before {
+            content: ""; display: block; width: 21px; height: 21px; margin: auto;
+            background-repeat: no-repeat; background-position: center; background-size: contain;
+        }
+        .st-key-comm_voice_call button::before {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%232d3748' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.2 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.62 2.63a2 2 0 0 1-.45 2.11L8 9.74a16 16 0 0 0 6 6l1.27-1.28a2 2 0 0 1 2.11-.45c.85.29 1.73.5 2.63.62A2 2 0 0 1 22 16.92z'/%3E%3C/svg%3E");
+        }
+        .st-key-comm_video_call button::before {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%232d3748' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='13' height='14' rx='2'/%3E%3Cpath d='m16 10 5-3v10l-5-3z'/%3E%3C/svg%3E");
+        }
+        </style>
+        """, unsafe_allow_html=True)
+        header_name, header_voice, header_video = st.columns([7, 0.75, 0.75], vertical_alignment="center")
         with header_name:
             st.markdown(
                 f'<div class="comm-chat-top">{avatar_html}<div style="flex:1;min-width:0">'
@@ -2779,10 +2805,10 @@ def community_page():
                 unsafe_allow_html=True
             )
         with header_voice:
-            if st.button("☎", key="comm_voice_call", help="Call"):
+            if st.button(" ", key="comm_voice_call", help="Call"):
                 st.info("Voice calling is a visual control for now; calling service is not connected yet.")
         with header_video:
-            if st.button("📹", key="comm_video_call", help="Video call"):
+            if st.button(" ", key="comm_video_call", help="Video call"):
                 st.info("Video calling is a visual control for now; calling service is not connected yet.")
 
         mc, md = api("POST", "/community/messages/list", {"peer_username": peer_username})
