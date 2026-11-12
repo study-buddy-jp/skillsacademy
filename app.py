@@ -2490,7 +2490,15 @@ def community_page():
                     else:
                         st.error(data.get("error", "Could not publish the post."))
 
-    code, data = api("POST", "/community/list", {"limit":30})
+    feed_filter = ss.get("comm_feed_filter", "all")
+    f1, f2 = st.columns(2)
+    if f1.button("🌍 All posts", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
+        ss.comm_feed_filter = "all"
+        st.rerun()
+    if f2.button("🔖 Saved posts", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
+        ss.comm_feed_filter = "saved"
+        st.rerun()
+    code, data = api("POST", "/community/list", {"limit":30, "saved_only": feed_filter == "saved"})
     if code != 200:
         st.error(data.get("error", "Could not load the community feed."))
         return
