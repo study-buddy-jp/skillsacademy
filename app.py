@@ -3940,6 +3940,9 @@ if signed_in():
         call_type = call.get("call_type", "voice")
         label = "Video call" if call_type == "video" else "Voice call"
         status = call.get("status")
+        if status in ("declined", "missed", "cancelled", "ended") and ss.get("comm_last_finalized_call_id") != call_id:
+            ss.comm_last_finalized_call_id = call_id
+            st.rerun()
 
         # Keep the polling fragment limited to invitation/status controls.
         # The LiveKit room is rendered by the main app, never inside this fragment.
