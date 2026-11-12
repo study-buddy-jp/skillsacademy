@@ -2620,7 +2620,7 @@ def community_messages_list(email, b):
     call_messages = []
     current_time = now()
     for call_row in call_rows:
-        if call_row.get("status") == "ringing" and current_time - int(call_row.get("created_ts") or 0) > 60:
+        if call_row.get("status") == "ringing" and current_time - int(call_row.get("created_ts") or 0) > 120:
             db_update("community_calls", {"id": call_row["id"], "status": "ringing"}, {
                 "status": "missed", "updated_ts": current_time, "ended_ts": current_time
             })
@@ -2762,7 +2762,7 @@ def community_calls_current(email, b):
     if not rows:
         return jsonify(call=None)
     row = rows[0]
-    if row["status"] == "ringing" and now() - int(row["created_ts"]) > 60:
+    if row["status"] == "ringing" and now() - int(row["created_ts"]) > 120:
         db_update("community_calls", {"id": row["id"], "status": "ringing"},
                   {"status": "missed", "updated_ts": now(), "ended_ts": now()})
         row["status"] = "missed"
