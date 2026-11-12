@@ -65,3 +65,33 @@ alter table public.community_posts enable row level security;
 alter table public.community_likes enable row level security;
 alter table public.community_comments enable row level security;
 alter table public.community_saves enable row level security;
+
+-- Social interactions: real follow relationships and private direct messages.
+create table if not exists public.community_follows (
+    follower_email text not null,
+    following_email text not null,
+    created_ts bigint not null,
+    constraint community_follows_pk primary key (follower_email, following_email),
+    constraint community_follows_not_self check (follower_email <> following_email)
+);
+create index if not exists community_follows_following_idx
+    on public.community_follows (following_email, created_ts desc);
+create index if not exists community_follows_follower_idx
+    on public.community_follows (follower_email, created_ts desc);
+
+create table if not exists public.community_messages (
+    id text primary key,
+    sender_email text not null,
+    recipient_email text not null,
+    text text not null check (char_length(text) between 1 and 4000),
+    created_ts bigint not null,
+    read_ts bigint,
+    constraint community_messages_not_self check (sender_email <> recipient_email)
+);
+create index if not exists community_messages_sender_idx
+    on public.community_messages (sender_email, created_ts desc);
+create index if not exists community_messages_recipient_idx
+    on public.community_messages (recipient_email, created_ts desc);
+
+alter table public.community_follows enable row level security;
+alter table public.community_messages enable row level security;
