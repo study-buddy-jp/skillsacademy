@@ -2530,7 +2530,7 @@ def community_page():
         avatar = (f'<img src="{html.escape(peer_photo, quote=True)}" alt="" class="call-avatar">'
                   if peer_photo else
                   f'<div class="call-avatar call-avatar-fallback">{html.escape(initials(peer_name))}</div>')
-            call_html = f"""<!doctype html>
+        call_html = f"""<!doctype html>
 <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 *{{box-sizing:border-box}}body{{margin:0;background:#0b1020;color:#fff;font-family:Inter,Arial,sans-serif}}
