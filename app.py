@@ -897,8 +897,7 @@ def payment_box(name, kes, usd=None):
         code, data = api("POST", "/pay", {"skill": name, "phone": phone})
         if code != 200:
             st.error(data.get("error", "Payment could not start."))
-        elif data.get("already_paid"):
-            refresh_me()
+        elif data.get("already_paid"):            refresh_me()
             st.rerun()
         else:
             checkout_id = data["checkout_id"]
@@ -1797,8 +1796,7 @@ def home_page():
     st.markdown("<style>"
                 ".st-key-hn1 button,.st-key-hn2 button,.st-key-hn3 button,"
                 ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button{"
-                "padding:9px 4px!important;font-size:13px!important;font-weight:700!important;"
-                "border-radius:999px!important;border:2px solid #2563EB!important;"
+                "padding:9px 4px!important;font-size:13px!important;font-weight:700!important;"                "border-radius:999px!important;border:2px solid #2563EB!important;"
                 "background:#fff!important;color:#2563EB!important;width:100%!important;}"
                 ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
                 ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p{"
@@ -2467,7 +2465,10 @@ def community_page():
 
         st.markdown('<div class="comm-profile">', unsafe_allow_html=True)
         av, details = st.columns([1, 3])
-        av.markdown(f'<div class="comm-avatar">{html.escape(initials(display))}</div>', unsafe_allow_html=True)
+        if p.get("avatar_url"):
+            av.image(p["avatar_url"], width=76)
+        else:
+            av.markdown(f'<div class="comm-avatar">{html.escape(initials(display))}</div>', unsafe_allow_html=True)
         with details:
             st.markdown(f'<div class="comm-name">{html.escape(display)}</div><div class="comm-handle">@{html.escape(p.get("username", ""))}</div>', unsafe_allow_html=True)
             bio = p.get("bio") or ""
@@ -2478,8 +2479,17 @@ def community_page():
 
         s1, s2, s3 = st.columns(3)
         with s1: st.markdown(f'<div class="comm-stat"><strong>{len(profile_posts)}</strong><span>Posts</span></div>', unsafe_allow_html=True)
-        with s2: st.markdown('<div class="comm-stat"><strong>—</strong><span>Followers</span></div>', unsafe_allow_html=True)
-        with s3: st.markdown('<div class="comm-stat"><strong>—</strong><span>Following</span></div>', unsafe_allow_html=True)
+        with s2: st.markdown(f'<div class="comm-stat"><strong>{int(p.get("followers_count", 0))}</strong><span>Followers</span></div>', unsafe_allow_html=True)
+        with s3: st.markdown(f'<div class="comm-stat"><strong>{int(p.get("following_count", 0))}</strong><span>Following</span></div>', unsafe_allow_html=True)
+        if not own_view:
+            fcol, mcol = st.columns(2)
+            if fcol.button("Following" if p.get("is_following") else "＋ Follow", key=f"comm_follow_{viewing}", type="primary" if not p.get("is_following") else "secondary", use_container_width=True):
+                fc, fd = api("POST", "/community/follow", {"username": viewing})
+                if fc == 200: st.rerun()
+                else: st.error(fd.get("error", "Could not update follow status."))
+            if mcol.button("Message", key=f"comm_message_{viewing}", use_container_width=True):
+                ss.comm_chat_username = viewing
+                st.rerun()
         if p.get("skills"): st.markdown("**Skills**  ·  " + str(p["skills"]))
 
         if own_view and (ss.get("comm_edit_profile") or not own_profile.get("username")):
@@ -2516,12 +2526,64 @@ def community_page():
                     st.markdown(f'<div class="comm-grid-tile"><div style="font-size:11px;color:#a78bfa;font-weight:700">{html.escape(str(item.get("post_type","POST")).upper())}</div><div style="font-size:13px;margin-top:8px">{html.escape(tile_text)}</div></div>', unsafe_allow_html=True)
                     with st.expander("Open post", expanded=False):
                         st.write(item.get("text", ""))
+                        if item.get("media_url"):
+                            if item.get("media_type") == "video": st.video(item["media_url"])
+                            else: st.image(item["media_url"], use_container_width=True)
                         if item.get("skill"): st.caption("🎯 " + item["skill"])
         else:
             st.info("No public posts yet.")
         return
 
+    # Direct-message screens and inbox are opened from profiles or the Messages control.
+    if ss.get("comm_chat_username"):
+        peer_username = ss.comm_chat_username
+        if st.button("← Back to community", key="comm_chat_back"):
+            ss.comm_chat_username = None
+            st.rerun()
+        pc, pd = api("POST", "/community/profile/get", {"username": peer_username})
+        peer_profile = pd.get("profile", {}) if pc == 200 else {}
+        st.markdown(f"### Chat with {html.escape(peer_profile.get('display_name') or peer_username)}")
+        mc, md = api("POST", "/community/messages/list", {"peer_username": peer_username})
+        if mc == 200:
+            for msg in md.get("messages", []):
+                mine = msg.get("sender_email") == (me.get("email") or "")
+                st.markdown(("**You**" if mine else f"**@{peer_username}**") + "\n\n" + html.escape(msg.get("text", "")))
+                st.caption(fmt_ts(msg.get("created_ts")))
+        else:
+            st.error(md.get("error", "Could not load messages."))
+        with st.form("comm_message_form", clear_on_submit=True):
+            message_text = st.text_area("Write a message", max_chars=4000)
+            send_message = st.form_submit_button("Send", type="primary")
+        if send_message and message_text.strip():
+            sc, sd = api("POST", "/community/messages/send", {"peer_username": peer_username, "text": message_text.strip()})
+            if sc == 200: st.rerun()
+            else: st.error(sd.get("error", "Could not send message."))
+        if st.button("Refresh conversation", key="comm_chat_refresh"):
+            st.rerun()
+        return
+
+    if ss.get("comm_show_inbox"):
+        if st.button("← Back to community", key="comm_inbox_back"):
+            ss.comm_show_inbox = False
+            st.rerun()
+        st.markdown("### Messages")
+        ic, inbox = api("POST", "/community/inbox", {})
+        conversations = inbox.get("conversations", []) if ic == 200 else []
+        if not conversations:
+            st.info("Your conversations will appear here when you message another member.")
+        for convo in conversations:
+            label = convo.get("display_name") or convo.get("username") or "Community member"
+            if st.button(f"{label}  ·  @{convo.get('username','')}  ·  {convo.get('last_message','')[:70]}", key=f"comm_inbox_{convo.get('username','')}"):
+                ss.comm_chat_username = convo.get("username")
+                ss.comm_show_inbox = False
+                st.rerun()
+        return
+
     # Community home: the user's own profile is reached from the avatar control.
+    inbox_col, _ = st.columns([1, 4])
+    if inbox_col.button("✉ Messages", key="comm_open_inbox"):
+        ss.comm_show_inbox = True
+        st.rerun()
     if own_username:
         avatar_col, name_col, action_col = st.columns([1, 4, 2])
         avatar_col.markdown(f'<div class="comm-avatar-small">{html.escape(initials(own_profile.get("display_name") or me.get("name")))}</div>', unsafe_allow_html=True)
@@ -2563,13 +2625,22 @@ def community_page():
                 post_type = st.selectbox("Post category", ["General", "Showcase my skill", "Offer a service", "Looking for help"])
                 post_text = st.text_area("What would you like to share?", max_chars=2000)
                 post_skill = st.text_input("Skill or category (optional)")
+                post_media = st.file_uploader("Attach a photo or video (max 25 MB)", type=["jpg","jpeg","png","webp","mp4","webm","mov"], key="comm_post_media")
                 submitted = st.form_submit_button("Publish", type="primary")
             if submitted:
-                if len(post_text.strip()) < 3:
-                    st.error("Write at least 3 characters.")
+                if len(post_text.strip()) < 3 and post_media is None:
+                    st.error("Write at least 3 characters or attach a photo/video.")
                 else:
                     kinds = {"General":"general", "Showcase my skill":"showcase", "Offer a service":"offer", "Looking for help":"need"}
-                    code, data = api("POST", "/community/post", {"text":post_text.strip(),"post_type":kinds[post_type],"skill":post_skill.strip()})
+                    media_url, media_type = "", ""
+                    if post_media is not None:
+                        import base64 as _b64
+                        uc, ud = api("POST", "/community/media/upload", {"file_b64": _b64.b64encode(post_media.getvalue()).decode("ascii"), "mime_type": post_media.type})
+                        if uc != 200:
+                            st.error(ud.get("error", "Could not upload the selected media."))
+                            st.stop()
+                        media_url, media_type = ud["url"], ud["media_type"]
+                    code, data = api("POST", "/community/post", {"text":post_text.strip(),"post_type":kinds[post_type],"skill":post_skill.strip(),"media_url":media_url,"media_type":media_type})
                     if code == 200:
                         st.success("Your post is published.")
                         st.rerun()
@@ -2611,7 +2682,10 @@ def community_page():
                     st.markdown(f"**{html.escape(author)}**")
                 if post.get("created_ts"): st.caption(fmt_ts(post["created_ts"]))
             if post.get("skill"): st.caption("🎯 " + post["skill"])
-            st.write(post.get("text", ""))
+            if post.get("text"): st.write(post.get("text", ""))
+            if post.get("media_url"):
+                if post.get("media_type") == "video": st.video(post["media_url"])
+                else: st.image(post["media_url"], use_container_width=True)
             like_label = "❤️" if post.get("liked_by_me") else "♡"
             c1,c2,c3,c4 = st.columns(4)
             if c1.button(f"{like_label} {post.get('likes',0)}", key=f"comm_like_{pid}"):
@@ -2697,8 +2771,7 @@ def affiliate_page():
             """, unsafe_allow_html=True)
         else:
             for prod in products:
-                pid = prod.get("id", "")
-                price = prod.get("price_kes", 0)
+                pid = prod.get("id", "")                price = prod.get("price_kes", 0)
                 payout = int(price * 0.5) if price else 0
                 st.markdown(f"""
                 <div class="aff-card">
