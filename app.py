@@ -2949,28 +2949,42 @@ def community_page():
     if f1.button("Latest", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
         ss.comm_feed_filter = "all"
         ss.comm_feed_offset, ss.comm_posts_cache = 0, []
+        for key in list(ss.keys()):
+            if str(key).startswith("comm_comments_"):
+                ss[key] = False
+        ss.comm_skip_feed_fetch = False
         st.rerun()
     if f2.button("Saved", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
         ss.comm_feed_filter = "saved"
         ss.comm_feed_offset, ss.comm_posts_cache = 0, []
+        for key in list(ss.keys()):
+            if str(key).startswith("comm_comments_"):
+                ss[key] = False
+        ss.comm_skip_feed_fetch = False
         st.rerun()
     if ss.get("comm_feed_cache_filter") != feed_filter:
         ss.comm_feed_offset = 0
         ss.comm_posts_cache = []
         ss.comm_feed_cache_filter = feed_filter
     feed_offset = int(ss.get("comm_feed_offset", 0))
-    code, data = api("POST", "/community/list", {
-        "limit": 30, "offset": feed_offset, "saved_only": feed_filter == "saved"
-    })
-    if code != 200:
-        st.error(data.get("error", "Could not load the community feed."))
-        return
-    page_posts = data.get("posts", [])
-    cached = ss.get("comm_posts_cache", [])
-    known_ids = {str(p.get("id")) for p in cached}
-    cached.extend(p for p in page_posts if str(p.get("id")) not in known_ids)
-    ss.comm_posts_cache = cached
-    posts = cached
+    # Reuse the in-session feed after likes/comments instead of refetching every post.
+    # Full refreshes happen when the feed/filter changes or older posts are requested.
+    if ss.get("comm_skip_feed_fetch") and ss.get("comm_posts_cache"):
+        ss.comm_skip_feed_fetch = False
+        posts = ss.comm_posts_cache
+    else:
+        code, data = api("POST", "/community/list", {
+            "limit": 30, "offset": feed_offset, "saved_only": feed_filter == "saved"
+        })
+        if code != 200:
+            st.error(data.get("error", "Could not load the community feed."))
+            return
+        page_posts = data.get("posts", [])
+        cached = ss.get("comm_posts_cache", [])
+        known_ids = {str(p.get("id")) for p in cached}
+        cached.extend(p for p in page_posts if str(p.get("id")) not in known_ids)
+        ss.comm_posts_cache = cached
+        posts = cached
     st.markdown("### Latest community posts")
     if not posts:
         st.info("No public posts yet. Be the first to share your work.")
@@ -3012,7 +3026,18 @@ def community_page():
             like_label = "❤️" if post.get("liked_by_me") else "♡"
             c1,c2,c3,c4 = st.columns(4)
             if c1.button(f"{like_label} {post.get('likes',0)}", key=f"comm_like_{pid}"):
-                api("POST", "/community/like", {"post_id":pid})
+                # Optimistically update the visible post, then sync the change.
+                was_liked = bool(post.get("liked_by_me"))
+                post["liked_by_me"] = not was_liked
+                post["likes"] = max(0, int(post.get("likes", 0)) + ( -1 if was_liked else 1))
+                ss.comm_posts_cache = posts
+                lc, ld = api("POST", "/community/like", {"post_id":pid})
+                if lc != 200:
+                    post["liked_by_me"] = was_liked
+                    post["likes"] = max(0, int(post.get("likes", 0)) + (1 if was_liked else -1))
+                    st.error(ld.get("error", "Could not update the like."))
+                else:
+                    ss.comm_skip_feed_fetch = True
                 st.rerun()
             if c2.button(f"💬 {post.get('comments',0)}", key=f"comm_comment_toggle_{pid}"):
                 ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
@@ -3034,8 +3059,13 @@ def community_page():
                     comment_submit = st.form_submit_button("Comment")
                 if comment_submit and comment_text.strip():
                     rc, rd = api("POST", "/community/comment", {"post_id":pid,"text":comment_text.strip()})
-                    if rc == 200: st.rerun()
-                    else: st.error(rd.get("error", "Could not add a comment."))
+                    if rc == 200:
+                        ss[f"comm_comments_{pid}"] = False
+                        ss[f"comm_comment_text_{pid}"] = ""
+                        ss.comm_skip_feed_fetch = True
+                        st.rerun()
+                    else:
+                        st.error(rd.get("error", "Could not add a comment."))
             st.markdown('</div>', unsafe_allow_html=True)
 
     if len(page_posts) == 30:
