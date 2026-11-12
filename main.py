@@ -2641,8 +2641,7 @@ def community_calls_start(email, b):
 def community_calls_current(email, b):
     rows = db_select("community_calls", {
         "or": f"(caller_email.eq.{email},recipient_email.eq.{email})",
-        "status": "in.(ringing,accepted)",
-        "select": "id,caller_email,recipient_email,room_name,call_type,status,created_ts,answered_ts",
+        "select": "id,caller_email,recipient_email,room_name,call_type,status,created_ts,updated_ts,answered_ts",
         "order": "created_ts.desc", "limit": "1"
     }) or []
     if not rows:
@@ -2651,8 +2650,13 @@ def community_calls_current(email, b):
     if row["status"] == "ringing" and now() - int(row["created_ts"]) > 60:
         db_update("community_calls", {"id": row["id"], "status": "ringing"},
                   {"status": "missed", "updated_ts": now(), "ended_ts": now()})
-        return jsonify(call=None)
-    return jsonify(call=_call_public_row(row, email))
+        row["status"] = "missed"
+        row["updated_ts"] = now()
+    if row["status"] in ("ringing", "accepted"):
+        return jsonify(call=_call_public_row(row, email))
+    if now() - int(row.get("updated_ts") or row["created_ts"]) <= 30:
+        return jsonify(call=_call_public_row(row, email))
+    return jsonify(call=None)
 
 
 @app.post("/community/calls/respond")
@@ -2690,7 +2694,7 @@ def community_calls_end(email, b):
         "id": f"eq.{call_id}",
         "or": f"(caller_email.eq.{email},recipient_email.eq.{email})",
         "status": "in.(ringing,accepted)",
-        "select": "id,caller_email"
+        "select": "id,caller_email,status"
     }) if call_id else []
     if not rows:
         return jsonify(ok=True, status="ended")
