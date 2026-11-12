@@ -2504,6 +2504,10 @@ def admin_store():
 
 def community_page():
     """Instagram/TikTok-inspired community feed and member profile screens."""
+    def initials(label):
+        parts = [p for p in str(label or "Member").strip().split() if p]
+        return "".join(p[0] for p in parts[:2]).upper() or "M"
+
     # Full-screen call view: rendered outside the 4-second polling fragment so
     # Streamlit fragment refreshes cannot recreate the LiveKit iframe.
     active_call = ss.get("comm_active_call") or {}
@@ -2678,10 +2682,6 @@ try {{
         own_profile = own_data.get("profile", {}) if own_code == 200 else {}
         own_username = own_profile.get("username") or ""
     own_posts = []
-
-    def initials(label):
-        parts = [p for p in str(label or "Member").strip().split() if p]
-        return "".join(p[0] for p in parts[:2]).upper() or "M"
 
     def open_profile(username):
         ss.comm_profile_username = str(username or "").strip().lstrip("@").lower()
