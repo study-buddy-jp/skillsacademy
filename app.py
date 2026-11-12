@@ -2547,19 +2547,27 @@ def community_page():
 #remote{{width:100%;height:100%;display:flex;align-items:center;justify-content:center;flex-wrap:wrap}}
 #remote video{{width:100%;height:100%;object-fit:contain;background:#05070d}}#remote audio{{display:none}}
 #local{{position:absolute;right:12px;bottom:12px;width:94px;height:128px;border:2px solid #fff;border-radius:12px;overflow:hidden;background:#242b40}}
-#local video{{width:100%;height:100%;object-fit:cover}}#controls{{display:flex;justify-content:center;gap:12px;padding:12px}}
+#local video{{width:100%;height:100%;object-fit:cover}}#controls{{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;padding:12px}}
+#controls button{{border:1px solid #66749a;border-radius:999px;padding:11px 16px;background:#263354;color:#fff;font-weight:700;min-height:44px}}
+#controls button:active{{transform:scale(.97)}}
 #hint{{color:#aab5d4;font-size:12px;text-align:center}}
 @media(max-width:520px){{#screen{{min-height:520px;padding:16px 10px}}#stage{{height:280px}}}}
 </style></head><body>
 <div id="screen">
  <div id="identity">{avatar}<div id="name">{safe_name}</div><div id="status">Joining call…</div></div>
  <div id="stage"><div id="remote"></div><div id="local"></div></div>
- <div id="hint">Keep this screen open while the call is active.</div>
+ <div id="controls">
+  <button id="mic-toggle" type="button">Mute mic</button>
+  <button id="camera-toggle" type="button" style="display:none">Turn camera off</button>
+  <button id="speaker-toggle" type="button">Mute speaker</button>
+ </div>
+ <div id="hint">Allow microphone (and camera for video) access when prompted.</div>
 </div>
 <script type="module">
 const cfg={cfg}, statusEl=document.getElementById("status"), stage=document.getElementById("stage");
 const remote=document.getElementById("remote"), local=document.getElementById("local");
-let room=null;
+let room=null, micOn=true, cameraOn=cfg.callType==="video", speakerOn=true;
+const micButton=document.getElementById("mic-toggle"), cameraButton=document.getElementById("camera-toggle"), speakerButton=document.getElementById("speaker-toggle");
 try {{
  const {{Room,RoomEvent,Track}}=await import("https://cdn.jsdelivr.net/npm/livekit-client@2.15.6/dist/livekit-client.esm.mjs");
  room=new Room({{adaptiveStream:true,dynacast:true}});
@@ -2578,10 +2586,13 @@ try {{
  await room.connect(cfg.url,cfg.token);
  await room.localParticipant.setMicrophoneEnabled(true);
  if(cfg.callType==="video") {{
-  stage.style.display="block";
+  stage.style.display="block";cameraButton.style.display="inline-flex";
   const publication=await room.localParticipant.setCameraEnabled(true);
   if(publication && publication.track) attach(publication.track,room.localParticipant);
  }}
+ micButton.addEventListener("click",async()=>{{micOn=!micOn;await room.localParticipant.setMicrophoneEnabled(micOn);micButton.textContent=micOn?"Mute mic":"Unmute mic";}});
+ cameraButton.addEventListener("click",async()=>{{cameraOn=!cameraOn;await room.localParticipant.setCameraEnabled(cameraOn);cameraButton.textContent=cameraOn?"Turn camera off":"Turn camera on";}});
+ speakerButton.addEventListener("click",()=>{{speakerOn=!speakerOn;remote.querySelectorAll("audio").forEach(el=>el.muted=!speakerOn);speakerButton.textContent=speakerOn?"Mute speaker":"Unmute speaker";}});
  statusEl.textContent=room.remoteParticipants.size ? "Connected" : "Waiting for the other member…";
  window.addEventListener("pagehide",()=>{{try{{room.disconnect()}}catch(e){{}}}});
 }} catch(err) {{
@@ -3965,12 +3976,22 @@ if signed_in():
 <span id="sound-state" style="margin-left:8px">Sound is controlled by your browser.</span>
 <script>
 const callId={json.dumps(str(call_id))}, mode={json.dumps(sound_mode)};
-let ctx=null, timer=null;
-function stopTone(){{if(timer)clearInterval(timer);timer=null;if(ctx){{ctx.close().catch(()=>{{}});ctx=null;}}}}
-function tone(){{if(!ctx)return;const t=ctx.currentTime;[0,0.55].forEach((offset)=>{{const o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.value=mode==="incoming"?880:440;g.gain.setValueAtTime(0.0001,t+offset);g.gain.exponentialRampToValueAtTime(0.13,t+offset+0.04);g.gain.setValueAtTime(0.13,t+offset+0.28);g.gain.exponentialRampToValueAtTime(0.0001,t+offset+0.38);o.connect(g);g.connect(ctx.destination);o.start(t+offset);o.stop(t+offset+0.4);}});}}
-document.getElementById("sound-enable").addEventListener("click",async()=>{{try{{ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();localStorage.setItem("sa_call_sound_enabled","1");document.getElementById("sound-state").textContent="Call sounds enabled";tone();if(timer)clearInterval(timer);timer=setInterval(tone,1800);}}catch(e){{document.getElementById("sound-state").textContent="Sound is unavailable in this browser.";}}}});
-if(localStorage.getItem("sa_call_sound_enabled")==="1"){{try{{ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume().then(()=>{{tone();timer=setInterval(tone,1800);}});}}catch(e){{}}}}
-window.addEventListener("pagehide",stopTone);
+const host=window.parent;
+const key="__saCallAudio";
+function toneEngine(){{
+ let a=host[key];
+ if(!a){{a={{ctx:null,timer:null,callId:null,mode:null,play:null}};host[key]=a;}}
+ if(a.timer)clearInterval(a.timer);
+ a.callId=callId;a.mode=mode;
+ if(!a.ctx){{const AC=host.AudioContext||host.webkitAudioContext;if(!AC)return;a.ctx=new AC();}}
+ const play=()=>{{if(!a.ctx||a.ctx.state!=="running")return;const t=a.ctx.currentTime;[0,0.55].forEach(offset=>{{const o=a.ctx.createOscillator(),g=a.ctx.createGain();o.type="sine";o.frequency.value=a.mode==="incoming"?880:440;g.gain.setValueAtTime(.0001,t+offset);g.gain.exponentialRampToValueAtTime(.12,t+offset+.04);g.gain.setValueAtTime(.12,t+offset+.28);g.gain.exponentialRampToValueAtTime(.0001,t+offset+.38);o.connect(g);g.connect(a.ctx.destination);o.start(t+offset);o.stop(t+offset+.4);}});}};
+ a.play=play;
+ if(a.ctx.state==="running"){{play();a.timer=setInterval(play,1800);}}
+}}
+document.getElementById("sound-enable").addEventListener("click",async()=>{{try{{toneEngine();const a=host[key];await a.ctx.resume();a.play();if(a.timer)clearInterval(a.timer);a.timer=setInterval(a.play,1800);host.localStorage.setItem("sa_call_sound_enabled","1");document.getElementById("sound-state").textContent="Call sounds enabled";}}catch(e){{document.getElementById("sound-state").textContent="Allow audio in browser settings.";}}}});
+if(host.localStorage.getItem("sa_call_sound_enabled")==="1"){{try{{toneEngine();const a=host[key];a.ctx.resume().then(()=>{{a.play();if(a.timer)clearInterval(a.timer);a.timer=setInterval(a.play,1800);}});}}catch(e){{}}}}
+window.addEventListener("pagehide",()=>{{}});
+
 </script></body></html>"""
                 st.components.v1.html(sound_html, height=42, scrolling=False)
 
