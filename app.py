@@ -2533,13 +2533,6 @@ def community_page():
             open_profile(own_username)
     else:
         st.info("Set up your profile to start posting and let other members discover your skills.")
-        if st.button("Create my profile", key="comm_create_profile", type="primary"):
-            ss.comm_profile_username = "__create__"
-            ss.comm_edit_profile = True
-            # Show profile setup in the profile screen using the signed-in user's details.
-            st.rerun()
-        if ss.get("comm_profile_username") == "__create__":
-            ss.comm_profile_username = None
 
     # Profile setup for a new member.
     if not own_username:
