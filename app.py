@@ -897,7 +897,10 @@ def payment_box(name, kes, usd=None):
         code, data = api("POST", "/pay", {"skill": name, "phone": phone})
         if code != 200:
             st.error(data.get("error", "Payment could not start."))
-        elif data.get("already_paid"):            refresh_me()            st.rerun()        else:
+        elif data.get("already_paid"):
+            refresh_me()
+            st.rerun()
+        else:
             checkout_id = data["checkout_id"]
             st.info("Check your phone and enter your M-Pesa PIN to complete the payment.")
             with st.spinner("Waiting for your payment..."):
