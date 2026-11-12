@@ -1801,14 +1801,11 @@ def home_page():
                 "background:#fff!important;color:#2563EB!important;width:100%!important;}"                ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
                 ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p{"                "font-size:13px!important;white-space:nowrap!important;}"
                 "</style>", unsafe_allow_html=True)
-    r1c1, r1c2, r1c3 = st.columns(3)
-    if r1c1.button("🏠 Home", key="hn1", use_container_width=True): go("home")
-    if r1c2.button("📚 Skills", key="hn2", use_container_width=True): go("skills")
-    if r1c3.button("🛍️ Store", key="hn3", use_container_width=True): go("store")
-    r2c1, r2c2, r2c3 = st.columns(3)
-    if r2c1.button("📖 Learn", key="hn4", use_container_width=True): go("learning")
-    if r2c2.button("💼 Jobs", key="hn5", use_container_width=True): go("jobs")
-    if r2c3.button("👤 Me", key="hn6", use_container_width=True): go("account")
+    r1c1, r1c2, r1c3, r1c4 = st.columns(4)
+    if r1c1.button("⌂ Home", key="hn1", use_container_width=True): go("home")
+    if r1c2.button("◉ Learning", key="hn2", use_container_width=True): go("learning")
+    if r1c3.button("↗ Jobs", key="hn3", use_container_width=True): go("jobs")
+    if r1c4.button("◇ Marketplace", key="hn4", use_container_width=True): go("affiliate")
 
     continue_button("continue_home")
 
@@ -1914,8 +1911,8 @@ def home_page():
         """, unsafe_allow_html=True)
 
     col_j1, col_j2 = st.columns(2)
-    if col_j1.button("🌍 Community & Job Board →", key="home_community", use_container_width=True):
-        go("community")
+    if col_j1.button("🌍 Open Learning Community →", key="home_community", use_container_width=True):
+        go("learning")
     if col_j2.button("💼 All Jobs →", key="home_jobs", use_container_width=True):
         go("jobs")
 
@@ -2057,22 +2054,46 @@ def home_page():
                     st.error(d.get("error", "Could not check right now."))
 
 def learning_page():
-    st.markdown("## 🗂️ My library")
+    """Central member hub: learning, community conversations and account."""
+    st.markdown("""
+    <div class="learn-hero">
+      <div class="learn-kicker">YOUR SKILLS ACADEMY SPACE</div>
+      <div class="learn-title">Learn. Connect. Grow.</div>
+      <div class="learn-sub">Your courses, progress, community and account — together in one place.</div>
+    </div>
+    <style>
+    .learn-hero{position:relative;overflow:hidden;border-radius:22px;padding:25px 26px;margin:2px 0 18px;
+      background:linear-gradient(118deg,#111b3b 0%,#263b79 55%,#7046b8 100%);
+      box-shadow:0 14px 34px rgba(37,55,115,.17);color:#fff}
+    .learn-hero:after{content:"";position:absolute;width:190px;height:190px;border-radius:50%;
+      border:1px solid rgba(255,255,255,.15);right:-48px;top:-95px;
+      box-shadow:0 0 0 24px rgba(255,255,255,.035),0 0 0 48px rgba(255,255,255,.025)}
+    .learn-kicker{font-size:10px;font-weight:850;letter-spacing:.16em;color:#c7d2fe;margin-bottom:8px}
+    .learn-title{font-size:clamp(25px,3vw,34px);font-weight:900;letter-spacing:-.04em;line-height:1.12}
+    .learn-sub{font-size:13px;color:#e0e7ff;margin-top:8px;max-width:560px}
+    </style>
+    """, unsafe_allow_html=True)
     if not PAYMENT_URL:
         st.info("Accounts are not connected yet.")
         return
     if not signed_in():
-        st.info("Sign in to see your skills, progress, certificates and receipts.")
+        st.info("Sign in to access your learning hub, community and account.")
         if st.button("Sign in or create account", key="learn_si", type="primary"):
             go_account()
         return
+    me = ss.me or {}
+    welcome_name = (me.get("name") or "Learner").split()[0]
+    st.markdown(f"### Welcome back, {html.escape(welcome_name)}")
     receipt_banner()
-    tab_c, tab_d = st.tabs(["📚 Courses", "⬇️ Downloads"])
-
-    with tab_c:
+    tab_learn, tab_community, tab_account = st.tabs(["📚 My learning", "🌍 Community & messages", "👤 My account"])
+    with tab_learn:
         library_courses()
-    with tab_d:
+        st.divider()
         library_downloads()
+    with tab_community:
+        community_page()
+    with tab_account:
+        account_page()
 
 def library_courses():
     continue_button("continue_learn")
@@ -3412,10 +3433,10 @@ hr {
 </style>
 """, unsafe_allow_html=True)
 
-nav = [("home", "🏠"), ("skills", "📚"), ("community", "🌍"), ("jobs", "💼"), ("affiliate", "💸"),
-       ("account", f"👤" if signed_in() else "👤")]
+nav = [("home", "⌂ Home"), ("skills", "▦ Skills"), ("learning", "◉ Learning"),
+       ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace")]
 if signed_in() and ss.me.get("is_admin"):
-    nav.append(("admin", "🛠 Admin"))
+    nav.append(("admin", "⚙ Admin"))
 for col, (pg, label) in zip(st.columns(len(nav)), nav):
     if col.button(label, key=f"nav_{pg}", use_container_width=True,
                   type="primary" if ss.page == pg else "secondary"):
