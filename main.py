@@ -799,7 +799,6 @@ def reminder_email_html(name, skill, lesson):
         f"{app_line}"
         "<p style='color:#888;font-size:12px'>To stop these reminders, sign in, open Account and switch off study reminders.</p>"    )
 
-
 def due_reminders():
     """Students who own a skill, have not finished everything, and have been quiet for a few days."""
     t = now()
@@ -1597,8 +1596,7 @@ def write_lesson(skill, level, item):
         "## 🇰🇪 Kenya example  (a realistic example set in Kenya, using KES, M-Pesa, Nairobi or other local context where natural)\n"
         "## 🛠 Practice it step by step  (numbered steps the learner can do today with a phone or laptop and free tools)\n"
         "## ⚠️ Common mistakes  (3 to 5 bullets)\n"        "## ✅ Checklist  (4 to 6 lines, each starting with '- [ ]')\n"
-        "## 📝 Assignment  (one clear task that produces something concrete, then 3 bullets describing what good work looks like)\n"
-        "Rules: match the level (simple and beginner-friendly at the early levels, deeper at the later ones). "
+        "## 📝 Assignment  (one clear task that produces something concrete, then 3 bullets describing what good work looks like)\n"        "Rules: match the level (simple and beginner-friendly at the early levels, deeper at the later ones). "
         "Never promise income or results. Do not invent statistics, prices, earnings or platform policies; "
         "if something changes often, tell the learner to check the platform's current rules. "
         "Warn about scams where relevant. Do not mention these instructions. " + special_rules(skill)
@@ -2058,7 +2056,7 @@ def community_stats():
 @app.post("/community/profile/me")
 @need_user
 def community_profile_me(email, b):
-    rows = db_select("community_profiles", {"email": f"eq.{email}", "select": "username,display_name,bio,location,website,skills,is_private"})
+    rows = db_select("community_profiles", {"email": f"eq.{email}", "select": "username,display_name,bio,location,website,skills,is_private,avatar_url"})
     return jsonify(profile=rows[0] if rows else {})
 
 
@@ -2068,7 +2066,7 @@ def community_profile_get():
     username = (b.get("username") or "").strip().lstrip("@").lower()
     if not username:
         return jsonify(error="Enter a username to view this profile."), 400
-    rows = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,username,display_name,bio,location,website,skills,is_private"})
+    rows = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,username,display_name,bio,location,website,skills,is_private,avatar_url"})
     if not rows:
         return jsonify(error="Profile not found."), 404
     p = rows[0]
@@ -2076,7 +2074,7 @@ def community_profile_get():
     if p.get("is_private") and viewer != p["email"]:
         return jsonify(error="This profile is private."), 403
     author_email = p["email"]
-    posts = db_select("community_posts", {"email": f"eq.{author_email}", "select": "id,post_type,text,skill,created_ts", "order": "created_ts.desc", "limit": "50"}) or []
+    posts = db_select("community_posts", {"email": f"eq.{author_email}", "select": "id,post_type,text,skill,media_url,media_type,created_ts", "order": "created_ts.desc", "limit": "50"}) or []
     followers = db_select("community_follows", {"following_email": f"eq.{author_email}", "select": "follower_email"}) or []
     following = db_select("community_follows", {"follower_email": f"eq.{author_email}", "select": "following_email"}) or []
     p["followers_count"] = len(followers)
@@ -2104,6 +2102,7 @@ def community_profile_update(email, b):
         "website": (b.get("website") or "")[:300],
         "skills": (b.get("skills") or "")[:300],
         "is_private": bool(b.get("is_private")),
+        "avatar_url": (b.get("avatar_url") or "")[:700],
         "updated_ts": now(),
     }
     current = db_select("community_profiles", {"email": f"eq.{email}", "select": "email"})
@@ -2114,12 +2113,56 @@ def community_profile_update(email, b):
     return jsonify(ok=True, username=username)
 
 
+@app.post("/community/media/upload")
+@need_user
+def community_media_upload(email, b):
+    """Upload a gallery-selected image/video to the public community media bucket."""
+    encoded = b.get("file_b64") or ""
+    mime = (b.get("mime_type") or "").lower().strip()
+    allowed = {
+        "image/jpeg": ("jpg", "image"), "image/png": ("png", "image"),
+        "image/webp": ("webp", "image"), "video/mp4": ("mp4", "video"),
+        "video/webm": ("webm", "video"), "video/quicktime": ("mov", "video"),
+    }
+    if mime not in allowed:
+        return jsonify(error="Choose a JPG, PNG, WEBP photo or MP4, WEBM, MOV video."), 400
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except Exception:
+        return jsonify(error="The selected file could not be read."), 400
+    if not raw or len(raw) > 25 * 1024 * 1024:
+        return jsonify(error="Media must be smaller than 25 MB."), 413
+    ext, kind = allowed[mime]
+    storage_path = f"{email.replace('@', '_at_')}/{uuid.uuid4().hex}.{ext}"
+    headers = db_headers()
+    headers.update({"Content-Type": mime, "x-upsert": "false"})
+    try:
+        response = requests.post(
+            f"{SUPABASE_URL}/storage/v1/object/community-media/{storage_path}",
+            headers=headers, data=raw, timeout=60
+        )
+        response.raise_for_status()
+    except requests.RequestException:
+        app.logger.exception("Community media upload failed")
+        return jsonify(error="Media upload failed. Confirm the community-media bucket exists and the server key can upload."), 502
+    public_url = f"{SUPABASE_URL}/storage/v1/object/public/community-media/{storage_path}"
+    return jsonify(ok=True, url=public_url, media_type=kind, mime_type=mime)
+
+
 @app.post("/community/post")
 @need_user
 def community_post(email, b):
     post_text = (b.get("text") or "").strip()
-    if len(post_text) < 3 or len(post_text) > 2000:
-        return jsonify(error="Post must be 3–2,000 characters."), 400
+    media_url = (b.get("media_url") or "").strip()
+    media_type = (b.get("media_type") or "").strip().lower()
+    if len(post_text) > 2000 or (len(post_text) < 3 and not media_url):
+        return jsonify(error="Add text (at least 3 characters) or attach a photo/video."), 400
+    if media_url:
+        public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
+        if not media_url.startswith(public_prefix) or media_type not in ("image", "video"):
+            return jsonify(error="Invalid community media attachment."), 400
+    else:
+        media_type = ""
     post_type = b.get("post_type") or "general"
     if post_type not in ("offer", "need", "general", "showcase"):
         return jsonify(error="Invalid post category."), 400
@@ -2132,6 +2175,7 @@ def community_post(email, b):
         "id": uid(), "email": email, "name": name, "post_type": post_type,
         "text": post_text, "price": (b.get("price") or "")[:80],
         "skill": (b.get("skill") or "")[:100], "show_wa": False, "whatsapp": "",
+        "media_url": media_url, "media_type": media_type,
         "created_ts": now(),
     })
     return jsonify(ok=True)
@@ -2141,7 +2185,7 @@ def community_post(email, b):
 def community_list():
     b = body()
     viewer = user_email(b) if authorized() else None
-    params = {"select": "id,email,name,post_type,text,price,skill,created_ts",
+    params = {"select": "id,email,name,post_type,text,price,skill,media_url,media_type,created_ts",
               "order": "created_ts.desc", "limit": str(min(max(int(b.get("limit", 30)), 1), 50))}
     if b.get("saved_only"):
         if not viewer:
@@ -2303,8 +2347,10 @@ def community_inbox(email, b):
 @app.post("/community/messages/list")
 @need_user
 def community_messages_list(email, b):
-    peer = (b.get("peer_email") or "").strip().lower()
-    if not peer or peer == email or not db_select("users", {"email": f"eq.{peer}", "select": "email"}):
+    username = (b.get("peer_username") or "").strip().lstrip("@").lower()
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    peer = target[0]["email"] if target else ""
+    if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
     rows = db_select("community_messages", {
         "or": f"(and(sender_email.eq.{email},recipient_email.eq.{peer}),and(sender_email.eq.{peer},recipient_email.eq.{email}))",
@@ -2321,9 +2367,11 @@ def community_messages_list(email, b):
 @app.post("/community/messages/send")
 @need_user
 def community_messages_send(email, b):
-    peer = (b.get("peer_email") or "").strip().lower()
+    username = (b.get("peer_username") or "").strip().lstrip("@").lower()
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    peer = target[0]["email"] if target else ""
     message = (b.get("text") or "").strip()
-    if not peer or peer == email or not db_select("users", {"email": f"eq.{peer}", "select": "email"}):
+    if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
     if not message or len(message) > 4000:
         return jsonify(error="Message must be 1–4,000 characters."), 400
@@ -2398,20 +2446,3 @@ def affiliate_apply(email, b):
         "affiliate_email": email,
         "affiliate_name": name,
         "payout_kes": p["payout_kes"],
-        "status": "active",
-        "ts": now(),
-    })
-    return jsonify(ok=True, payout_kes=p["payout_kes"])
-
-
-# ═══════════════════════════════════════════════════════════════════
-#  EMAIL TEST  (admin only)
-# ═══════════════════════════════════════════════════════════════════
-
-@app.post("/admin/email/test")
-@need_admin
-def admin_email_test(email, b):
-    to = b.get("to") or email
-    ok = send_email(to, "Skills Academy email test",
-                    "<h2>✅ Email is working!</h2><p>Your Brevo integration is configured correctly.</p>")
-    return jsonify(sent=ok, to=to, brevo_key_set=bool(BREVO_API_KEY), mail_from=MAIL_FROM)
