@@ -2399,15 +2399,28 @@ def admin_store():
                     st.rerun()
 
 def community_page():
-    """Public skills showcase with profiles and social feed actions."""
+    """Instagram/TikTok-inspired community feed and member profile screens."""
     st.markdown("""
     <style>
-    .comm-hero{background:linear-gradient(135deg,#172554,#2563eb,#7c3aed);border-radius:16px;padding:22px;margin-bottom:16px;color:#fff}
-    .comm-card{border:1px solid #334155;border-radius:14px;padding:16px;margin:12px 0;background:#111827}
+    .comm-hero{background:linear-gradient(120deg,#111827,#312e81 65%,#6d28d9);border-radius:18px;padding:22px;margin-bottom:18px;color:#fff}
+    .comm-profile{border:1px solid rgba(148,163,184,.25);border-radius:18px;padding:20px;margin:10px 0 18px;background:rgba(15,23,42,.55)}
+    .comm-avatar{width:76px;height:76px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+      background:linear-gradient(135deg,#7c3aed,#2563eb);color:white;font-size:27px;font-weight:800;
+      border:3px solid rgba(167,139,250,.8);margin:auto}
+    .comm-avatar-small{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+      background:linear-gradient(135deg,#7c3aed,#2563eb);color:white;font-size:15px;font-weight:800;
+      border:2px solid rgba(167,139,250,.65)}
+    .comm-name{font-size:1.2rem;font-weight:800;margin:0}
+    .comm-handle{color:#94a3b8;font-size:.88rem}
+    .comm-stat{text-align:center;padding:8px 2px}
+    .comm-stat strong{display:block;font-size:1.05rem}
+    .comm-stat span{color:#94a3b8;font-size:.78rem}
+    .comm-post{border:1px solid rgba(148,163,184,.22);border-radius:16px;padding:15px 16px;margin:12px 0;background:rgba(15,23,42,.42)}
+    .comm-grid-tile{border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:10px;min-height:110px;background:rgba(30,41,59,.55)}
     .comm-muted{color:#94a3b8;font-size:.82rem}
     </style>
     """, unsafe_allow_html=True)
-    st.markdown('<div class="comm-hero"><h2 style="margin:0">🌍 Skills Academy Community</h2><div>Show your skills. Share your work. Connect with people.</div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="comm-hero"><div style="font-size:23px;font-weight:850">Skills Academy</div><div style="opacity:.85">Discover people, share your work and build your professional identity.</div></div>', unsafe_allow_html=True)
     if not signed_in():
         st.info("Sign in to create your profile, publish posts and interact with the community.")
         if st.button("Sign in", key="comm_signin", type="primary"):
@@ -2415,69 +2428,152 @@ def community_page():
         return
 
     me = ss.me or {}
-    with st.expander("👤 My public profile", expanded=False):
-        pc, pd = api("POST", "/community/profile/me", {})
-        profile = pd.get("profile", {}) if pc == 200 else {}
-        with st.form("community_profile_form"):
-            display_name = st.text_input("Display name", value=profile.get("display_name") or me.get("name", ""))
-            username = st.text_input("Username", value=profile.get("username") or "")
-            bio = st.text_area("About me", value=profile.get("bio") or "", max_chars=300)
-            location = st.text_input("Location (optional)", value=profile.get("location") or "")
-            website = st.text_input("Website or portfolio link (optional)", value=profile.get("website") or "")
-            skills = st.text_input("Skills (comma-separated)", value=profile.get("skills") or "")
-            private_profile = st.checkbox("Make my profile private", value=bool(profile.get("is_private", False)))
-            save_profile = st.form_submit_button("Save profile", type="primary")
-        if save_profile:
-            sc, sd = api("POST", "/community/profile/update", {
-                "display_name": display_name, "username": username, "bio": bio,
-                "location": location, "website": website, "skills": skills,
-                "is_private": private_profile
-            })
-            if sc == 200:
-                ss.me["username"] = sd.get("username", username.strip().lstrip("@").lower())
-                st.success("Profile saved.")
-                st.rerun()
-            else:
-                st.error(sd.get("error", "Could not save your profile."))
+    own_code, own_data = api("POST", "/community/profile/me", {})
+    own_profile = own_data.get("profile", {}) if own_code == 200 else {}
+    own_username = own_profile.get("username") or ""
+    own_posts = []
 
-    if ss.get("comm_profile_username"):
-        vc, vd = api("POST", "/community/profile/get", {"username": ss.comm_profile_username})
-        if vc == 200:
-            p = vd.get("profile", {})
-            st.markdown("### Profile")
-            st.subheader(p.get("display_name") or p.get("username") or "Community member")
-            st.caption("@" + p.get("username", ""))
-            if p.get("bio"): st.write(p["bio"])
-            if p.get("skills"): st.write("**Skills:** " + p["skills"])
-            if p.get("location"): st.caption("📍 " + p["location"])
-            if p.get("website"): st.write(p["website"])
-            if p.get("posts"):
-                st.markdown("#### Posts")
-                for profile_post in p["posts"]:
-                    st.write(profile_post.get("text", ""))
-                    if profile_post.get("skill"): st.caption("🎯 " + profile_post["skill"])
-            if st.button("Close profile", key="comm_close_profile"):
+    def initials(label):
+        parts = [p for p in str(label or "Member").strip().split() if p]
+        return "".join(p[0] for p in parts[:2]).upper() or "M"
+
+    def open_profile(username):
+        ss.comm_profile_username = str(username or "").strip().lstrip("@").lower()
+        ss.comm_selected_post = None
+        st.rerun()
+
+    # Profile screen: opened by tapping an avatar/name, not through a profile tab.
+    viewing = ss.get("comm_profile_username")
+    if viewing:
+        if viewing == own_username and own_code == 200:
+            pc, pd = 200, {"profile": own_profile}
+        else:
+            pc, pd = api("POST", "/community/profile/get", {"username": viewing})
+        if pc != 200:
+            st.warning(pd.get("error", "This profile is private or unavailable."))
+            if st.button("← Back to community", key="comm_profile_back_error"):
                 ss.comm_profile_username = None
                 st.rerun()
-        else:
-            st.warning(vd.get("error", "This profile is private or unavailable."))
+            return
+        p = pd.get("profile", {}) or {}
+        profile_posts = p.get("posts", []) or []
+        display = p.get("display_name") or p.get("username") or "Community member"
+        own_view = bool(own_username and p.get("username") == own_username)
 
-    profile_ready = bool(profile.get("username"))
-    with st.expander("🔎 Find a member", expanded=False):
-        lookup = st.text_input("Username", placeholder="Enter a username")
-        if st.button("View profile", key="comm_find_profile") and lookup.strip():
-            ss.comm_profile_username = lookup.strip().lstrip("@").lower()
+        top_back, top_action = st.columns([3, 1])
+        if top_back.button("← Community", key="comm_profile_back"):
+            ss.comm_profile_username = None
+            st.rerun()
+        if own_view and top_action.button("Edit profile", key="comm_profile_edit_jump"):
+            ss.comm_edit_profile = True
             st.rerun()
 
-    if not profile_ready:
-        st.info("Create your public profile above before publishing your first post.")
+        st.markdown('<div class="comm-profile">', unsafe_allow_html=True)
+        av, details = st.columns([1, 3])
+        av.markdown(f'<div class="comm-avatar">{html.escape(initials(display))}</div>', unsafe_allow_html=True)
+        with details:
+            st.markdown(f'<div class="comm-name">{html.escape(display)}</div><div class="comm-handle">@{html.escape(p.get("username", ""))}</div>', unsafe_allow_html=True)
+            bio = p.get("bio") or ""
+            if bio: st.write(bio)
+            if p.get("location"): st.caption("📍 " + str(p["location"]))
+            if p.get("website"): st.markdown(f"[{html.escape(str(p['website']))}]({p['website']})")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+        s1, s2, s3 = st.columns(3)
+        with s1: st.markdown(f'<div class="comm-stat"><strong>{len(profile_posts)}</strong><span>Posts</span></div>', unsafe_allow_html=True)
+        with s2: st.markdown('<div class="comm-stat"><strong>—</strong><span>Followers</span></div>', unsafe_allow_html=True)
+        with s3: st.markdown('<div class="comm-stat"><strong>—</strong><span>Following</span></div>', unsafe_allow_html=True)
+        if p.get("skills"): st.markdown("**Skills**  ·  " + str(p["skills"]))
+
+        if own_view and (ss.get("comm_edit_profile") or not own_profile.get("username")):
+            with st.expander("Edit your profile", expanded=True):
+                with st.form("community_profile_form"):
+                    display_name = st.text_input("Display name", value=own_profile.get("display_name") or me.get("name", ""))
+                    username = st.text_input("Username", value=own_profile.get("username") or "")
+                    bio_value = st.text_area("Bio", value=own_profile.get("bio") or "", max_chars=300)
+                    location = st.text_input("Location", value=own_profile.get("location") or "")
+                    website = st.text_input("Website or portfolio", value=own_profile.get("website") or "")
+                    skills = st.text_input("Skills (comma-separated)", value=own_profile.get("skills") or "")
+                    private_profile = st.checkbox("Private profile", value=bool(own_profile.get("is_private", False)))
+                    save_profile = st.form_submit_button("Save profile", type="primary")
+                if save_profile:
+                    sc, sd = api("POST", "/community/profile/update", {
+                        "display_name": display_name, "username": username, "bio": bio_value,
+                        "location": location, "website": website, "skills": skills,
+                        "is_private": private_profile
+                    })
+                    if sc == 200:
+                        ss.comm_edit_profile = False
+                        ss.comm_profile_username = sd.get("username", username.strip().lstrip("@").lower())
+                        st.success("Profile updated.")
+                        st.rerun()
+                    else:
+                        st.error(sd.get("error", "Could not save your profile."))
+
+        st.markdown("### Posts")
+        if profile_posts:
+            grid = st.columns(3)
+            for i, item in enumerate(profile_posts):
+                tile_text = str(item.get("text", ""))[:90]
+                with grid[i % 3]:
+                    st.markdown(f'<div class="comm-grid-tile"><div style="font-size:11px;color:#a78bfa;font-weight:700">{html.escape(str(item.get("post_type","POST")).upper())}</div><div style="font-size:13px;margin-top:8px">{html.escape(tile_text)}</div></div>', unsafe_allow_html=True)
+                    with st.expander("Open post", expanded=False):
+                        st.write(item.get("text", ""))
+                        if item.get("skill"): st.caption("🎯 " + item["skill"])
+        else:
+            st.info("No public posts yet.")
+        return
+
+    # Community home: the user's own profile is reached from the avatar control.
+    if own_username:
+        avatar_col, name_col, action_col = st.columns([1, 4, 2])
+        avatar_col.markdown(f'<div class="comm-avatar-small">{html.escape(initials(own_profile.get("display_name") or me.get("name")))}</div>', unsafe_allow_html=True)
+        name_col.markdown(f'**{html.escape(own_profile.get("display_name") or me.get("name") or "My profile")}**<div class="comm-handle">@{html.escape(own_username)}</div>', unsafe_allow_html=True)
+        if action_col.button("View profile", key="comm_my_profile"):
+            open_profile(own_username)
     else:
-        with st.expander("✏️ Create a post", expanded=False):
+        st.info("Set up your profile to start posting and let other members discover your skills.")
+        if st.button("Create my profile", key="comm_create_profile", type="primary"):
+            ss.comm_profile_username = "__create__"
+            ss.comm_edit_profile = True
+            # Show profile setup in the profile screen using the signed-in user's details.
+            st.rerun()
+        if ss.get("comm_profile_username") == "__create__":
+            ss.comm_profile_username = None
+
+    # Profile setup for a new member.
+    if not own_username:
+        with st.expander("Create your profile", expanded=True):
+            with st.form("community_profile_form_new"):
+                display_name = st.text_input("Display name", value=me.get("name", ""))
+                username = st.text_input("Username")
+                bio_value = st.text_area("Bio", max_chars=300)
+                location = st.text_input("Location (optional)")
+                website = st.text_input("Website or portfolio (optional)")
+                skills = st.text_input("Skills (comma-separated)")
+                private_profile = st.checkbox("Private profile", value=False)
+                save_profile = st.form_submit_button("Create profile", type="primary")
+            if save_profile:
+                sc, sd = api("POST", "/community/profile/update", {
+                    "display_name": display_name, "username": username, "bio": bio_value,
+                    "location": location, "website": website, "skills": skills,
+                    "is_private": private_profile
+                })
+                if sc == 200:
+                    ss.comm_profile_username = sd.get("username", username.strip().lstrip("@").lower())
+                    st.success("Profile created.")
+                    st.rerun()
+                else:
+                    st.error(sd.get("error", "Could not create your profile."))
+
+    # Feed composer
+    if own_username and not own_profile.get("is_private", False):
+        with st.expander("＋ Create a post", expanded=False):
             with st.form("comm_post_form", clear_on_submit=True):
                 post_type = st.selectbox("Post category", ["General", "Showcase my skill", "Offer a service", "Looking for help"])
                 post_text = st.text_area("What would you like to share?", max_chars=2000)
                 post_skill = st.text_input("Skill or category (optional)")
-                submitted = st.form_submit_button("Publish publicly", type="primary")
+                submitted = st.form_submit_button("Publish", type="primary")
             if submitted:
                 if len(post_text.strip()) < 3:
                     st.error("Write at least 3 characters.")
@@ -2489,65 +2585,71 @@ def community_page():
                         st.rerun()
                     else:
                         st.error(data.get("error", "Could not publish the post."))
+    elif own_profile.get("is_private", False):
+        st.caption("Your profile is private. Public posting is disabled while this setting is on.")
 
     feed_filter = ss.get("comm_feed_filter", "all")
     f1, f2 = st.columns(2)
-    if f1.button("🌍 All posts", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
+    if f1.button("For you", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
         ss.comm_feed_filter = "all"
         st.rerun()
-    if f2.button("🔖 Saved posts", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
+    if f2.button("Saved", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
         ss.comm_feed_filter = "saved"
         st.rerun()
-    code, data = api("POST", "/community/list", {"limit":30, "saved_only": feed_filter == "saved"})
+    code, data = api("POST", "/community/list", {"limit":30, "saved_only":feed_filter == "saved"})
     if code != 200:
         st.error(data.get("error", "Could not load the community feed."))
         return
     posts = data.get("posts", [])
-    st.markdown("### Community feed")
+    st.markdown("### Community")
     if not posts:
-        st.info("No public posts yet. Be the first to showcase your skills.")
+        st.info("No public posts yet. Be the first to share your work.")
         return
+
     for post in posts:
         pid = post.get("id")
         author = post.get("display_name") or post.get("name") or "Community member"
         username = post.get("username") or ""
-        st.markdown(f"**{author}**  ·  @{username}" if username else f"**{author}**")
-        if post.get("skill"): st.caption("🎯 " + post["skill"])
-        st.write(post.get("text", ""))
-        if post.get("created_ts"): st.caption(fmt_ts(post["created_ts"]))
-        like_label = "❤️" if post.get("liked_by_me") else "♡"
-        like_text = f"{like_label} Like · {post.get('likes',0)}"
-        c1,c2,c3,c4,c5 = st.columns(5)
-        if c1.button(like_text, key=f"comm_like_{pid}"):
-            api("POST", "/community/like", {"post_id":pid})
-            st.rerun()
-        if c2.button(f"💬 Comment · {post.get('comments',0)}", key=f"comm_comment_toggle_{pid}"):
-            ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
-            st.rerun()
-        if c3.button("↗ Share", key=f"comm_share_{pid}"):
-            ss.comm_share_post = pid
-        if c4.button("🔖 Saved" if post.get("saved_by_me") else "Save", key=f"comm_save_{pid}"):
-            api("POST", "/community/save", {"post_id":pid})
-            st.rerun()
-        if c5.button("Profile", key=f"comm_author_{pid}"):
-            ss.comm_profile_username = username
-            st.rerun()
-        if ss.get("comm_share_post") == pid:
-            share_text = f"{author} on Skills Academy: {post.get('text','')}"
-            st.code(share_text)
-            st.caption("Copy this text to share it with others.")
-        if ss.get(f"comm_comments_{pid}", False):
-            cc, cd = api("POST", "/community/comments/list", {"post_id":pid})
-            for comment in cd.get("comments", []) if cc == 200 else []:
-                st.caption(f"{comment.get('name','Member')}: {comment.get('text','')}")
-            with st.form(f"comm_comment_form_{pid}", clear_on_submit=True):
-                comment_text = st.text_input("Write a comment", key=f"comm_comment_text_{pid}")
-                comment_submit = st.form_submit_button("Comment")
-            if comment_submit and comment_text.strip():
-                rc, rd = api("POST", "/community/comment", {"post_id":pid,"text":comment_text.strip()})
-                if rc == 200: st.rerun()
-                else: st.error(rd.get("error", "Could not add comment."))
-        st.divider()
+        with st.container():
+            st.markdown('<div class="comm-post">', unsafe_allow_html=True)
+            av, author_col = st.columns([1, 8])
+            av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
+            with author_col:
+                if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
+                    open_profile(username)
+                elif not username:
+                    st.markdown(f"**{html.escape(author)}**")
+                if post.get("created_ts"): st.caption(fmt_ts(post["created_ts"]))
+            if post.get("skill"): st.caption("🎯 " + post["skill"])
+            st.write(post.get("text", ""))
+            like_label = "❤️" if post.get("liked_by_me") else "♡"
+            c1,c2,c3,c4 = st.columns(4)
+            if c1.button(f"{like_label} {post.get('likes',0)}", key=f"comm_like_{pid}"):
+                api("POST", "/community/like", {"post_id":pid})
+                st.rerun()
+            if c2.button(f"💬 {post.get('comments',0)}", key=f"comm_comment_toggle_{pid}"):
+                ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
+                st.rerun()
+            if c3.button("↗ Share", key=f"comm_share_{pid}"):
+                ss.comm_share_post = pid
+            if c4.button("🔖" if post.get("saved_by_me") else "Save", key=f"comm_save_{pid}"):
+                api("POST", "/community/save", {"post_id":pid})
+                st.rerun()
+            if ss.get("comm_share_post") == pid:
+                st.code(f"{author} on Skills Academy: {post.get('text','')}")
+                st.caption("Copy this text to share it.")
+            if ss.get(f"comm_comments_{pid}", False):
+                cc, cd = api("POST", "/community/comments/list", {"post_id":pid})
+                for comment in cd.get("comments", []) if cc == 200 else []:
+                    st.caption(f"{comment.get('name','Member')}: {comment.get('text','')}")
+                with st.form(f"comm_comment_form_{pid}", clear_on_submit=True):
+                    comment_text = st.text_input("Write a comment", key=f"comm_comment_text_{pid}")
+                    comment_submit = st.form_submit_button("Comment")
+                if comment_submit and comment_text.strip():
+                    rc, rd = api("POST", "/community/comment", {"post_id":pid,"text":comment_text.strip()})
+                    if rc == 200: st.rerun()
+                    else: st.error(rd.get("error", "Could not add a comment."))
+            st.markdown('</div>', unsafe_allow_html=True)
 
 def affiliate_page():
     """Affiliate marketplace — business owners post products, users promote for 50/50 split."""
