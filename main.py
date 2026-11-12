@@ -2203,7 +2203,9 @@ def community_list():
     b = body()
     viewer = user_email(b) if authorized() else None
     params = {"select": "id,email,name,post_type,text,price,skill,media_url,media_type,created_ts",
-              "order": "created_ts.desc", "limit": str(min(max(int(b.get("limit", 30)), 1), 50))}
+              "order": "created_ts.desc",
+              "limit": str(min(max(int(b.get("limit", 30)), 1), 50)),
+              "offset": str(min(max(int(b.get("offset", 0)), 0), 100000))}
     if b.get("saved_only"):
         if not viewer:
             return jsonify(error="Sign in to view saved posts."), 401
