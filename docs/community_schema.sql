@@ -24,6 +24,11 @@ create table if not exists public.community_posts (
     whatsapp text not null default '',
     created_ts bigint not null
 );
+-- Upgrade installations that ran the earlier community schema.
+alter table public.community_posts drop constraint if exists community_posts_post_type_check;
+alter table public.community_posts add constraint community_posts_post_type_check
+    check (post_type in ('offer', 'need', 'general', 'showcase'));
+
 create index if not exists community_posts_created_ts_idx on public.community_posts (created_ts desc);
 create index if not exists community_posts_email_created_idx on public.community_posts (email, created_ts desc);
 
