@@ -95,3 +95,21 @@ create index if not exists community_messages_recipient_idx
 
 alter table public.community_follows enable row level security;
 alter table public.community_messages enable row level security;
+
+
+-- Media attachments for profile avatars and community photo/video posts.
+alter table public.community_profiles add column if not exists avatar_url text not null default '';
+alter table public.community_posts add column if not exists media_url text not null default '';
+alter table public.community_posts add column if not exists media_type text not null default '';
+alter table public.community_posts drop constraint if exists community_posts_text_check;
+alter table public.community_posts add constraint community_posts_text_check
+    check ((char_length(text) between 3 and 2000) or (char_length(text) = 0 and media_url <> ''));
+alter table public.community_posts drop constraint if exists community_posts_media_type_check;
+alter table public.community_posts add constraint community_posts_media_type_check
+    check (media_type in ('', 'image', 'video'));
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('community-media', 'community-media', true, 26214400,
+        array['image/jpeg','image/png','image/webp','video/mp4','video/webm','video/quicktime'])
+on conflict (id) do update set public = excluded.public,
+    file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
