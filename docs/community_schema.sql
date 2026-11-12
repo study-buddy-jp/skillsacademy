@@ -113,3 +113,26 @@ values ('community-media', 'community-media', true, 26214400,
         array['image/jpeg','image/png','image/webp','video/mp4','video/webm','video/quicktime'])
 on conflict (id) do update set public = excluded.public,
     file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+
+-- Friend requests and mutual friendships.
+CREATE TABLE IF NOT EXISTS public.community_follow_requests (
+    id TEXT PRIMARY KEY,
+    sender_email TEXT NOT NULL,
+    recipient_email TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'accepted', 'declined')),
+    created_ts BIGINT NOT NULL,
+    responded_ts BIGINT,
+    CONSTRAINT community_follow_requests_not_self
+        CHECK (sender_email <> recipient_email)
+);
+
+CREATE INDEX IF NOT EXISTS community_follow_requests_recipient_status_idx
+    ON public.community_follow_requests (recipient_email, status, created_ts DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS community_follow_requests_one_pending_idx
+    ON public.community_follow_requests (sender_email, recipient_email)
+    WHERE status = 'pending';
+
+ALTER TABLE public.community_follow_requests ENABLE ROW LEVEL SECURITY;
