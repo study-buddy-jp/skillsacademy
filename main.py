@@ -2731,8 +2731,10 @@ def community_calls_token(email, b):
             .to_jwt()
         )
         return jsonify(url=LIVEKIT_URL, token=token, call_type=rows[0]["call_type"])
-    except Exception:
-        app.logger.exception("Could not issue LiveKit call token")
+    except Exception as exc:
+        # Keep the traceback in Render logs so SDK/import/configuration failures
+        # can be diagnosed without exposing credentials to the client.
+        app.logger.exception("Could not issue LiveKit call token: %s", type(exc).__name__)
         return jsonify(error="Could not prepare the call connection. Please try again."), 503
 
 
