@@ -136,3 +136,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS community_follow_requests_one_pending_idx
     WHERE status = 'pending';
 
 ALTER TABLE public.community_follow_requests ENABLE ROW LEVEL SECURITY;
+
+
+-- Independent one-way follows; never mixed with mutual friend relationships.
+CREATE TABLE IF NOT EXISTS public.community_user_follows (
+    follower_email TEXT NOT NULL,
+    following_email TEXT NOT NULL,
+    created_ts BIGINT NOT NULL,
+    CONSTRAINT community_user_follows_pk PRIMARY KEY (follower_email, following_email),
+    CONSTRAINT community_user_follows_not_self CHECK (follower_email <> following_email)
+);
+CREATE INDEX IF NOT EXISTS community_user_follows_following_idx ON public.community_user_follows (following_email, created_ts DESC);
+CREATE INDEX IF NOT EXISTS community_user_follows_follower_idx ON public.community_user_follows (follower_email, created_ts DESC);
+ALTER TABLE public.community_user_follows ENABLE ROW LEVEL SECURITY;
