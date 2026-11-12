@@ -2532,6 +2532,7 @@ def community_page():
             call = call_data.get("call") if call_code == 200 else None
             if not call:
                 ss.call_token_cache = None
+                ss.comm_active_call = None
                 return
             peer = call.get("peer") or {}
             peer_name = peer.get("display_name") or peer.get("username") or "Community member"
@@ -2539,6 +2540,17 @@ def community_page():
             call_id = call.get("id")
             call_type = call.get("call_type", "voice")
             label = "Video call" if call_type == "video" else "Voice call"
+            status = call.get("status")
+
+            # Keep the polling fragment limited to invitation/status controls.
+            # The LiveKit room is rendered by the main app, never inside this fragment.
+            if status == "accepted":
+                active = ss.get("comm_active_call") or {}
+                ss.comm_active_call = call
+                if active.get("id") != call_id:
+                    st.rerun()
+                return
+            ss.comm_active_call = None
 
             with st.container(border=True):
                 if peer_photo:
@@ -2552,14 +2564,14 @@ def community_page():
                     st.markdown(f"**{html.escape(peer_name)}**")
                     st.caption(label)
 
-                if call.get("status") == "ringing" and call.get("is_caller"):
+                if status == "ringing" and call.get("is_caller"):
                     st.info(f"Calling {peer_name}…")
                     if st.button("Cancel call", key=f"comm_cancel_call_{call_id}", use_container_width=True):
                         api("POST", "/community/calls/end", {"call_id": call_id})
                         ss.call_token_cache = None
                         st.rerun()
-                elif call.get("status") == "ringing":
-                    st.success(f"Incoming {call_type} call")
+                elif status == "ringing":
+                    st.info(f"Incoming {label.lower()}")
                     accept_col, decline_col = st.columns(2)
                     if accept_col.button("Accept", key=f"comm_accept_call_{call_id}", type="primary", use_container_width=True):
                         rc, rd = api("POST", "/community/calls/respond", {"call_id": call_id, "decision": "accept"})
@@ -2571,76 +2583,106 @@ def community_page():
                         api("POST", "/community/calls/respond", {"call_id": call_id, "decision": "decline"})
                         ss.call_token_cache = None
                         st.rerun()
-                elif call.get("status") == "accepted":
-                    cached = ss.get("call_token_cache") or {}
-                    if cached.get("call_id") != call_id:
-                        tc, td = api("POST", "/community/calls/token", {"call_id": call_id})
-                        if tc != 200:
-                            st.error(td.get("error", "Could not connect this call."))
-                            return
-                        cached = {"call_id": call_id, "url": td["url"], "token": td["token"]}
-                        ss.call_token_cache = cached
+                elif status in ("declined", "missed", "cancelled", "ended"):
+                    st.caption("Call declined." if status == "declined" else ("No answer." if status == "missed" else "Call ended."))
 
-                    cfg = json.dumps({"url": cached["url"], "token": cached["token"], "callType": call_type})
-                    call_html = f"""<!doctype html>
+        _community_call_panel()
+
+        # Full-screen call view: rendered outside the 4-second polling fragment so
+        # Streamlit fragment refreshes cannot recreate the LiveKit iframe.
+        active_call = ss.get("comm_active_call") or {}
+        if active_call and active_call.get("status") == "accepted":
+            call_id = active_call.get("id")
+            peer = active_call.get("peer") or {}
+            peer_name = peer.get("display_name") or peer.get("username") or "Community member"
+            peer_photo = peer.get("avatar_url") or ""
+            call_type = active_call.get("call_type", "voice")
+            cached = ss.get("call_token_cache") or {}
+            if cached.get("call_id") != call_id:
+                tc, td = api("POST", "/community/calls/token", {"call_id": call_id})
+                if tc != 200:
+                    st.error(td.get("error", "Could not connect this call."))
+                    if st.button("Return to chat", key="comm_call_token_back"):
+                        ss.comm_active_call = None
+                        st.rerun()
+                    return
+                cached = {"call_id": call_id, "url": td["url"], "token": td["token"]}
+                ss.call_token_cache = cached
+
+            safe_name = html.escape(peer_name)
+            cfg = json.dumps({"url": cached["url"], "token": cached["token"], "callType": call_type})
+            avatar = (f'<img src="{html.escape(peer_photo, quote=True)}" alt="" class="call-avatar">'
+                      if peer_photo else
+                      f'<div class="call-avatar call-avatar-fallback">{html.escape(initials(peer_name))}</div>')
+            call_html = f"""<!doctype html>
 <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-*{{box-sizing:border-box}}body{{margin:0;background:#101426;color:#fff;font-family:Arial,sans-serif}}
-#stage{{position:relative;width:100%;height:430px;background:#080b16;border-radius:18px;overflow:hidden}}
+*{{box-sizing:border-box}}body{{margin:0;background:#0b1020;color:#fff;font-family:Inter,Arial,sans-serif}}
+#screen{{min-height:560px;padding:22px 14px 18px;background:radial-gradient(ellipse at 50% 0%,#26345d 0%,#111a32 48%,#090d19 100%);border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:18px}}
+#identity{{display:flex;flex-direction:column;align-items:center;gap:9px;padding:12px}}
+.call-avatar{{width:94px;height:94px;border-radius:50%;object-fit:cover;border:3px solid #6478bb;box-shadow:0 8px 28px #0008}}
+.call-avatar-fallback{{display:grid;place-items:center;background:#35436c;font-size:30px;font-weight:700}}
+#name{{font-size:22px;font-weight:700;text-align:center}}#status{{font-size:14px;color:#c4cce4;text-align:center}}
+#stage{{width:100%;height:300px;position:relative;display:none;background:#05070d;border-radius:16px;overflow:hidden}}
 #remote{{width:100%;height:100%;display:flex;align-items:center;justify-content:center;flex-wrap:wrap}}
-#remote video{{width:100%;height:100%;object-fit:contain;background:#080b16}}
-#remote audio{{display:none}}#local{{position:absolute;right:12px;bottom:12px;width:112px;height:150px;border:2px solid #fff;border-radius:12px;overflow:hidden;background:#242b40}}
-#local video{{width:100%;height:100%;object-fit:cover}}#state{{position:absolute;left:14px;top:14px;padding:8px 11px;border-radius:20px;background:#252d46;font-size:13px}}
-#hint{{padding:10px 4px;font-size:13px;color:#c5cbe0}}@media(max-width:520px){{#stage{{height:360px}}#local{{width:84px;height:116px}}}}
+#remote video{{width:100%;height:100%;object-fit:contain;background:#05070d}}#remote audio{{display:none}}
+#local{{position:absolute;right:12px;bottom:12px;width:94px;height:128px;border:2px solid #fff;border-radius:12px;overflow:hidden;background:#242b40}}
+#local video{{width:100%;height:100%;object-fit:cover}}#controls{{display:flex;justify-content:center;gap:12px;padding:12px}}
+#hint{{color:#aab5d4;font-size:12px;text-align:center}}
+@media(max-width:520px){{#screen{{min-height:520px;padding:16px 10px}}#stage{{height:280px}}}}
 </style></head><body>
-<div id="stage"><div id="remote"></div><div id="local"></div><div id="state">Connecting…</div></div>
-<div id="hint">Keep this screen open while the call is active.</div>
+<div id="screen">
+ <div id="identity">{avatar}<div id="name">{safe_name}</div><div id="status">Joining call…</div></div>
+ <div id="stage"><div id="remote"></div><div id="local"></div></div>
+ <div id="hint">Keep this screen open while the call is active.</div>
+</div>
 <script type="module">
-const cfg={cfg};
-const state=document.getElementById("state"), remote=document.getElementById("remote"), local=document.getElementById("local");
+const cfg={cfg}, statusEl=document.getElementById("status"), stage=document.getElementById("stage");
+const remote=document.getElementById("remote"), local=document.getElementById("local");
+let room=null;
 try {{
  const {{Room,RoomEvent,Track}}=await import("https://cdn.jsdelivr.net/npm/livekit-client@2.15.6/dist/livekit-client.esm.mjs");
- const room=new Room({{adaptiveStream:true,dynacast:true}});
+ room=new Room({{adaptiveStream:true,dynacast:true}});
  const attach=(track,participant)=>{{
-   const el=track.attach();
-   if(track.kind===Track.Kind.Video) {{
-     if(participant===room.localParticipant) {{el.muted=true;local.appendChild(el);}}
-     else remote.appendChild(el);
-   }} else remote.appendChild(el);
+  const el=track.attach();
+  if(track.kind===Track.Kind.Video) {{
+   if(participant===room.localParticipant) {{el.muted=true;local.appendChild(el);}}
+   else remote.appendChild(el);
+  }} else remote.appendChild(el);
  }};
- room.on(RoomEvent.TrackSubscribed,(track,publication,participant)=>attach(track,participant));
- room.on(RoomEvent.TrackUnsubscribed,(track)=>track.detach().forEach(el=>el.remove()));
- room.on(RoomEvent.ParticipantConnected,()=>{{state.textContent="Connected";}});
- room.on(RoomEvent.ParticipantDisconnected,()=>{{state.textContent="The other member left";}});
- room.on(RoomEvent.Disconnected,()=>{{state.textContent="Call disconnected";}});
+ room.on(RoomEvent.TrackSubscribed,(track,publication,participant)=>{{stage.style.display="block";attach(track,participant);}});
+ room.on(RoomEvent.TrackUnsubscribed,track=>track.detach().forEach(el=>el.remove()));
+ room.on(RoomEvent.ParticipantConnected,()=>{{statusEl.textContent="Connected";}});
+ room.on(RoomEvent.ParticipantDisconnected,()=>{{statusEl.textContent="The other member left";}});
+ room.on(RoomEvent.Disconnected,()=>{{statusEl.textContent="Call disconnected";}});
  await room.connect(cfg.url,cfg.token);
  await room.localParticipant.setMicrophoneEnabled(true);
  if(cfg.callType==="video") {{
-   const publication=await room.localParticipant.setCameraEnabled(true);
-   if(publication && publication.track) attach(publication.track,room.localParticipant);
-   state.textContent="Video call connected";
- }} else state.textContent="Voice call connected";
+  stage.style.display="block";
+  const publication=await room.localParticipant.setCameraEnabled(true);
+  if(publication && publication.track) attach(publication.track,room.localParticipant);
+ }}
+ statusEl.textContent=room.remoteParticipants.size ? "Connected" : "Waiting for the other member…";
+ window.addEventListener("pagehide",()=>{{try{{room.disconnect()}}catch(e){{}}}});
 }} catch(err) {{
- state.textContent="Could not connect. Check microphone/camera permissions.";
+ statusEl.textContent="Unable to connect. Check device permissions.";
  document.getElementById("hint").textContent=String(err && err.message || err);
 }}
 </script></body></html>"""
-                    st.components.v1.html(call_html, height=455, scrolling=False)
-                    if st.button("End call", key=f"comm_end_call_{call_id}", type="primary", use_container_width=True):
-                        api("POST", "/community/calls/end", {"call_id": call_id})
-                        ss.call_token_cache = None
-                        st.rerun()
-                elif call.get("status") == "declined":
-                    st.warning(f"{peer_name} declined the call.")
-                    ss.call_token_cache = None
-                elif call.get("status") == "missed":
-                    st.warning("No answer. The call timed out.")
-                    ss.call_token_cache = None
-                elif call.get("status") in ("cancelled", "ended"):
-                    st.caption("Call ended.")
-                    ss.call_token_cache = None
-
-        _community_call_panel()
+            st.markdown(
+                '<div style="text-align:center;padding:8px 0 12px"><span style="font-size:13px;color:#8993aa">SKILLS ACADEMY · SECURE CALL</span></div>',
+                unsafe_allow_html=True
+            )
+            if st.button("← Return to conversation", key=f"comm_call_return_{call_id}"):
+                ss.comm_active_call = None
+                st.rerun()
+            st.components.v1.html(call_html, height=590, scrolling=False)
+            if st.button("End call", key=f"comm_end_call_{call_id}", type="primary", use_container_width=True):
+                api("POST", "/community/calls/end", {"call_id": call_id})
+                ss.call_token_cache = None
+                ss.comm_active_call = None
+                st.rerun()
+            return
 
     st.markdown("""
     <style>
