@@ -2399,7 +2399,9 @@ def affiliate_post(email, b):
     price = int(b.get("price_kes") or 0)
     if price < 100:
         return jsonify(error="Price must be at least KES 100."), 400
-    me = db_select("users", {"email": f"eq.{email}", "select": "name"})    db_insert("affiliate_applications", {
+    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
+    name = me[0]["name"] if me else email.split("@")[0]
+    db_insert("affiliate_applications", {
         "product_id": pid,
         "affiliate_email": email,
         "affiliate_name": name,
