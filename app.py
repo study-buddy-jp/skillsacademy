@@ -2626,56 +2626,48 @@ def community_page():
             st.caption("No photo or video posts yet.")
         return
 
-    # Dedicated direct-message conversation view.
+    # Dedicated direct-message conversation view using Streamlit's native chat layout.
     if ss.get("comm_chat_username"):
         peer_username = ss.comm_chat_username
         pc, pd = api("POST", "/community/profile/get", {"username": peer_username})
         peer_profile = pd.get("profile", {}) if pc == 200 else {}
         peer_name = peer_profile.get("display_name") or peer_username
-        st.markdown("""
-        <style>
-        .dm-shell{border:1px solid rgba(148,163,184,.24);border-radius:18px;overflow:hidden;background:var(--secondary-background-color)}
-        .dm-head{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid rgba(148,163,184,.2)}
-        .dm-head-name{font-weight:800;font-size:16px}.dm-head-handle{font-size:12px;opacity:.65}
-        .dm-thread{padding:16px 12px;min-height:180px}
-        .dm-row{display:flex;margin:9px 0}.dm-row.mine{justify-content:flex-end}
-        .dm-bubble{max-width:78%;padding:10px 13px;border-radius:17px;background:rgba(148,163,184,.16);overflow-wrap:anywhere}
-        .dm-row.mine .dm-bubble{background:#4f46e5;color:white;border-bottom-right-radius:5px}
-        .dm-row:not(.mine) .dm-bubble{border-bottom-left-radius:5px}
-        .dm-time{font-size:10px;opacity:.65;margin-top:5px;text-align:right}
-        </style>
-        """, unsafe_allow_html=True)
-        back_col, heading_col = st.columns([1, 5])
-        if back_col.button("← Back", key="comm_chat_back"):
+
+        back_col, avatar_col, heading_col = st.columns([1, 1, 5])
+        if back_col.button("←", key="comm_chat_back", help="Back to messages"):
             ss.comm_chat_username = None
             st.rerun()
+        if peer_profile.get("avatar_url"):
+            avatar_col.image(peer_profile["avatar_url"], width=46)
+        else:
+            avatar_col.markdown(f'<div class="comm-avatar-small">{html.escape(initials(peer_name))}</div>', unsafe_allow_html=True)
         with heading_col:
-            st.markdown(f"**Conversation with {html.escape(peer_name)}**")
+            st.markdown(f"**{html.escape(peer_name)}**")
             st.caption(f"@{html.escape(peer_username)}")
+
+        st.divider()
         mc, md = api("POST", "/community/messages/list", {"peer_username": peer_username})
         messages = md.get("messages", []) if mc == 200 else []
         if mc != 200:
             st.error(md.get("error", "Could not load messages."))
-        st.markdown('<div class="dm-shell"><div class="dm-thread">', unsafe_allow_html=True)
-        if messages:
+        elif not messages:
+            st.info("This is the beginning of your conversation. Send a message to get started.")
+        else:
             for msg in messages:
                 mine = bool(msg.get("is_mine"))
-                row_class = "dm-row mine" if mine else "dm-row"
-                body = html.escape(msg.get("text", "")).replace("\\n", "<br>")
-                timestamp = html.escape(fmt_ts(msg.get("created_ts")) or "")
-                st.markdown(f'<div class="{row_class}"><div class="dm-bubble">{body}<div class="dm-time">{timestamp}</div></div></div>', unsafe_allow_html=True)
-        else:
-            st.caption("This is the beginning of your conversation.")
-        st.markdown('</div></div>', unsafe_allow_html=True)
-        with st.form("comm_message_form", clear_on_submit=True):
-            message_text = st.text_input("Message", max_chars=4000, placeholder="Write a message…", label_visibility="collapsed")
-            send_message = st.form_submit_button("Send ➤", type="primary", use_container_width=True)
-        if send_message and message_text.strip():
-            sc, sd = api("POST", "/community/messages/send", {"peer_username": peer_username, "text": message_text.strip()})
-            if sc == 200: st.rerun()
-            else: st.error(sd.get("error", "Could not send message."))
-        if st.button("Refresh conversation", key="comm_chat_refresh"):
-            st.rerun()
+                with st.chat_message("user" if mine else "assistant"):
+                    st.markdown(msg.get("text", ""))
+                    st.caption(fmt_ts(msg.get("created_ts")))
+
+        message_text = st.chat_input("Write a message…", max_chars=4000, key="comm_chat_input")
+        if message_text and message_text.strip():
+            sc, sd = api("POST", "/community/messages/send", {
+                "peer_username": peer_username, "text": message_text.strip()
+            })
+            if sc == 200:
+                st.rerun()
+            else:
+                st.error(sd.get("error", "Could not send message."))
         return
 
     if ss.get("comm_show_inbox"):
