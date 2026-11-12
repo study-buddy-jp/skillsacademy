@@ -2697,14 +2697,12 @@ def community_page():
 
     ss.comm_show_requests = False
     if own_username:
-        avatar_col, name_col, action_col = st.columns([1, 4, 2])
-        if own_profile.get("avatar_url"):
-            avatar_col.image(own_profile["avatar_url"], width=48)
-        else:
-            avatar_col.markdown(f'<div class="comm-avatar-small">{html.escape(initials(own_profile.get("display_name") or me.get("name")))}</div>', unsafe_allow_html=True)
-        name_col.markdown(f'**{html.escape(own_profile.get("display_name") or me.get("name") or "My profile")}**<div class="comm-handle">@{html.escape(own_username)}</div>', unsafe_allow_html=True)
-        if action_col.button("View profile", key="comm_my_profile"):
-            open_profile(own_username)
+        avatar_col, name_col = st.columns([1, 5])
+        own_label = own_profile.get("display_name") or me.get("name") or "My profile"
+        own_avatar_label = f'![{html.escape(own_label)}]({own_profile["avatar_url"]})' if own_profile.get("avatar_url") else f'**{html.escape(initials(own_label))}**'
+        avatar_col.button(own_avatar_label, key="comm_my_avatar", help="Open your profile", type="tertiary",
+                          on_click=open_profile, args=(own_username,))
+        name_col.markdown(f'**{html.escape(own_label)}**<div class="comm-handle">@{html.escape(own_username)}</div>', unsafe_allow_html=True)
     else:
         st.info("Set up your profile to start posting and let other members discover your skills.")
 
@@ -2849,11 +2847,14 @@ def community_page():
                 av.image(post["avatar_url"], width=42)
             else:
                 av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
-            if username and post.get("avatar_url"):
-                av.image(post["avatar_url"], width=42, on_click=lambda u=username: open_profile(u))
-            elif username:
-                if av.button("👤", key=f"comm_avatar_{pid}", help="Open profile"):
-                    open_profile(username)
+            if username:
+                avatar_label = f'![{html.escape(author)}]({post["avatar_url"]})' if post.get("avatar_url") else f'**{html.escape(initials(author))}**'
+                av.button(avatar_label, key=f"comm_avatar_{pid}", help="Open profile", type="tertiary",
+                          on_click=open_profile, args=(username,))
+            elif post.get("avatar_url"):
+                av.image(post["avatar_url"], width=42)
+            else:
+                av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
             with author_col:
                 if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
                     open_profile(username)
