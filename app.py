@@ -1709,6 +1709,12 @@ def why_box(compact=False):
     .comm-chat-bubble{width:fit-content;max-width:min(78%,520px);padding:12px 15px;border-radius:18px;margin:9px 0;box-shadow:0 3px 12px rgba(15,23,42,.05)}
     .comm-chat-mine{margin-left:auto}
     .comm-chat-theirs{margin-right:auto}
+    .main:has(.comm-profile-screen) div[data-testid="stImage"]{overflow:hidden;border-radius:13px;background:rgba(148,163,184,.08)}
+    .main:has(.comm-profile-screen) div[data-testid="stImage"] img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:13px}
+    .main:has(.comm-profile-screen) div[data-testid="stVideo"]{overflow:hidden;border-radius:13px}
+    .main:has(.comm-profile-screen) div[data-testid="stHorizontalBlock"] div[data-testid="stButton"] button{min-height:44px;border-radius:14px}
+    .main:has(.comm-chat-screen) div[data-testid="stChatInput"]{position:sticky;bottom:0;z-index:20;padding:10px 0;background:var(--background-color)}
+    .main:has(.comm-chat-screen) div[data-testid="stChatInput"] textarea{border-radius:18px}
     @media(max-width:640px){
       .main:has(.comm-profile-screen) .block-container,.main:has(.comm-chat-screen) .block-container{padding-left:12px;padding-right:12px}
       .comm-profile-cover{min-height:132px;padding:23px 18px 18px}
