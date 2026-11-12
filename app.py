@@ -2700,7 +2700,8 @@ def community_page():
                 av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
             if username and av.button("View profile", key=f"comm_avatar_{pid}"):
                 open_profile(username)
-            with author_col:                if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
+            with author_col:
+                if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
                     open_profile(username)
                 elif not username:
                     st.markdown(f"**{html.escape(author)}**")
@@ -2721,7 +2722,8 @@ def community_page():
             if c3.button("↗ Share", key=f"comm_share_{pid}"):
                 ss.comm_share_post = pid
             if c4.button("🔖" if post.get("saved_by_me") else "Save", key=f"comm_save_{pid}"):
-                api("POST", "/community/save", {"post_id":pid})                st.rerun()
+                api("POST", "/community/save", {"post_id":pid})
+                st.rerun()
             if ss.get("comm_share_post") == pid:
                 st.code(f"{author} on Skills Academy: {post.get('text','')}")
                 st.caption("Copy this text to share it.")
