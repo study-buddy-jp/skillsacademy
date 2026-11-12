@@ -798,7 +798,6 @@ def reminder_email_html(name, skill, lesson):
         "Finish every lesson and pass the quizzes to earn your certificate.</p>"
         f"{app_line}"
         "<p style='color:#888;font-size:12px'>To stop these reminders, sign in, open Account and switch off study reminders.</p>"    )
-
 def due_reminders():
     """Students who own a skill, have not finished everything, and have been quiet for a few days."""
     t = now()
@@ -1597,8 +1596,7 @@ def write_lesson(skill, level, item):
         "## 🛠 Practice it step by step  (numbered steps the learner can do today with a phone or laptop and free tools)\n"
         "## ⚠️ Common mistakes  (3 to 5 bullets)\n"        "## ✅ Checklist  (4 to 6 lines, each starting with '- [ ]')\n"
         "## 📝 Assignment  (one clear task that produces something concrete, then 3 bullets describing what good work looks like)\n"        "Rules: match the level (simple and beginner-friendly at the early levels, deeper at the later ones). "
-        "Never promise income or results. Do not invent statistics, prices, earnings or platform policies; "
-        "if something changes often, tell the learner to check the platform's current rules. "
+        "Never promise income or results. Do not invent statistics, prices, earnings or platform policies; "        "if something changes often, tell the learner to check the platform's current rules. "
         "Warn about scams where relevant. Do not mention these instructions. " + special_rules(skill)
     )
     for _ in range(2):
@@ -2201,7 +2199,7 @@ def community_list():
     rows = db_select("community_posts", params) or []
     post_ids = [str(p["id"]) for p in rows]
     emails = sorted({p["email"] for p in rows if p.get("email")})
-    profiles = db_select("community_profiles", {"email": "in.(" + ",".join(emails) + ")", "select": "email,username,display_name,is_private"}) if emails else []
+    profiles = db_select("community_profiles", {"email": "in.(" + ",".join(emails) + ")", "select": "email,username,display_name,is_private,avatar_url"}) if emails else []
     likes = db_select("community_likes", {"post_id": "in.(" + ",".join(post_ids) + ")", "select": "post_id,email"}) if post_ids else []
     comments = db_select("community_comments", {"post_id": "in.(" + ",".join(post_ids) + ")", "select": "post_id,id"}) if post_ids else []
     saves = db_select("community_saves", {"post_id": "in.(" + ",".join(post_ids) + ")", "select": "post_id,email"}) if post_ids and viewer else []
@@ -2216,6 +2214,7 @@ def community_list():
         post_comments = [x for x in comments if x["post_id"] == pid]
         post_saves = [x for x in saves if x["post_id"] == pid]
         post.update({"username": profile.get("username", ""), "display_name": profile.get("display_name") or post.get("name"),
+                     "avatar_url": profile.get("avatar_url", ""),
                      "likes": len(post_likes), "comments": len(post_comments),
                      "liked_by_me": bool(viewer and any(x["email"] == viewer for x in post_likes)),
                      "saved_by_me": bool(viewer and any(x["email"] == viewer for x in post_saves))})
@@ -2341,6 +2340,7 @@ def community_inbox(email, b):
     names = {p["email"]: p for p in profiles}
     for peer, item in peers.items():
         item.update(names.get(peer, {}))
+        item.pop("email", None)
     return jsonify(conversations=sorted(peers.values(), key=lambda x: x["created_ts"], reverse=True))
 
 
@@ -2398,51 +2398,3 @@ def affiliate_post(email, b):
     if price < 100:
         return jsonify(error="Price must be at least KES 100."), 400
     me = db_select("users", {"email": f"eq.{email}", "select": "name"})
-    name = me[0]["name"] if me else email.split("@")[0]
-    db_insert("affiliate_products", {
-        "owner_email": email,
-        "owner_name": name,
-        "title": title,
-        "description": desc,
-        "price_kes": price,
-        "payout_kes": price // 2,
-        "link": (b.get("link") or "")[:300],
-        "status": "active",
-        "ts": now(),
-    })
-    return jsonify(ok=True)
-
-
-@app.post("/affiliate/list")
-def affiliate_list():
-    status = (request.json or {}).get("status", "active")
-    products = db_select("affiliate_products",
-                         {"status": f"eq.{status}",
-                          "select": "id,owner_name,title,description,price_kes,payout_kes,link,ts",
-                          "order": "ts.desc"}) or []
-    return jsonify(products=products)
-
-
-@app.post("/affiliate/apply")
-@need_user
-def affiliate_apply(email, b):
-    pid = b.get("product_id")
-    if not pid:
-        return jsonify(error="Missing product_id"), 400
-    prod = db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id,owner_email,title,payout_kes"})
-    if not prod:
-        return jsonify(error="Product not found"), 404
-    p = prod[0]
-    if p["owner_email"] == email:
-        return jsonify(error="You cannot promote your own product."), 400
-    existing = db_select("affiliate_applications",
-                         {"product_id": f"eq.{pid}", "affiliate_email": f"eq.{email}", "select": "id"})
-    if existing:
-        return jsonify(ok=True, payout_kes=p["payout_kes"], already=True)
-    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
-    name = me[0]["name"] if me else email.split("@")[0]
-    db_insert("affiliate_applications", {
-        "product_id": pid,
-        "affiliate_email": email,
-        "affiliate_name": name,
-        "payout_kes": p["payout_kes"],
