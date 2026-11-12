@@ -2718,203 +2718,172 @@ def community_page():
                 else:
                     st.error(sd.get("error", "Could not create your profile."))
 
-    # Personalised community welcome and balanced three-column home.
-    local_now = datetime.now(timezone(timedelta(hours=3)))
-    hour = local_now.hour
-    greeting = "Good morning" if 5 <= hour < 12 else ("Good afternoon" if 12 <= hour < 17 else "Good evening")
-    welcome_name = (me.get("name") or "Member").strip().split()[0]
-    st.markdown(f"### {greeting}, {html.escape(welcome_name)}")
-    st.caption("Your community is active. Share something, join a discussion or connect with another member.")
-
-    left_col, center_col, right_col = st.columns([1, 2.25, 1], gap="large")
-    with left_col:
-        st.markdown("#### Your space")
-        if own_profile.get("avatar_url"):
-            st.image(own_profile["avatar_url"], width=72)
-        st.markdown(f"**{html.escape(own_profile.get('display_name') or me.get('name') or 'My profile')}**")
+    # Clean single-column Community page. Navigation lives in the global horizontal bar.
+    st.markdown("## Community")
+    st.caption("Share your work, join discussions and connect with other members.")
+    top_left, top_right = st.columns([5, 1])
+    with top_left:
         if own_username:
-            st.caption("@" + html.escape(own_username))
-            if st.button("View my profile", key="comm_sidebar_my_profile", use_container_width=True):
-                open_profile(own_username)
-        st.divider()
-        st.markdown("**Explore**")
-        if st.button("📚 Learning", key="comm_side_learning", use_container_width=True):
-            go("learning")
-        if st.button("🎯 My learning", key="comm_side_my_learning", use_container_width=True):
-            go("my_learning")
-        if st.button("💼 Jobs", key="comm_side_jobs", use_container_width=True):
-            go("jobs")
-        if st.button("🛍 Marketplace", key="comm_side_market", use_container_width=True):
-            go("affiliate")
-
-    with right_col:
-        st.markdown("#### Stay connected")
+            st.caption(f"Signed in as @{html.escape(own_username)}")
+    with top_right:
         if st.button("✉ Messages", key="comm_open_inbox", use_container_width=True):
             ss.comm_show_inbox = True
             st.rerun()
-        st.divider()
-        st.markdown("#### Learning inspiration")
-        st.caption("Choose a skill to explore next.")
-        sidebar_skill = st.selectbox("Skill", ALL_SKILLS, key="comm_sidebar_skill", label_visibility="collapsed")
-        if st.button("Explore this skill", key="comm_sidebar_open_skill", type="primary", use_container_width=True):
-            go("skill", track=sidebar_skill)
-        st.caption("Share a question or a small win with the community. Someone here may have useful experience.")
 
-    with center_col:
-        # Feed composer: separate text, photo and video publishing flows.
-        if own_username and not own_profile.get("is_private", False):
-            with st.expander("＋ Create a post", expanded=False):
-                def publish_community_post(post_text, media_file=None):
-                    media_url, media_type = "", ""
-                    if media_file is not None:
-                        import base64 as _b64
-                        uc, ud = api("POST", "/community/media/upload", {
-                            "file_b64": _b64.b64encode(media_file.getvalue()).decode("ascii"),
-                            "mime_type": media_file.type
-                        })
-                        if uc != 200:
-                            st.error(ud.get("error", "Could not upload the selected media."))
-                            return
-                        media_url, media_type = ud["url"], ud["media_type"]
-                    code, data = api("POST", "/community/post", {
-                        "text": post_text.strip(), "post_type": "general",
-                        "media_url": media_url, "media_type": media_type
+    # Feed composer: separate text, photo and video publishing flows.
+    if own_username and not own_profile.get("is_private", False):
+        with st.expander("＋ Create a post", expanded=False):
+            def publish_community_post(post_text, media_file=None):
+                media_url, media_type = "", ""
+                if media_file is not None:
+                    import base64 as _b64
+                    uc, ud = api("POST", "/community/media/upload", {
+                        "file_b64": _b64.b64encode(media_file.getvalue()).decode("ascii"),
+                        "mime_type": media_file.type
                     })
-                    if code == 200:
-                        ss.comm_feed_offset, ss.comm_posts_cache = 0, []
-                        st.success("Your post is published.")
-                        st.rerun()
-                    else:
-                        st.error(data.get("error", "Could not publish the post."))
-
-                photo_tab, video_tab, text_tab = st.tabs(["📷 Photos", "🎬 Videos", "✍️ Text"])
-                with photo_tab:
-                    with st.form("comm_photo_post_form", clear_on_submit=True):
-                        photo_caption = st.text_area("Caption (optional)", max_chars=2000, key="comm_photo_caption")
-                        photo_file = st.file_uploader("Choose a photo", type=["jpg", "jpeg", "png", "webp"], key="comm_photo_upload")
-                        photo_submit = st.form_submit_button("Publish photo", type="primary")
-                    if photo_submit:
-                        if photo_file is None:
-                            st.warning("Choose a photo before publishing.")
-                        else:
-                            publish_community_post(photo_caption, photo_file)
-                with video_tab:
-                    with st.form("comm_video_post_form", clear_on_submit=True):
-                        video_caption = st.text_area("Caption (optional)", max_chars=2000, key="comm_video_caption")
-                        video_file = st.file_uploader("Choose a video (max 25 MB)", type=["mp4", "webm", "mov"], key="comm_video_upload")
-                        video_submit = st.form_submit_button("Publish video", type="primary")
-                    if video_submit:
-                        if video_file is None:
-                            st.warning("Choose a video before publishing.")
-                        else:
-                            publish_community_post(video_caption, video_file)
-                with text_tab:
-                    with st.form("comm_text_post_form", clear_on_submit=True):
-                        text_content = st.text_area("What would you like to share?", max_chars=2000, key="comm_text_content")
-                        text_submit = st.form_submit_button("Publish text", type="primary")
-                    if text_submit:
-                        if len(text_content.strip()) < 3:
-                            st.warning("Write at least 3 characters before publishing.")
-                        else:
-                            publish_community_post(text_content)
-
-        elif own_profile.get("is_private", False):
-            st.caption("Your profile is private. Public posting is disabled while this setting is on.")
-
-        feed_filter = ss.get("comm_feed_filter", "all")
-        f1, f2 = st.columns(2)
-        if f1.button("Latest", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
-            ss.comm_feed_filter = "all"
-            ss.comm_feed_offset, ss.comm_posts_cache = 0, []
-            st.rerun()
-        if f2.button("Saved", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
-            ss.comm_feed_filter = "saved"
-            ss.comm_feed_offset, ss.comm_posts_cache = 0, []
-            st.rerun()
-        if ss.get("comm_feed_cache_filter") != feed_filter:
-            ss.comm_feed_offset = 0
-            ss.comm_posts_cache = []
-            ss.comm_feed_cache_filter = feed_filter
-        feed_offset = int(ss.get("comm_feed_offset", 0))
-        code, data = api("POST", "/community/list", {
-            "limit": 30, "offset": feed_offset, "saved_only": feed_filter == "saved"
-        })
-        if code != 200:
-            st.error(data.get("error", "Could not load the community feed."))
-            return
-        page_posts = data.get("posts", [])
-        cached = ss.get("comm_posts_cache", [])
-        known_ids = {str(p.get("id")) for p in cached}
-        cached.extend(p for p in page_posts if str(p.get("id")) not in known_ids)
-        ss.comm_posts_cache = cached
-        posts = cached
-        st.markdown("### Latest community posts")
-        if not posts:
-            st.info("No public posts yet. Be the first to share your work.")
-            return
-
-        for post in posts:
-            pid = post.get("id")
-            author = post.get("display_name") or post.get("name") or "Community member"
-            username = post.get("username") or ""
-            with st.container():
-                st.markdown('<div class="comm-post">', unsafe_allow_html=True)
-                av, author_col = st.columns([1, 8])
-                if post.get("avatar_url"):
-                    av.image(post["avatar_url"], width=42)
+                    if uc != 200:
+                        st.error(ud.get("error", "Could not upload the selected media."))
+                        return
+                    media_url, media_type = ud["url"], ud["media_type"]
+                code, data = api("POST", "/community/post", {
+                    "text": post_text.strip(), "post_type": "general",
+                    "media_url": media_url, "media_type": media_type
+                })
+                if code == 200:
+                    ss.comm_feed_offset, ss.comm_posts_cache = 0, []
+                    st.success("Your post is published.")
+                    st.rerun()
                 else:
-                    av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
-                if username and av.button("View profile", key=f"comm_avatar_{pid}"):
-                    open_profile(username)
-                with author_col:
-                    if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
-                        open_profile(username)
-                    elif not username:
-                        st.markdown(f"**{html.escape(author)}**")
-                    status_class = "online" if post.get("is_online") else "offline"
-                    status_label = "Online" if post.get("is_online") else "Offline"
-                    st.markdown(f'<div class="comm-presence"><span class="comm-presence-dot {status_class}"></span>{status_label}</div>', unsafe_allow_html=True)
-                    if post.get("created_ts"): st.caption(fmt_ts(post["created_ts"]))
-                if post.get("skill"): st.caption("🎯 " + post["skill"])
-                if post.get("text"): st.write(post.get("text", ""))
-                if post.get("media_url"):
-                    if post.get("media_type") == "video": st.video(post["media_url"])
-                    else: st.image(post["media_url"], use_container_width=True)
-                like_label = "❤️" if post.get("liked_by_me") else "♡"
-                c1,c2,c3,c4 = st.columns(4)
-                if c1.button(f"{like_label} {post.get('likes',0)}", key=f"comm_like_{pid}"):
-                    api("POST", "/community/like", {"post_id":pid})
-                    st.rerun()
-                if c2.button(f"💬 {post.get('comments',0)}", key=f"comm_comment_toggle_{pid}"):
-                    ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
-                    st.rerun()
-                if c3.button("↗ Share", key=f"comm_share_{pid}"):
-                    ss.comm_share_post = pid
-                if c4.button("🔖" if post.get("saved_by_me") else "Save", key=f"comm_save_{pid}"):
-                    api("POST", "/community/save", {"post_id":pid})
-                    st.rerun()
-                if ss.get("comm_share_post") == pid:
-                    st.code(f"{author} on Skills Academy: {post.get('text','')}")
-                    st.caption("Copy this text to share it.")
-                if ss.get(f"comm_comments_{pid}", False):
-                    cc, cd = api("POST", "/community/comments/list", {"post_id":pid})
-                    for comment in cd.get("comments", []) if cc == 200 else []:
-                        st.caption(f"{comment.get('name','Member')}: {comment.get('text','')}")
-                    with st.form(f"comm_comment_form_{pid}", clear_on_submit=True):
-                        comment_text = st.text_input("Write a comment", key=f"comm_comment_text_{pid}")
-                        comment_submit = st.form_submit_button("Comment")
-                    if comment_submit and comment_text.strip():
-                        rc, rd = api("POST", "/community/comment", {"post_id":pid,"text":comment_text.strip()})
-                        if rc == 200: st.rerun()
-                        else: st.error(rd.get("error", "Could not add a comment."))
-                st.markdown('</div>', unsafe_allow_html=True)
+                    st.error(data.get("error", "Could not publish the post."))
 
-        if len(page_posts) == 30:
-            if st.button("Load older posts", key="comm_load_older", use_container_width=True):
-                ss.comm_feed_offset = feed_offset + 30
+            photo_tab, video_tab, text_tab = st.tabs(["📷 Photos", "🎬 Videos", "✍️ Text"])
+            with photo_tab:
+                with st.form("comm_photo_post_form", clear_on_submit=True):
+                    photo_caption = st.text_area("Caption (optional)", max_chars=2000, key="comm_photo_caption")
+                    photo_file = st.file_uploader("Choose a photo", type=["jpg", "jpeg", "png", "webp"], key="comm_photo_upload")
+                    photo_submit = st.form_submit_button("Publish photo", type="primary")
+                if photo_submit:
+                    if photo_file is None:
+                        st.warning("Choose a photo before publishing.")
+                    else:
+                        publish_community_post(photo_caption, photo_file)
+            with video_tab:
+                with st.form("comm_video_post_form", clear_on_submit=True):
+                    video_caption = st.text_area("Caption (optional)", max_chars=2000, key="comm_video_caption")
+                    video_file = st.file_uploader("Choose a video (max 25 MB)", type=["mp4", "webm", "mov"], key="comm_video_upload")
+                    video_submit = st.form_submit_button("Publish video", type="primary")
+                if video_submit:
+                    if video_file is None:
+                        st.warning("Choose a video before publishing.")
+                    else:
+                        publish_community_post(video_caption, video_file)
+            with text_tab:
+                with st.form("comm_text_post_form", clear_on_submit=True):
+                    text_content = st.text_area("What would you like to share?", max_chars=2000, key="comm_text_content")
+                    text_submit = st.form_submit_button("Publish text", type="primary")
+                if text_submit:
+                    if len(text_content.strip()) < 3:
+                        st.warning("Write at least 3 characters before publishing.")
+                    else:
+                        publish_community_post(text_content)
+
+    elif own_profile.get("is_private", False):
+        st.caption("Your profile is private. Public posting is disabled while this setting is on.")
+
+    feed_filter = ss.get("comm_feed_filter", "all")
+    f1, f2 = st.columns(2)
+    if f1.button("Latest", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
+        ss.comm_feed_filter = "all"
+        ss.comm_feed_offset, ss.comm_posts_cache = 0, []
+        st.rerun()
+    if f2.button("Saved", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
+        ss.comm_feed_filter = "saved"
+        ss.comm_feed_offset, ss.comm_posts_cache = 0, []
+        st.rerun()
+    if ss.get("comm_feed_cache_filter") != feed_filter:
+        ss.comm_feed_offset = 0
+        ss.comm_posts_cache = []
+        ss.comm_feed_cache_filter = feed_filter
+    feed_offset = int(ss.get("comm_feed_offset", 0))
+    code, data = api("POST", "/community/list", {
+        "limit": 30, "offset": feed_offset, "saved_only": feed_filter == "saved"
+    })
+    if code != 200:
+        st.error(data.get("error", "Could not load the community feed."))
+        return
+    page_posts = data.get("posts", [])
+    cached = ss.get("comm_posts_cache", [])
+    known_ids = {str(p.get("id")) for p in cached}
+    cached.extend(p for p in page_posts if str(p.get("id")) not in known_ids)
+    ss.comm_posts_cache = cached
+    posts = cached
+    st.markdown("### Latest community posts")
+    if not posts:
+        st.info("No public posts yet. Be the first to share your work.")
+        return
+
+    for post in posts:
+        pid = post.get("id")
+        author = post.get("display_name") or post.get("name") or "Community member"
+        username = post.get("username") or ""
+        with st.container():
+            st.markdown('<div class="comm-post">', unsafe_allow_html=True)
+            av, author_col = st.columns([1, 8])
+            if post.get("avatar_url"):
+                av.image(post["avatar_url"], width=42)
+            else:
+                av.markdown(f'<div class="comm-avatar-small">{html.escape(initials(author))}</div>', unsafe_allow_html=True)
+            if username and av.button("View profile", key=f"comm_avatar_{pid}"):
+                open_profile(username)
+            with author_col:
+                if username and st.button(f"{author}  ·  @{username}", key=f"comm_author_{pid}"):
+                    open_profile(username)
+                elif not username:
+                    st.markdown(f"**{html.escape(author)}**")
+                status_class = "online" if post.get("is_online") else "offline"
+                status_label = "Online" if post.get("is_online") else "Offline"
+                st.markdown(f'<div class="comm-presence"><span class="comm-presence-dot {status_class}"></span>{status_label}</div>', unsafe_allow_html=True)
+                if post.get("created_ts"): st.caption(fmt_ts(post["created_ts"]))
+            if post.get("skill"): st.caption("🎯 " + post["skill"])
+            if post.get("text"): st.write(post.get("text", ""))
+            if post.get("media_url"):
+                if post.get("media_type") == "video": st.video(post["media_url"])
+                else: st.image(post["media_url"], use_container_width=True)
+            like_label = "❤️" if post.get("liked_by_me") else "♡"
+            c1,c2,c3,c4 = st.columns(4)
+            if c1.button(f"{like_label} {post.get('likes',0)}", key=f"comm_like_{pid}"):
+                api("POST", "/community/like", {"post_id":pid})
                 st.rerun()
-        elif feed_offset > 0:
-            st.caption("You've reached the end of the community feed.")
+            if c2.button(f"💬 {post.get('comments',0)}", key=f"comm_comment_toggle_{pid}"):
+                ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
+                st.rerun()
+            if c3.button("↗ Share", key=f"comm_share_{pid}"):
+                ss.comm_share_post = pid
+            if c4.button("🔖" if post.get("saved_by_me") else "Save", key=f"comm_save_{pid}"):
+                api("POST", "/community/save", {"post_id":pid})
+                st.rerun()
+            if ss.get("comm_share_post") == pid:
+                st.code(f"{author} on Skills Academy: {post.get('text','')}")
+                st.caption("Copy this text to share it.")
+            if ss.get(f"comm_comments_{pid}", False):
+                cc, cd = api("POST", "/community/comments/list", {"post_id":pid})
+                for comment in cd.get("comments", []) if cc == 200 else []:
+                    st.caption(f"{comment.get('name','Member')}: {comment.get('text','')}")
+                with st.form(f"comm_comment_form_{pid}", clear_on_submit=True):
+                    comment_text = st.text_input("Write a comment", key=f"comm_comment_text_{pid}")
+                    comment_submit = st.form_submit_button("Comment")
+                if comment_submit and comment_text.strip():
+                    rc, rd = api("POST", "/community/comment", {"post_id":pid,"text":comment_text.strip()})
+                    if rc == 200: st.rerun()
+                    else: st.error(rd.get("error", "Could not add a comment."))
+            st.markdown('</div>', unsafe_allow_html=True)
+
+    if len(page_posts) == 30:
+        if st.button("Load older posts", key="comm_load_older", use_container_width=True):
+            ss.comm_feed_offset = feed_offset + 30
+            st.rerun()
+    elif feed_offset > 0:
+        st.caption("You've reached the end of the community feed.")
 
 def affiliate_page():
     """Affiliate marketplace — business owners post products, users promote for 50/50 split."""
@@ -3527,15 +3496,15 @@ hr {
 
 # Unauthenticated visitors are directed to sign-in before accessing app content.
 if signed_in():
-    nav = [("community", "🌍 Community"), ("my_learning", "🎯 My learning"),
-           ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace"),
-           ("account", "👤 My account")]
+    nav = [("community", "Community"), ("learning", "Learning"),
+           ("jobs", "Jobs"), ("affiliate", "Marketplace"),
+           ("account", "My Account")]
     if ss.me.get("is_admin"):
         nav.append(("admin", "⚙ Admin"))
 else:
-    nav = [("community", "🌍 Community"), ("my_learning", "🎯 My learning"),
-           ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace"),
-           ("account", "👤 Sign in")]
+    nav = [("community", "Community"), ("learning", "Learning"),
+           ("jobs", "Jobs"), ("affiliate", "Marketplace"),
+           ("account", "My Account")]
 for col, (pg, label) in zip(st.columns(len(nav)), nav):
     if col.button(label, key=f"nav_{pg}", use_container_width=True,
                   type="primary" if ss.page == pg else "secondary"):
