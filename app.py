@@ -39,7 +39,7 @@ st.markdown("""
 .stApp [data-testid="stExpander"] { background:#FFFFFF; border-radius:14px; }
 .stApp [data-testid="stExpander"] * { color:#0F172A; }
 .block-container { max-width: 1100px; padding-top: 1rem; }
-div[data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 0.5rem !important; }
+div[data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; gap: 0.5rem !important; }
 div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] { min-width: 0 !important; }
 .stButton > button { border-radius: 12px; font-weight: 700; padding: 0.55rem 0.4rem; font-size: 0.9rem; white-space: normal; }
 h1, h2, h3 { color: #1E3A8A; }
@@ -2106,11 +2106,7 @@ def learning_page():
             go("skill", track=focus_skill)
 
     receipt_banner()
-    tab_learning, tab_account = st.tabs(["📚 Explore skills", "👤 My account"])
-    with tab_learning:
-        skills_page()
-    with tab_account:
-        account_page()
+    skills_page()
 
 def my_learning_page():
     st.markdown("## 🎯 My learning")
@@ -2190,10 +2186,7 @@ def library_downloads():
 def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
-    if ss.return_to:
-        p, t, b = ss.return_to
-        ss.return_to = None
-        go(p, t, b)
+    ss.return_to = None
     ss.page = "community"
     st.rerun()
 
@@ -3504,8 +3497,9 @@ hr {
 
 # Unauthenticated visitors are directed to sign-in before accessing app content.
 if signed_in():
-    nav = [("community", "🌍 Community"), ("skills", "▦ Skills"), ("learning", "📚 Learning"),
-           ("my_learning", "🎯 My learning"), ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace")]
+    nav = [("community", "🌍 Community"), ("learning", "📚 Learning"),
+           ("my_learning", "🎯 My learning"), ("jobs", "↗ Jobs"), ("affiliate", "◇ Marketplace"),
+           ("account", "👤 My account")]
     if ss.me.get("is_admin"):
         nav.append(("admin", "⚙ Admin"))
 else:
