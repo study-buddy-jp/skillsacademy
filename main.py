@@ -2296,11 +2296,15 @@ def _create_community_notification(recipient_email, actor_email, kind, message, 
     """Store an in-app notification. The service-role backend owns this table."""
     if not recipient_email or recipient_email == actor_email:
         return
-    db_insert("community_notifications", {
-        "id": uid(), "recipient_email": recipient_email, "actor_email": actor_email,
-        "kind": kind, "message": message[:240], "post_id": post_id, "call_id": call_id,
-        "created_ts": now(), "read_ts": None
-    })
+    try:
+        db_insert("community_notifications", {
+            "id": uid(), "recipient_email": recipient_email, "actor_email": actor_email,
+            "kind": kind, "message": message[:240], "post_id": post_id, "call_id": call_id,
+            "created_ts": now(), "read_ts": None
+        })
+    except Exception:
+        # Notifications must never interrupt posting, liking, commenting or calling.
+        app.logger.exception("Could not save community notification")
 
 
 @app.post("/community/notifications/list")
