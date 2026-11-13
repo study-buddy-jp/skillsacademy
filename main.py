@@ -601,6 +601,24 @@ def health():
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
+STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+
+
+@app.get("/sw.js")
+def serve_sw():
+    """Service worker must be served from the root path to cover the full scope."""
+    from flask import Response
+    sw_path = os.path.join(STATIC_DIR, "sw.js")
+    if not os.path.exists(sw_path):
+        return Response("// sw.js not found", mimetype="application/javascript"), 404
+    with open(sw_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    resp = Response(content, mimetype="application/javascript")
+    resp.headers["Service-Worker-Allowed"] = "/"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.get("/app")
 def web_root_redirect():
     return redirect("/app/")
