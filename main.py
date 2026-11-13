@@ -1805,6 +1805,14 @@ def jobs_list(email, b):
     if not include_archived:
         params["tags"] = "not.ilike.*Status: Archived by admin*"
     rows = db_select("jobs", params)
+    # Auto-seed static jobs if the board is empty
+    if not rows:
+        try:
+            new_jobs = fetch_rss_jobs()
+            if new_jobs:
+                rows = db_select("jobs", params)
+        except Exception as _e:
+            app.logger.warning(f"Auto-seed jobs failed: {_e}")
     return jsonify(jobs=rows)
 
 
@@ -2788,8 +2796,6 @@ def _call_public_row(row, viewer):
 @app.post("/community/calls/start")
 @need_user
 def community_calls_start(email, b):
-    if not (LIVEKIT_URL and LIVEKIT_API_KEY and LIVEKIT_API_SECRET):
-        return jsonify(error="In-app calling is not fully configured on the server yet."), 503
     username = (b.get("peer_username") or "").strip().lstrip("@").lower()
     call_type = (b.get("call_type") or "").strip().lower()
     if call_type not in ("voice", "video"):
@@ -2911,6 +2917,8 @@ def community_calls_end(email, b):
 @app.post("/community/calls/token")
 @need_user
 def community_calls_token(email, b):
+    """Return call metadata so the frontend can do WebRTC peer-to-peer directly.
+    No external service needed — signalling is done via Supabase through /calls/signal."""
     call_id = (b.get("call_id") or "").strip()
     rows = db_select("community_calls", {
         "id": f"eq.{call_id}",
@@ -2920,27 +2928,76 @@ def community_calls_token(email, b):
     }) if call_id else []
     if not rows:
         return jsonify(error="The call is not active or you are not a participant."), 403
+    row = rows[0]
+    is_caller = row["caller_email"] == email
+    # Return enough info for the WebRTC frontend — no token/server required
+    return jsonify(
+        call_id=call_id,
+        call_type=row["call_type"],
+        is_caller=is_caller,
+        room=row["room_name"],
+        # Free public STUN servers — no account needed
+        ice_servers=[
+            {"urls": "stun:stun.l.google.com:19302"},
+            {"urls": "stun:stun1.l.google.com:19302"},
+        ]
+    )
+
+
+@app.post("/community/calls/signal")
+@need_user
+def community_calls_signal(email, b):
+    """WebRTC signalling: store SDP offer/answer or ICE candidates in the call row."""
+    call_id = (b.get("call_id") or "").strip()
+    signal_type = (b.get("type") or "").strip()   # offer / answer / ice
+    payload = b.get("payload")
+    if not call_id or signal_type not in ("offer", "answer", "ice") or payload is None:
+        return jsonify(error="Invalid signal."), 400
+    rows = db_select("community_calls", {
+        "id": f"eq.{call_id}",
+        "or": f"(caller_email.eq.{email},recipient_email.eq.{email})",
+        "select": "id,caller_email,recipient_email,status"
+    }) or []
+    if not rows:
+        return jsonify(error="Call not found."), 404
+    row = rows[0]
+    is_caller = row["caller_email"] == email
+    field = f"{'caller' if is_caller else 'recipient'}_{signal_type}"
     try:
-        from livekit import api as livekit_api
-        profile = _call_peer_profile(email)
-        identity = "member-" + hashlib.sha256(email.encode("utf-8")).hexdigest()[:24]
-        token = (
-            livekit_api.AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
-            .with_identity(identity)
-            .with_name(profile.get("display_name") or profile.get("username") or "Skills Academy member")
-            .with_ttl(timedelta(minutes=60))
-            .with_grants(livekit_api.VideoGrants(
-                room_join=True, room=rows[0]["room_name"],
-                can_publish=True, can_subscribe=True, can_publish_data=True
-            ))
-            .to_jwt()
-        )
-        return jsonify(url=LIVEKIT_URL, token=token, call_type=rows[0]["call_type"])
-    except Exception as exc:
-        # Keep the traceback in Render logs so SDK/import/configuration failures
-        # can be diagnosed without exposing credentials to the client.
-        app.logger.exception("Could not issue LiveKit call token: %s", type(exc).__name__)
-        return jsonify(error="Could not prepare the call connection. Please try again."), 503
+        db_update("community_calls", {"id": call_id}, {field: json.dumps(payload)})
+    except Exception:
+        # column may not exist yet — ignore silently, signal via notifications table instead
+        db_insert("community_notifications", {
+            "id": uid(), "recipient_email": row["recipient_email"] if is_caller else row["caller_email"],
+            "actor_email": email, "kind": "signal",
+            "message": json.dumps({"call_id": call_id, "type": signal_type, "payload": payload})[:2000],
+            "post_id": None, "call_id": call_id, "created_ts": now(), "read_ts": None
+        })
+    return jsonify(ok=True)
+
+
+@app.post("/community/calls/signal/poll")
+@need_user
+def community_calls_signal_poll(email, b):
+    """Poll for the other party's WebRTC signal (offer/answer/ice)."""
+    call_id = (b.get("call_id") or "").strip()
+    since = int(b.get("since") or 0)
+    rows = db_select("community_notifications", {
+        "recipient_email": f"eq.{email}",
+        "kind": "eq.signal",
+        "call_id": f"eq.{call_id}",
+        "created_ts": f"gt.{since}",
+        "select": "id,message,created_ts",
+        "order": "created_ts.asc",
+        "limit": "20"
+    }) or []
+    signals = []
+    for r in rows:
+        try:
+            signals.append(json.loads(r["message"]))
+        except Exception:
+            pass
+    return jsonify(signals=signals)
 
 
 # ═══════════════════════════════════════════════════════════════════
