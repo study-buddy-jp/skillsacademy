@@ -2253,38 +2253,76 @@ def after_sign_in(data):
     st.rerun()
 
 def account_page():
-    st.markdown("## 👤 Account")
     if not PAYMENT_URL:
         st.info("Accounts are not connected yet.")
         return
     if signed_in():
         me = ss.me
-        st.write(f"Signed in as **{me['name']}** ({me['email']})")
-        # WhatsApp number field
+        name = me.get("name") or "Member"
+        email = me.get("email") or ""
+        initials_str = "".join(p[0] for p in name.split()[:2]).upper() or "M"
+        # --- TikTok-style profile header ---
+        st.markdown("""
+        <style>
+        .acct-cover{background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 50%,#4f46e5 100%);
+          border-radius:22px;padding:28px 24px 20px;margin-bottom:4px;position:relative;overflow:hidden;color:#fff}
+        .acct-cover:after{content:"";position:absolute;width:220px;height:220px;border:1px solid rgba(255,255,255,.12);
+          border-radius:50%;right:-60px;top:-100px;box-shadow:0 0 0 30px rgba(255,255,255,.03),0 0 0 60px rgba(255,255,255,.025)}
+        .acct-avatar{width:82px;height:82px;border-radius:50%;border:3px solid rgba(255,255,255,.8);
+          display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;
+          background:linear-gradient(135deg,#8b5cf6,#2563eb);color:#fff;margin-bottom:12px}
+        .acct-name{font-size:22px;font-weight:900;letter-spacing:-.03em;margin:0 0 2px}
+        .acct-email{font-size:12px;opacity:.7;margin:0}
+        .acct-stats{display:flex;gap:16px;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.12)}
+        .acct-stat{text-align:center}
+        .acct-stat strong{display:block;font-size:18px;font-weight:800}
+        .acct-stat span{font-size:11px;opacity:.7;text-transform:uppercase;letter-spacing:.06em}
+        .acct-section{background:var(--secondary-background-color,#f8fafc);border:1px solid rgba(148,163,184,.2);
+          border-radius:16px;padding:16px 18px;margin:10px 0}
+        .acct-section-title{font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;
+          color:#8b93a7;margin-bottom:12px}
+        </style>""", unsafe_allow_html=True)
+
+        # Count owned skills
+        skills_owned = len([s for s in ALL_SKILLS if owned(s)])
+        st.markdown(f"""
+        <div class="acct-cover">
+          <div class="acct-avatar">{html.escape(initials_str)}</div>
+          <div class="acct-name">{html.escape(name)}</div>
+          <div class="acct-email">{html.escape(email)}</div>
+          <div class="acct-stats">
+            <div class="acct-stat"><strong>{skills_owned}</strong><span>Courses</span></div>
+            <div class="acct-stat"><strong>{"✓" if me.get("alerts") else "–"}</strong><span>Job alerts</span></div>
+            <div class="acct-stat"><strong>{"✓" if me.get("reminders") else "–"}</strong><span>Reminders</span></div>
+          </div>
+        </div>""", unsafe_allow_html=True)
+
+        # Settings section
+        st.markdown('<div class="acct-section"><div class="acct-section-title">📱 Contact</div>', unsafe_allow_html=True)
         current_wa = me.get("whatsapp", "")
-        new_wa = st.text_input("📱 Your WhatsApp number (optional — shown to clients on the community board)",
-                               value=current_wa, placeholder="e.g. 254712345678", key="wa_field")
+        new_wa = st.text_input("WhatsApp number (shown to clients)", value=current_wa,
+                               placeholder="e.g. 254712345678", key="wa_field", label_visibility="collapsed")
         if new_wa != current_wa:
             wcode, wd = api("POST", "/profile/update", {"whatsapp": new_wa.strip()})
             if wcode == 200:
                 ss.me["whatsapp"] = new_wa.strip()
-                st.success("WhatsApp number saved.")
+                st.success("Saved.")
+        st.markdown('</div>', unsafe_allow_html=True)
 
-        want = st.checkbox("Email me new freelance job alerts", value=me["alerts"], key="alerts_box")
-        if want != me["alerts"]:
+        st.markdown('<div class="acct-section"><div class="acct-section-title">🔔 Notifications</div>', unsafe_allow_html=True)
+        want = st.toggle("Email me new freelance job alerts", value=me.get("alerts", False), key="alerts_box")
+        if want != me.get("alerts", False):
             code, d = api("POST", "/alerts", {"alerts": want})
             if code == 200:
                 ss.me["alerts"] = want
-                st.success("Saved.")
-        wr = st.checkbox("Email me study reminders when I have been away for a few days",
-                         value=me.get("reminders", True), key="remind_box")
+        wr = st.toggle("Email me study reminders", value=me.get("reminders", True), key="remind_box")
         if wr != me.get("reminders", True):
             code, d = api("POST", "/reminders", {"reminders": wr})
             if code == 200:
                 ss.me["reminders"] = wr
-                st.success("Saved.")
-        code_box(None)
-        with st.expander("Already paid before accounts? Restore your access"):
+        st.markdown('</div>', unsafe_allow_html=True)
+
+        with st.expander("🔑 Restore previous purchases"):
             rp = st.text_input("Phone number you paid with", key="acct_rp")
             rr = st.text_input("M-Pesa confirmation code (from your SMS)", key="acct_rr")
             if st.button("Restore my access", key="acct_rs"):
@@ -2294,7 +2332,9 @@ def account_page():
                     st.success("Done. Your purchases are now on this account.")
                 else:
                     st.error(d.get("error", "No payment found."))
-        if st.button("Sign out", key="signout"):
+
+        st.markdown("")
+        if st.button("🚪 Sign out", key="signout", use_container_width=True):
             api("POST", "/logout")
             ss.token, ss.me, ss.admin, ss.jobs, ss.videos = None, None, None, None, None
             ss.quiz_result, ss.quiz_cache = {}, {}
@@ -2774,15 +2814,10 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
     @media(max-width:640px){.comm-hero{padding:21px 18px;border-radius:17px}.comm-profile{padding:16px}.comm-post{padding:14px}.comm-stat{padding:9px 3px}}
     </style>
     """, unsafe_allow_html=True)
-    if not signed_in():
-        st.info("Sign in to create your profile, publish posts and interact with the community.")
-        if st.button("Sign in", key="comm_signin", type="primary"):
-            go_account()
-        return
-
-    me = ss.me or {}
+    guest_mode = not signed_in()
+    me = (ss.me or {}) if not guest_mode else {}
     # Opening a chat should not wait for an unnecessary second profile lookup.
-    if ss.get("comm_chat_username"):
+    if guest_mode or ss.get("comm_chat_username"):
         own_profile = {}
         own_username = ""
     else:
@@ -3119,7 +3154,19 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
         return
 
     ss.comm_show_requests = False
-    if own_username:
+    if guest_mode:
+        # Guest banner: invite to sign in
+        st.markdown("""
+        <div style="background:linear-gradient(120deg,#1e3a8a,#312e81);border-radius:16px;padding:16px 20px;
+             margin-bottom:16px;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div>
+            <div style="font-weight:800;font-size:15px;">👋 Welcome to the Community</div>
+            <div style="font-size:12px;opacity:.8;margin-top:3px;">Sign in to like, comment, post and connect with members.</div>
+          </div>
+        </div>""", unsafe_allow_html=True)
+        if st.button("Sign in or Register", key="comm_guest_signin", type="primary"):
+            go_account()
+    elif own_username:
         avatar_col, name_col = st.columns([1, 5])
         own_label = own_profile.get("display_name") or me.get("name") or "My profile"
         own_avatar_label = f'![{html.escape(own_label)}]({own_profile["avatar_url"]})' if own_profile.get("avatar_url") else f'**{html.escape(initials(own_label))}**'
@@ -3129,8 +3176,8 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
     else:
         st.info("Set up your profile to start posting and let other members discover your skills.")
 
-    # Profile setup for a new member.
-    if not own_username:
+    # Profile setup for a new member (not shown to guests).
+    if not guest_mode and not own_username:
         with st.expander("Create your profile", expanded=True):
             with st.form("community_profile_form_new"):
                 display_name = st.text_input("Display name", value=me.get("name", ""))
@@ -3166,8 +3213,11 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
     # Clean single-column Community page. Navigation lives in the global horizontal bar.
     st.markdown("## Community")
     st.caption("Share your work, join discussions and connect with other members.")
-    member_query = st.text_input("🔎 Find community members", placeholder="Search by name or username…",
-                                 key="comm_member_search", max_chars=60)
+    if guest_mode:
+        member_query = ""
+    else:
+        member_query = st.text_input("🔎 Find community members", placeholder="Search by name or username…",
+                                     key="comm_member_search", max_chars=60)
     if member_query.strip():
         search_code, search_data = api("POST", "/community/members/search", {"query": member_query.strip()})
         if search_code == 200:
@@ -3201,9 +3251,10 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
         if own_username:
             st.caption(f"Signed in as @{html.escape(own_username)}")
     with top_right:
-        if st.button("✉ Messages", key="comm_open_inbox", use_container_width=True):
-            ss.comm_show_inbox = True
-            st.rerun()
+        if not guest_mode:
+            if st.button("✉ Messages", key="comm_open_inbox", use_container_width=True):
+                ss.comm_show_inbox = True
+                st.rerun()
 
     # Feed composer: separate text, photo and video publishing flows.
     if own_username and not own_profile.get("is_private", False):
@@ -3267,7 +3318,7 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
     elif own_profile.get("is_private", False):
         st.caption("Your profile is private. Public posting is disabled while this setting is on.")
 
-    feed_filter = ss.get("comm_feed_filter", "all")
+    feed_filter = "all" if guest_mode else ss.get("comm_feed_filter", "all")
     f1, f2 = st.columns(2)
     if f1.button("Latest", key="comm_feed_all", type="primary" if feed_filter == "all" else "secondary"):
         ss.comm_feed_filter = "all"
@@ -3277,7 +3328,7 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
                 ss[key] = False
         ss.comm_skip_feed_fetch = False
         st.rerun()
-    if f2.button("Saved", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
+    if not guest_mode and f2.button("Saved", key="comm_feed_saved", type="primary" if feed_filter == "saved" else "secondary"):
         ss.comm_feed_filter = "saved"
         ss.comm_feed_offset, ss.comm_posts_cache = 0, []
         for key in list(ss.keys()):
@@ -3296,9 +3347,10 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
         ss.comm_skip_feed_fetch = False
         posts = ss.comm_posts_cache
     else:
-        code, data = api("POST", "/community/list", {
-            "limit": 30, "offset": feed_offset, "saved_only": feed_filter == "saved"
-        })
+        _feed_payload = {"limit": 30, "offset": feed_offset}
+        if not guest_mode and feed_filter == "saved":
+            _feed_payload["saved_only"] = True
+        code, data = api("POST", "/community/list", _feed_payload)
         if code != 200:
             st.error(data.get("error", "Could not load the community feed."))
             return
@@ -3346,49 +3398,81 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
             if post.get("media_url"):
                 if post.get("media_type") == "video": st.video(post["media_url"])
                 else: st.image(post["media_url"], use_container_width=True)
-            like_label = "❤️" if post.get("liked_by_me") else "♡"
-            c1,c2,c3,c4 = st.columns(4)
-            if c1.button(f"{like_label} {post.get('likes',0)}", key=f"comm_like_{pid}"):
-                # Optimistically update the visible post, then sync the change.
-                was_liked = bool(post.get("liked_by_me"))
-                post["liked_by_me"] = not was_liked
-                post["likes"] = max(0, int(post.get("likes", 0)) + ( -1 if was_liked else 1))
-                ss.comm_posts_cache = posts
-                lc, ld = api("POST", "/community/like", {"post_id":pid})
-                if lc != 200:
-                    post["liked_by_me"] = was_liked
-                    post["likes"] = max(0, int(post.get("likes", 0)) + (1 if was_liked else -1))
-                    st.error(ld.get("error", "Could not update the like."))
+            liked = bool(post.get("liked_by_me"))
+            like_count = int(post.get("likes", 0))
+            comment_count = int(post.get("comments", 0))
+            saved = bool(post.get("saved_by_me"))
+            # Action bar: like (red/gray), comment, share, save
+            like_color = "#ef4444" if liked else "#94a3b8"
+            like_icon = "❤️" if liked else "🤍"
+            st.markdown(f"""
+            <style>
+            .st-key-comm_like_{pid} button {{
+                color:{like_color} !important;
+                font-weight:800 !important;
+                border-color:{"rgba(239,68,68,.3)" if liked else "rgba(148,163,184,.2)"} !important;
+                background:{"rgba(239,68,68,.07)" if liked else "transparent"} !important;
+                transition: all .18s ease !important;
+            }}
+            .st-key-comm_like_{pid} button:hover {{
+                color:#ef4444 !important;
+                border-color:rgba(239,68,68,.4) !important;
+                background:rgba(239,68,68,.1) !important;
+                transform:scale(1.05) !important;
+            }}
+            </style>""", unsafe_allow_html=True)
+            c1, c2, c3, c4 = st.columns(4)
+            if c1.button(f"{like_icon} {like_count}", key=f"comm_like_{pid}"):
+                if guest_mode:
+                    st.info("Sign in to like posts.")
+                    if st.button("Sign in", key=f"comm_like_signin_{pid}", type="primary"):
+                        go_account()
                 else:
-                    ss.comm_skip_feed_fetch = True
-                st.rerun()
-            if c2.button(f"💬 {post.get('comments',0)}", key=f"comm_comment_toggle_{pid}"):
+                    was_liked = liked
+                    post["liked_by_me"] = not was_liked
+                    post["likes"] = max(0, like_count + (-1 if was_liked else 1))
+                    ss.comm_posts_cache = posts
+                    lc, ld = api("POST", "/community/like", {"post_id": pid})
+                    if lc != 200:
+                        post["liked_by_me"] = was_liked
+                        post["likes"] = max(0, like_count + (1 if was_liked else -1))
+                        st.error(ld.get("error", "Could not update the like."))
+                    else:
+                        ss.comm_skip_feed_fetch = True
+                    st.rerun()
+            if c2.button(f"💬 {comment_count}", key=f"comm_comment_toggle_{pid}"):
                 ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
                 st.rerun()
             if c3.button("↗ Share", key=f"comm_share_{pid}"):
                 ss.comm_share_post = pid
-            if c4.button("🔖" if post.get("saved_by_me") else "Save", key=f"comm_save_{pid}"):
-                api("POST", "/community/save", {"post_id":pid})
-                st.rerun()
+            if not guest_mode:
+                if c4.button("🔖" if saved else "Save", key=f"comm_save_{pid}"):
+                    api("POST", "/community/save", {"post_id": pid})
+                    st.rerun()
             if ss.get("comm_share_post") == pid:
                 st.code(f"{author} on Skills Academy: {post.get('text','')}")
                 st.caption("Copy this text to share it.")
             if ss.get(f"comm_comments_{pid}", False):
-                cc, cd = api("POST", "/community/comments/list", {"post_id":pid})
+                cc, cd = api("POST", "/community/comments/list", {"post_id": pid})
                 for comment in cd.get("comments", []) if cc == 200 else []:
                     st.caption(f"{comment.get('name','Member')}: {comment.get('text','')}")
-                with st.form(f"comm_comment_form_{pid}", clear_on_submit=True):
-                    comment_text = st.text_input("Write a comment", key=f"comm_comment_text_{pid}")
-                    comment_submit = st.form_submit_button("Comment")
-                if comment_submit and comment_text.strip():
-                    rc, rd = api("POST", "/community/comment", {"post_id":pid,"text":comment_text.strip()})
-                    if rc == 200:
-                        ss[f"comm_comments_{pid}"] = False
-                        ss[f"comm_comment_text_{pid}"] = ""
-                        ss.comm_skip_feed_fetch = True
-                        st.rerun()
-                    else:
-                        st.error(rd.get("error", "Could not add a comment."))
+                if guest_mode:
+                    st.info("Sign in to add a comment.")
+                    if st.button("Sign in to comment", key=f"comm_comment_signin_{pid}", type="primary"):
+                        go_account()
+                else:
+                    with st.form(f"comm_comment_form_{pid}", clear_on_submit=True):
+                        comment_text = st.text_input("Write a comment", key=f"comm_comment_text_{pid}")
+                        comment_submit = st.form_submit_button("Comment")
+                    if comment_submit and comment_text.strip():
+                        rc, rd = api("POST", "/community/comment", {"post_id": pid, "text": comment_text.strip()})
+                        if rc == 200:
+                            ss[f"comm_comments_{pid}"] = False
+                            ss[f"comm_comment_text_{pid}"] = ""
+                            ss.comm_skip_feed_fetch = True
+                            st.rerun()
+                        else:
+                            st.error(rd.get("error", "Could not add a comment."))
             st.markdown('</div>', unsafe_allow_html=True)
 
     if len(page_posts) == 30:
@@ -3437,7 +3521,52 @@ def affiliate_page():
 
     tab_browse, tab_post = st.tabs(["🛒 Browse Products to Promote", "📦 Post Your Product"])
 
+    # Preset digital templates always shown at top of marketplace
+    PRESET_PRODUCTS = [
+        {"id": "preset_freelance_cv", "title": "Freelance CV & Portfolio Template", "description": "Professional CV + portfolio template for freelancers. Editable in Google Docs & Word. Stand out to clients instantly.", "price_kes": 299, "badge": "🗂️ Template Pack", "emoji": "📄"},
+        {"id": "preset_social_media", "title": "Social Media Content Calendar (30 days)", "description": "Ready-made 30-day posting schedule with caption templates for Instagram, TikTok & LinkedIn. Plug and play.", "price_kes": 199, "badge": "📅 Template Pack", "emoji": "📱"},
+        {"id": "preset_ai_prompts", "title": "100 AI Prompt Pack for Freelancers", "description": "100 tested ChatGPT/Claude prompts for writing, marketing, coding and design. Save hours every week.", "price_kes": 349, "badge": "✨ Prompt Pack", "emoji": "🤖"},
+        {"id": "preset_business_plan", "title": "Business Plan Template (Kenya focused)", "description": "Fully editable business plan template tailored for Kenyan startups. Includes financial projections & market analysis.", "price_kes": 499, "badge": "📘 Ebook & PDF", "emoji": "💼"},
+        {"id": "preset_video_editing", "title": "Video Editing Beginner's Guide (eBook)", "description": "Step-by-step guide to earning KES 5,000–50,000/month editing videos on your phone or laptop. Includes platform list.", "price_kes": 249, "badge": "📘 Ebook & PDF", "emoji": "🎬"},
+        {"id": "preset_mpesa_tracker", "title": "M-Pesa Income & Expense Tracker (Excel)", "description": "Track your M-Pesa income and expenses automatically. Formula-powered Google Sheet with charts and monthly summaries.", "price_kes": 149, "badge": "📊 Spreadsheet", "emoji": "💰"},
+    ]
+
     with tab_browse:
+        # Show preset templates
+        st.markdown("#### 🌟 Featured Templates & Digital Products")
+        st.caption("Curated digital products from the Skills Academy team — pay once, download instantly.")
+        for pp in PRESET_PRODUCTS:
+            payout = int(pp["price_kes"] * 0.5)
+            st.markdown(f"""
+            <div class="aff-card" style="border-left:4px solid #6366f1;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                <div>
+                  <div style="font-size:20px;margin-bottom:4px">{pp['emoji']}</div>
+                  <div class="aff-badge" style="background:#ede9fe;color:#4f46e5">{pp['badge']}</div>
+                  <div class="aff-title">{html.escape(pp['title'])}</div>
+                  <div class="aff-desc">{html.escape(pp['description'])}</div>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+                <div class="aff-payout">💰 Promote &amp; Earn KES {payout:,} per sale</div>
+                <span style="font-size:12px;color:#94a3b8;">Price: KES {pp['price_kes']:,}</span>
+              </div>
+            </div>""", unsafe_allow_html=True)
+            if signed_in():
+                if st.button(f"📣 Promote this product", key=f"aff_preset_{pp['id']}", use_container_width=True):
+                    pcode_p, pdata_p = api("POST", "/affiliate/post", {
+                        "title": pp["title"], "description": pp["description"],
+                        "price_kes": pp["price_kes"], "link": ""
+                    })
+                    if pcode_p == 200:
+                        st.success(f"Listed! You can now promote '{pp['title']}' and earn KES {payout:,} per sale. 🎉")
+                    else:
+                        st.info("Already listed or add via 'Post Your Product' tab.")
+            else:
+                if st.button("Sign in to promote", key=f"aff_preset_si_{pp['id']}", use_container_width=True):
+                    go_account()
+
+        st.markdown("#### 🛒 Community Products")
         if PAYMENT_URL:
             acode, adata = api("POST", "/affiliate/list", {"status": "active"})
             products = adata.get("products", []) if acode == 200 else []
@@ -3446,10 +3575,10 @@ def affiliate_page():
 
         if not products:
             st.markdown("""
-            <div style="text-align:center;padding:32px;color:#94a3b8;">
-              <div style="font-size:40px;margin-bottom:10px;">🛍️</div>
-              <div style="font-weight:700;">No products listed yet.</div>
-              <div style="font-size:13px;margin-top:4px;">Be the first to post a product — or check back soon!</div>
+            <div style="text-align:center;padding:24px;color:#94a3b8;">
+              <div style="font-size:36px;margin-bottom:8px;">🛍️</div>
+              <div style="font-weight:700;">No community products yet.</div>
+              <div style="font-size:13px;margin-top:4px;">Post your product in the next tab to get affiliates promoting it!</div>
             </div>
             """, unsafe_allow_html=True)
         else:
