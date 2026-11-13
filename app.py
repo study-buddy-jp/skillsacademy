@@ -624,7 +624,7 @@ for _k, _v in {"open_group": None, "page": "community", "track": None, "bundle":
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
                "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None,
                "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None, "cert_full": {}, "store": None, "prod_titles": {},
-               "admin_products": None, "comm_filter": "All"}.items():
+               "admin_products": None, "comm_filter": "All", "push_subscribed": False}.items():
     ss.setdefault(_k, _v)
 
 ABOUT_PROMPT = (
@@ -3976,28 +3976,76 @@ if signed_in():
             sound_mode = "incoming" if is_incoming else "outgoing"
             if should_ring:
                 sound_html = f"""<!doctype html><html><body style="margin:0;font:13px Arial;color:#64748b">
-<button id="sound-enable" style="border:1px solid #cbd5e1;border-radius:9px;padding:7px 11px;background:#fff;color:#334155">Enable call sounds</button>
-<span id="sound-state" style="margin-left:8px">Sound is controlled by your browser.</span>
+<button id="sound-enable" style="border:1px solid #cbd5e1;border-radius:9px;padding:7px 11px;background:#fff;color:#334155">🔔 Enable ringtone</button>
+<span id="sound-state" style="margin-left:8px"></span>
 <script>
 const callId={json.dumps(str(call_id))}, mode={json.dumps(sound_mode)};
 const host=window.parent;
 const key="__saCallAudio";
-function toneEngine(){{
- let a=host[key];
- if(!a){{a={{ctx:null,timer:null,callId:null,mode:null,play:null}};host[key]=a;}}
- if(a.timer)clearInterval(a.timer);
- a.callId=callId;a.mode=mode;
- if(!a.ctx){{const AC=host.AudioContext||host.webkitAudioContext;if(!AC)return;a.ctx=new AC();}}
- const play=()=>{{if(!a.ctx||a.ctx.state!=="running")return;const t=a.ctx.currentTime;[0,0.55].forEach(offset=>{{const o=a.ctx.createOscillator(),g=a.ctx.createGain();o.type="sine";o.frequency.value=a.mode==="incoming"?880:440;g.gain.setValueAtTime(.0001,t+offset);g.gain.exponentialRampToValueAtTime(.12,t+offset+.04);g.gain.setValueAtTime(.12,t+offset+.28);g.gain.exponentialRampToValueAtTime(.0001,t+offset+.38);o.connect(g);g.connect(a.ctx.destination);o.start(t+offset);o.stop(t+offset+.4);}});}};
- a.play=play;
- if(a.ctx.state==="running"){{play();a.timer=setInterval(play,1800);}}
-}}
-document.getElementById("sound-enable").addEventListener("click",async()=>{{try{{toneEngine();const a=host[key];await a.ctx.resume();a.play();if(a.timer)clearInterval(a.timer);a.timer=setInterval(a.play,1800);host.localStorage.setItem("sa_call_sound_enabled","1");document.getElementById("sound-state").textContent="Call sounds enabled";}}catch(e){{document.getElementById("sound-state").textContent="Allow audio in browser settings.";}}}});
-if(host.localStorage.getItem("sa_call_sound_enabled")==="1"){{try{{toneEngine();const a=host[key];a.ctx.resume().then(()=>{{a.play();if(a.timer)clearInterval(a.timer);a.timer=setInterval(a.play,1800);}});}}catch(e){{}}}}
-window.addEventListener("pagehide",()=>{{}});
 
+/* Realistic phone ring: dual-tone (350+440 Hz) burst pattern */
+function ringTone(ctx, incoming){{
+  const t=ctx.currentTime;
+  /* burst: 2 seconds on, 4 off — classic PSTN ring */
+  const freqs=incoming?[480,620]:[440,480];
+  freqs.forEach(f=>{{
+    const o=ctx.createOscillator(),g=ctx.createGain();
+    o.type="sine"; o.frequency.value=f;
+    /* fade in */
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(0.15,t+0.05);
+    /* sustain 1.8 s */
+    g.gain.setValueAtTime(0.15,t+1.8);
+    /* fade out */
+    g.gain.exponentialRampToValueAtTime(0.0001,t+2.0);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(t); o.stop(t+2.1);
+  }});
+}}
+
+function toneEngine(){{
+  let a=host[key];
+  if(!a){{a={{ctx:null,timer:null,callId:null,mode:null}};host[key]=a;}}
+  if(a.timer){{clearInterval(a.timer);a.timer=null;}}
+  a.callId=callId; a.mode=mode;
+  if(!a.ctx){{
+    const AC=host.AudioContext||host.webkitAudioContext;
+    if(!AC){{document.getElementById("sound-state").textContent="Audio not supported.";return;}}
+    a.ctx=new AC();
+  }}
+  const play=()=>{{if(a.ctx&&a.ctx.state==="running")ringTone(a.ctx,mode==="incoming");}};
+  if(a.ctx.state==="running"){{play();a.timer=setInterval(play,4000);}}
+  return a;
+}}
+
+document.getElementById("sound-enable").addEventListener("click",async()=>{{
+  try{{
+    const a=toneEngine();
+    await a.ctx.resume();
+    ringTone(a.ctx,mode==="incoming");
+    if(a.timer)clearInterval(a.timer);
+    a.timer=setInterval(()=>ringTone(a.ctx,mode==="incoming"),4000);
+    host.localStorage.setItem("sa_call_sound_enabled","1");
+    document.getElementById("sound-state").textContent="🔔 Ringtone on";
+    document.getElementById("sound-enable").style.display="none";
+  }}catch(e){{document.getElementById("sound-state").textContent="Allow audio in browser settings.";}}
+}});
+
+/* Auto-start if previously allowed */
+if(host.localStorage.getItem("sa_call_sound_enabled")==="1"){{
+  try{{
+    const a=toneEngine();
+    a.ctx.resume().then(()=>{{
+      ringTone(a.ctx,mode==="incoming");
+      if(a.timer)clearInterval(a.timer);
+      a.timer=setInterval(()=>ringTone(a.ctx,mode==="incoming"),4000);
+      document.getElementById("sound-state").textContent="🔔 Ringtone on";
+      document.getElementById("sound-enable").style.display="none";
+    }});
+  }}catch(e){{}}
+}}
 </script></body></html>"""
-                st.components.v1.html(sound_html, height=42, scrolling=False)
+                st.components.v1.html(sound_html, height=44, scrolling=False)
 
         with st.container(border=True):
             if peer_photo:
@@ -4150,6 +4198,88 @@ def protect_content():
     </script>""", height=0)
 
 protect_content()
+
+# ── Service Worker + Web Push registration (runs once per session) ──
+# This lets us send push notifications even when the browser tab is closed.
+# The SW is served from the Flask backend at PAYMENT_URL/sw.js
+if PAYMENT_URL and not ss.get("push_subscribed"):
+    _sw_url = f"{PAYMENT_URL}/sw.js"
+    _subscribe_url = f"{PAYMENT_URL}/community/push/subscribe"
+    _config_url = f"{PAYMENT_URL}/community/push/config"
+    _user_token = (ss.me or {}).get("token") or ss.get("token") or ""
+    _sw_html = f"""<!doctype html><html><head><meta charset="utf-8"></head><body>
+<script>
+(async function(){{
+  if(!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  try {{
+    // Register SW from backend root
+    const reg = await navigator.serviceWorker.register({json.dumps(_sw_url)}, {{scope:'/'}});
+    // Listen for push messages relayed from SW (ringtone trigger)
+    navigator.serviceWorker.addEventListener('message', (evt) => {{
+      if(evt.data && evt.data.type === 'SA_INCOMING_CALL') {{
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if(!AC) return;
+        const ctx = new AC();
+        // Play ring pattern: two tones, then pause, repeat
+        function ring() {{
+          [0, 0.55].forEach(offset => {{
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'sine'; o.frequency.value = 880;
+            const t = ctx.currentTime;
+            g.gain.setValueAtTime(0.0001, t+offset);
+            g.gain.exponentialRampToValueAtTime(0.18, t+offset+0.04);
+            g.gain.setValueAtTime(0.18, t+offset+0.3);
+            g.gain.exponentialRampToValueAtTime(0.0001, t+offset+0.4);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(t+offset); o.stop(t+offset+0.45);
+          }});
+        }}
+        ring();
+        const timer = setInterval(ring, 2000);
+        // Stop after 60 s
+        setTimeout(() => clearInterval(timer), 60000);
+        window._saRingTimer = timer;
+      }}
+    }});
+    // Only subscribe if user is signed in
+    const userToken = {json.dumps(_user_token)};
+    if(!userToken) return;
+    // Get VAPID public key
+    const cfgResp = await fetch({json.dumps(_config_url)}, {{
+      headers: {{'X-App-Token': document.cookie.match(/app_token=([^;]+)/) ? document.cookie.match(/app_token=([^;]+)/)[1] : ''}}
+    }});
+    if(!cfgResp.ok) return;
+    const {{public_key}} = await cfgResp.json();
+    if(!public_key) return;
+    // Request notification permission
+    const perm = await Notification.requestPermission();
+    if(perm !== 'granted') return;
+    // Subscribe to push
+    function urlBase64ToUint8Array(base64String) {{
+      const padding = '='.repeat((4 - base64String.length % 4) % 4);
+      const base64 = (base64String + padding).replace(/\\-/g, '+').replace(/_/g, '/');
+      const rawData = window.atob(base64);
+      const outputArray = new Uint8Array(rawData.length);
+      for(let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+      return outputArray;
+    }}
+    const sub = await reg.pushManager.subscribe({{
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(public_key)
+    }});
+    // Send subscription to backend
+    await fetch({json.dumps(_subscribe_url)}, {{
+      method: 'POST',
+      headers: {{'Content-Type': 'application/json'}},
+      body: JSON.stringify({{token: userToken, subscription: sub.toJSON()}})
+    }});
+  }} catch(e) {{
+    console.log('Push setup:', e.message);
+  }}
+}})();
+</script></body></html>"""
+    st.components.v1.html(_sw_html, height=0)
+
 # Enforce sign-in before opening any member or learning destination.
 if not signed_in() and ss.page not in ("community", "account"):
     ss.page, ss.track, ss.bundle = "community", None, None
