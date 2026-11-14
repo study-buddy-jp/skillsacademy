@@ -3648,8 +3648,8 @@ def freelance_workspace_page():
         st.error(pd.get("error", "Freelance workspace is not available. Apply the database migration and try again."))
         return
 
-    tab_profile, tab_jobs, tab_apps, tab_agreements, tab_ledger = st.tabs(
-        ["Profile", "Find / Post Jobs", "Applications", "Agreements & Delivery", "Earnings Records"]
+    tab_profile, tab_jobs, tab_apps, tab_agreements, tab_ledger, tab_services = st.tabs(
+        ["Profile", "Find / Post Jobs", "Applications", "Agreements & Delivery", "Earnings Records", "DGS Website Services"]
     )
     with tab_profile:
         st.markdown("### Work profile")
@@ -3743,8 +3743,23 @@ def freelance_workspace_page():
         st.divider()
         st.markdown("### Jobs you posted")
         mc, md = api("POST", "/freelance/jobs/mine")
+        pcfg, promo_cfg = api("POST", "/freelance/payments/config")
+        promotion_fee = int(promo_cfg.get("job_promotion_fee_kes") or 0) if pcfg == 200 else 0
         for job in (md.get("jobs", []) if mc == 200 else []):
             with st.expander(f"{job.get('title')} · {job.get('status')}"):
+                if job.get("promotion_status") != "promoted":
+                    if promotion_fee > 0 and promo_cfg.get("job_promotion_enabled"):
+                        st.caption(f"Optional 30-day featured promotion: KES {promotion_fee:,}")
+                        if st.button("Promote this job", key=f"promote_job_{job['id']}"):
+                            prc, prd = api("POST", "/freelance/jobs/promotion/initialize", {"job_id": job["id"]})
+                            if prc == 200 and prd.get("url"):
+                                st.link_button(f"Pay KES {prd['amount']:,.2f} with Paystack", prd["url"])
+                            else:
+                                st.error(prd.get("error", "Could not start promotion payment."))
+                    else:
+                        st.caption("Featured promotion checkout will appear when the administrator configures the promotion fee.")
+                else:
+                    st.success("Featured promotion is active.")
                 ac, ad = api("POST", "/freelance/applications/for-job", {"job_id": job["id"]})
                 applications = ad.get("applications", []) if ac == 200 else []
                 if not applications:
@@ -3850,6 +3865,62 @@ def freelance_workspace_page():
                             else:
                                 st.error(rd.get("error", "Could not approve work."))
                             st.rerun()
+
+
+    with tab_services:
+        st.markdown("### DGS website services")
+        st.caption("Request a website quote from Digital Growth Studio. You only pay after DGS issues and you accept a quote.")
+        with st.form("dgs_website_order_form", clear_on_submit=True):
+            service_type = st.selectbox("Service", ["Business website", "Portfolio website", "E-commerce website",
+                "Website redesign", "Landing page", "Custom web application", "Other"])
+            website_brief = st.text_area("Describe the website, features and requirements", height=120)
+            request_quote = st.form_submit_button("Request a DGS quote", type="primary")
+        if request_quote:
+            oc, od = api("POST", "/dgs/website/orders/create", {
+                "service_type": service_type, "brief": website_brief
+            })
+            if oc == 201:
+                st.success("Your request has been sent. DGS will review it and add a quote here.")
+                st.rerun()
+            else:
+                st.error(od.get("error", "Could not submit your request."))
+        oc, od = api("POST", "/dgs/website/orders/list")
+        orders = od.get("orders", []) if oc == 200 else []
+        for order in orders:
+            with st.container(border=True):
+                st.markdown(f"**{order.get('service_type')}** · {order.get('status','').replace('_',' ').title()}")
+                st.write(order.get("brief", ""))
+                if order.get("quote_amount"):
+                    st.caption(f"Quote: {order.get('currency','KES')} {float(order['quote_amount']):,.2f}")
+                if order.get("customer_email") == ss.me.get("email") and order.get("status") == "quoted":
+                    if st.button("Pay DGS website quote", key=f"dgs_pay_{order['id']}", type="primary"):
+                        payc, payd = api("POST", "/dgs/website/orders/pay", {"order_id": order["id"]})
+                        if payc == 200 and payd.get("url"):
+                            st.link_button(f"Continue to Paystack · {payd['currency']} {payd['amount']:,.2f}", payd["url"])
+                        else:
+                            st.error(payd.get("error", "Could not start payment."))
+                if order.get("status") == "paid":
+                    st.success("Payment confirmed. DGS can now begin the website project.")
+        if (od.get("is_admin") if isinstance(od, dict) else False):
+            st.markdown("### Admin · Quote website requests")
+            for order in orders:
+                if order.get("status") in ("quote_requested", "quoted"):
+                    with st.expander(f"{order.get('service_type')} · {order.get('customer_email')}"):
+                        st.write(order.get("brief", ""))
+                        q1, q2 = st.columns(2)
+                        quote_amount = q1.number_input("Quote amount", min_value=1.0,
+                            value=float(order.get("quote_amount") or 1000), step=500.0, key=f"dgs_quote_amt_{order['id']}")
+                        quote_currency = q2.selectbox("Currency", ["KES", "USD"], index=0 if order.get("currency","KES")=="KES" else 1,
+                            key=f"dgs_quote_cur_{order['id']}")
+                        if st.button("Save quote", key=f"dgs_quote_save_{order['id']}"):
+                            qc, qd = api("POST", "/admin/dgs/website/orders/quote", {
+                                "order_id": order["id"], "quote_amount": quote_amount, "currency": quote_currency
+                            })
+                            if qc == 200:
+                                st.success("Quote saved for the customer.")
+                                st.rerun()
+                            else:
+                                st.error(qd.get("error", "Could not save quote."))
 
     with tab_ledger:
         st.markdown("### Earnings and agreement records")
