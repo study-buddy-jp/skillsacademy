@@ -2629,6 +2629,7 @@ const micBtn=document.getElementById("mic-btn");
 const camBtn=document.getElementById("cam-btn");
 const spkBtn=document.getElementById("spk-btn");
 let pc=null, localStream=null, micOn=true, camOn=cfg.callType==="video", since=0;
+let remoteDescSet=false, pendingIce=[];
 
 function post(url, body){{
   return fetch(url,{{method:"POST",headers:{{"Content-Type":"application/json"}},
@@ -2650,6 +2651,13 @@ async function setupMedia(){{
     localEl.appendChild(v); stage.style.display="block"; camBtn.style.display="inline-block";
   }}
   return localStream;
+}}
+
+async function flushPendingIce(){{
+  while(pendingIce.length){{
+    const c=pendingIce.shift();
+    try{{await pc.addIceCandidate(new RTCIceCandidate(c));}}catch(e){{}}
+  }}
 }}
 
 async function createPC(){{
@@ -2677,8 +2685,12 @@ async function createPC(){{
   pc.onconnectionstatechange=()=>{{
     const s=pc.connectionState;
     if(s==="connected") statusEl.textContent="✅ Connected";
-    else if(s==="disconnected"||s==="failed") statusEl.textContent="⚠️ Connection lost";
+    else if(s==="disconnected"||s==="failed") statusEl.textContent="⚠️ Connection lost — retrying…";
     else if(s==="closed") statusEl.textContent="Call ended";
+  }};
+  pc.onicegatheringstatechange=()=>{{
+    if(pc.iceGatheringState==="complete" && pc.connectionState!=="connected")
+      statusEl.textContent="Waiting for the other side…";
   }};
   return pc;
 }}
@@ -2689,32 +2701,47 @@ async function pollSignals(){{
   for(const sig of signals){{
     since=Math.max(since,(sig.ts||0)+1);
     if(sig.type==="offer" && !cfg.isCaller){{
+      // Receiver: got the offer — set remote, create answer
+      if(pc.signalingState!=="stable") break;
       await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+      remoteDescSet=true;
+      await flushPendingIce();
       const answer=await pc.createAnswer();
       await pc.setLocalDescription(answer);
       await post(cfg.signalUrl,{{call_id:cfg.callId,type:"answer",payload:answer}});
       statusEl.textContent="Answered — connecting…";
     }} else if(sig.type==="answer" && cfg.isCaller){{
-      if(pc.signalingState==="have-local-offer")
+      // Caller: got the answer
+      if(pc.signalingState==="have-local-offer"){{
         await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+        remoteDescSet=true;
+        await flushPendingIce();
+        statusEl.textContent="Connected — establishing audio…";
+      }}
     }} else if(sig.type==="ice"){{
-      try{{await pc.addIceCandidate(new RTCIceCandidate(sig.payload));}}catch(e){{}}
+      // Buffer ICE if remote description not set yet
+      if(remoteDescSet){{
+        try{{await pc.addIceCandidate(new RTCIceCandidate(sig.payload));}}catch(e){{}}
+      }} else {{
+        pendingIce.push(sig.payload);
+      }}
     }}
   }}
-  if(pc && pc.connectionState!=="closed") setTimeout(pollSignals,1500);
+  if(pc && pc.connectionState!=="closed") setTimeout(pollSignals,1200);
 }}
 
 async function startCall(){{
-  statusEl.textContent="Setting up…";
+  statusEl.textContent="Setting up microphone…";
   await setupMedia();
   await createPC();
   if(cfg.isCaller){{
-    statusEl.textContent="Sending offer…";
+    statusEl.textContent="Calling — sending offer…";
     const offer=await pc.createOffer();
     await pc.setLocalDescription(offer);
     await post(cfg.signalUrl,{{call_id:cfg.callId,type:"offer",payload:offer}});
+    statusEl.textContent="Ringing — waiting for answer…";
   }} else {{
-    statusEl.textContent="Waiting for caller…";
+    statusEl.textContent="Receiving call…";
   }}
   pollSignals();
 }}
@@ -3344,17 +3371,10 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
         ss.comm_feed_cache_filter = feed_filter
     feed_offset = int(ss.get("comm_feed_offset", 0))
     # Reuse the in-session feed after likes/comments instead of refetching every post.
-    # Keep the fetched page size separately because page_posts is unavailable on
-    # the cache-reuse path (for example, immediately after liking a post).
+    # Full refreshes happen when the feed/filter changes or older posts are requested.
     if ss.get("comm_skip_feed_fetch") and ss.get("comm_posts_cache"):
         ss.comm_skip_feed_fetch = False
         posts = ss.comm_posts_cache
-        page_count = int(
-            ss.get(
-                "comm_page_post_count",
-                min(30, max(0, len(posts) - feed_offset)),
-            )
-        )
     else:
         _feed_payload = {"limit": 30, "offset": feed_offset}
         if not guest_mode and feed_filter == "saved":
@@ -3364,8 +3384,6 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
             st.error(data.get("error", "Could not load the community feed."))
             return
         page_posts = data.get("posts", [])
-        page_count = len(page_posts)
-        ss.comm_page_post_count = page_count
         cached = ss.get("comm_posts_cache", [])
         known_ids = {str(p.get("id")) for p in cached}
         cached.extend(p for p in page_posts if str(p.get("id")) not in known_ids)
@@ -3486,7 +3504,7 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
                             st.error(rd.get("error", "Could not add a comment."))
             st.markdown('</div>', unsafe_allow_html=True)
 
-    if page_count == 30:
+    if len(page_posts) == 30:
         if st.button("Load older posts", key="comm_load_older", use_container_width=True):
             ss.comm_feed_offset = feed_offset + 30
             st.rerun()
@@ -4433,6 +4451,46 @@ def earnings_page():
       <div class="earn-label">All-time earnings</div></div>""", unsafe_allow_html=True)
 
     tab_promo, tab_freelance, tab_links = st.tabs(["📣 Promotion Sales", "💼 Freelance Tasks", "🔗 My Ref Links"])
+
+    # ── Pending confirmations ─────────────────────────────────────
+    pc_code, pc_data = api("POST", "/affiliate/sale/my_pending")
+    if pc_code == 200:
+        needs_owner = pc_data.get("as_owner", [])
+        needs_buyer = pc_data.get("as_buyer", [])
+        if needs_owner or needs_buyer:
+            st.markdown("### ⚠️ Action required — confirm these sales")
+            for s in needs_owner:
+                st.markdown(f"""
+                <div style="background:#fef3c7;border:1px solid #fbbf24;border-radius:10px;padding:12px 14px;margin-bottom:8px">
+                  <strong>{html.escape(s.get('product_title',''))}</strong><br>
+                  <span style="font-size:13px">Buyer: {html.escape(s.get('buyer_email',''))}&nbsp;·&nbsp;
+                  Amount: KES {int(s.get('amount_kes',0)):,}&nbsp;·&nbsp;Your share: KES {int(s.get('seller_cut',0)):,}</span>
+                </div>
+                """, unsafe_allow_html=True)
+                if st.button(f"✅ I received payment for this sale", key=f"oc_{s['id']}", type="primary"):
+                    cc, cd = api("POST", "/affiliate/sale/confirm", {"sale_id": s["id"], "role": "owner"})
+                    if cc == 200:
+                        msg = "Both confirmed — promoter's commission released! ✅" if cd.get("both_confirmed") else "Confirmed ✅ — waiting for buyer to confirm too."
+                        st.success(msg)
+                        st.rerun()
+                    else:
+                        st.error(cd.get("error", "Could not confirm."))
+            for s in needs_buyer:
+                st.markdown(f"""
+                <div style="background:#ede9fe;border:1px solid #a78bfa;border-radius:10px;padding:12px 14px;margin-bottom:8px">
+                  <strong>{html.escape(s.get('product_title',''))}</strong><br>
+                  <span style="font-size:13px">Seller: {html.escape(s.get('seller_email',''))}&nbsp;·&nbsp;
+                  Amount: KES {int(s.get('amount_kes',0)):,}</span>
+                </div>
+                """, unsafe_allow_html=True)
+                if st.button(f"✅ I received this product", key=f"bc_{s['id']}", type="primary"):
+                    cc, cd = api("POST", "/affiliate/sale/confirm", {"sale_id": s["id"], "role": "buyer"})
+                    if cc == 200:
+                        st.success("Confirmed ✅ — the seller will confirm payment too.")
+                        st.rerun()
+                    else:
+                        st.error(cd.get("error", "Could not confirm."))
+            st.markdown("---")
 
     with tab_promo:
         sales = edata.get("as_promoter", [])
