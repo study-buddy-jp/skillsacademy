@@ -1816,6 +1816,334 @@ def jobs_list(email, b):
     return jsonify(jobs=rows)
 
 
+
+# ---------------- Agreement-based freelance marketplace ----------------
+FREELANCE_COMMISSION_RATE = 10.0
+
+
+def _freelance_profile(email):
+    rows = db_select("freelance_profiles", {"email": f"eq.{email}", "select": "*", "limit": 1})
+    return rows[0] if rows else None
+
+
+def _freelance_job(job_id):
+    rows = db_select("freelance_jobs", {"id": f"eq.{job_id}", "select": "*", "limit": 1})
+    return rows[0] if rows else None
+
+
+def _freelance_agreement(agreement_id):
+    rows = db_select("freelance_agreements", {"id": f"eq.{agreement_id}", "select": "*", "limit": 1})
+    return rows[0] if rows else None
+
+
+@app.post("/freelance/profile/get")
+@need_user
+def freelance_profile_get(email, b):
+    return jsonify(profile=_freelance_profile(email))
+
+
+@app.post("/freelance/profile/save")
+@need_user
+def freelance_profile_save(email, b):
+    display_name = (b.get("display_name") or "").strip()[:100]
+    headline = (b.get("headline") or "").strip()[:140]
+    bio = (b.get("bio") or "").strip()[:3000]
+    skills = b.get("skills") or []
+    roles = b.get("roles") or []
+    if not display_name:
+        return jsonify(error="Enter the name you want clients to see."), 400
+    if not isinstance(skills, list) or not isinstance(roles, list):
+        return jsonify(error="Skills and roles must be lists."), 400
+    skills = [str(x).strip()[:60] for x in skills[:30] if str(x).strip()]
+    allowed_roles = {"freelancer", "client"}
+    roles = sorted(set(str(x).strip().lower() for x in roles) & allowed_roles)
+    if not roles:
+        return jsonify(error="Choose at least one role: freelancer or client."), 400
+    existing = _freelance_profile(email)
+    row = {
+        "email": email, "display_name": display_name, "headline": headline,
+        "bio": bio, "skills": skills, "portfolio_url": (b.get("portfolio_url") or "").strip()[:500],
+        "country": (b.get("country") or "Kenya").strip()[:80], "roles": roles,
+        "updated_at": datetime.now(timezone.utc).isoformat()
+    }
+    if existing:
+        db_update("freelance_profiles", {"email": email}, row)
+    else:
+        db_insert("freelance_profiles", row)
+    return jsonify(ok=True, profile=_freelance_profile(email))
+
+
+@app.post("/freelance/profiles/list")
+@need_user
+def freelance_profiles_list(email, b):
+    rows = db_select("freelance_profiles", {"profile_status": "eq.active", "select": "email,display_name,headline,bio,skills,portfolio_url,country,roles,created_at", "order": "updated_at.desc", "limit": 100})
+    return jsonify(profiles=rows)
+
+
+@app.post("/freelance/jobs/create")
+@need_user
+def freelance_job_create(email, b):
+    profile = _freelance_profile(email)
+    if not profile or "client" not in (profile.get("roles") or []):
+        return jsonify(error="Complete your profile and select the Client role before posting a job."), 403
+    title = (b.get("title") or "").strip()[:140]
+    description = (b.get("description") or "").strip()[:5000]
+    category = (b.get("category") or "Other").strip()[:80]
+    skills = b.get("skills") or []
+    try:
+        amount = round(float(b.get("budget_amount")), 2)
+    except (TypeError, ValueError):
+        amount = 0
+    currency = (b.get("budget_currency") or "KES").upper()
+    if not title or len(description) < 30 or amount <= 0 or currency not in ("KES", "USD"):
+        return jsonify(error="Provide a title, a clear description (at least 30 characters), and a valid KES or USD budget."), 400
+    if not isinstance(skills, list):
+        return jsonify(error="Skills must be a list."), 400
+    row = {
+        "client_email": email, "title": title, "description": description,
+        "category": category, "skills": [str(x).strip()[:60] for x in skills[:20] if str(x).strip()],
+        "budget_amount": amount, "budget_currency": currency,
+        "work_type": b.get("work_type") if b.get("work_type") in ("remote", "onsite", "hybrid") else "remote",
+        "location": (b.get("location") or "Remote").strip()[:120],
+        "deadline": b.get("deadline") or None, "status": "open"
+    }
+    db_insert("freelance_jobs", row)
+    created = db_select("freelance_jobs", {"client_email": f"eq.{email}", "title": f"eq.{title}", "order": "created_at.desc", "limit": 1, "select": "*"})
+    return jsonify(ok=True, job=created[0] if created else None), 201
+
+
+@app.post("/freelance/jobs/list")
+@need_user
+def freelance_jobs_list(email, b):
+    status = (b.get("status") or "open").strip()
+    params = {"select": "*", "order": "created_at.desc", "limit": 100}
+    if status in ("open", "in_progress", "completed", "cancelled", "closed"):
+        params["status"] = f"eq.{status}"
+    rows = db_select("freelance_jobs", params)
+    return jsonify(jobs=rows)
+
+
+@app.post("/freelance/jobs/mine")
+@need_user
+def freelance_jobs_mine(email, b):
+    rows = db_select("freelance_jobs", {"client_email": f"eq.{email}", "select": "*", "order": "created_at.desc", "limit": 100})
+    return jsonify(jobs=rows)
+
+
+@app.post("/freelance/applications/create")
+@need_user
+def freelance_application_create(email, b):
+    job_id = b.get("job_id")
+    job = _freelance_job(job_id) if job_id else None
+    profile = _freelance_profile(email)
+    if not job or job.get("status") != "open":
+        return jsonify(error="This job is no longer open."), 404
+    if job.get("client_email") == email:
+        return jsonify(error="You cannot apply to your own job."), 400
+    if not profile or "freelancer" not in (profile.get("roles") or []):
+        return jsonify(error="Complete your profile and select the Freelancer role before applying."), 403
+    proposal = (b.get("proposal") or "").strip()[:4000]
+    if len(proposal) < 30:
+        return jsonify(error="Write a proposal of at least 30 characters."), 400
+    existing = db_select("freelance_applications", {"job_id": f"eq.{job_id}", "freelancer_email": f"eq.{email}", "select": "id"})
+    if existing:
+        return jsonify(error="You have already applied to this job."), 409
+    db_insert("freelance_applications", {
+        "job_id": job_id, "freelancer_email": email, "proposal": proposal,
+        "proposed_amount": b.get("proposed_amount") or None,
+        "currency": job.get("budget_currency") or "KES",
+        "estimated_days": b.get("estimated_days") or None, "status": "submitted"
+    })
+    return jsonify(ok=True), 201
+
+
+@app.post("/freelance/applications/mine")
+@need_user
+def freelance_applications_mine(email, b):
+    rows = db_select("freelance_applications", {"freelancer_email": f"eq.{email}", "select": "*", "order": "created_at.desc", "limit": 100})
+    for row in rows:
+        row["job"] = _freelance_job(row["job_id"])
+    return jsonify(applications=rows)
+
+
+@app.post("/freelance/applications/for-job")
+@need_user
+def freelance_applications_for_job(email, b):
+    job = _freelance_job(b.get("job_id")) if b.get("job_id") else None
+    if not job or job.get("client_email") != email:
+        return jsonify(error="Job not found or access denied."), 404
+    rows = db_select("freelance_applications", {"job_id": f"eq.{job['id']}", "select": "*", "order": "created_at.asc", "limit": 100})
+    return jsonify(applications=rows)
+
+
+@app.post("/freelance/applications/decision")
+@need_user
+def freelance_application_decision(email, b):
+    application_id = b.get("application_id")
+    rows = db_select("freelance_applications", {"id": f"eq.{application_id}", "select": "*", "limit": 1}) if application_id else []
+    if not rows:
+        return jsonify(error="Application not found."), 404
+    application = rows[0]
+    job = _freelance_job(application["job_id"])
+    if not job or job["client_email"] != email:
+        return jsonify(error="Only the client who posted this job can decide on applications."), 403
+    decision = b.get("decision")
+    if decision not in ("shortlisted", "accepted", "rejected"):
+        return jsonify(error="Invalid application decision."), 400
+    if decision == "accepted":
+        db_update("freelance_applications", {"id": application_id}, {"status": "accepted", "updated_at": datetime.now(timezone.utc).isoformat()})
+        db_update("freelance_jobs", {"id": job["id"]}, {"status": "in_progress", "updated_at": datetime.now(timezone.utc).isoformat()})
+    else:
+        db_update("freelance_applications", {"id": application_id}, {"status": decision, "updated_at": datetime.now(timezone.utc).isoformat()})
+    return jsonify(ok=True)
+
+
+@app.post("/freelance/agreements/create")
+@need_user
+def freelance_agreement_create(email, b):
+    application_id = b.get("application_id")
+    rows = db_select("freelance_applications", {"id": f"eq.{application_id}", "select": "*", "limit": 1}) if application_id else []
+    if not rows:
+        return jsonify(error="Accepted application not found."), 404
+    application = rows[0]
+    job = _freelance_job(application["job_id"])
+    if not job or job["client_email"] != email or application["status"] != "accepted":
+        return jsonify(error="Only the client can create an agreement for an accepted application."), 403
+    try:
+        amount = round(float(b.get("agreed_amount")), 2)
+    except (TypeError, ValueError):
+        amount = 0
+    scope = (b.get("scope_summary") or "").strip()[:4000]
+    if amount <= 0 or len(scope) < 20:
+        return jsonify(error="Enter the agreed amount and a clear scope of at least 20 characters."), 400
+    existing = db_select("freelance_agreements", {"job_id": f"eq.{job['id']}", "select": "*", "limit": 1})
+    if existing:
+        return jsonify(error="An agreement already exists for this job."), 409
+    commission = round(amount * FREELANCE_COMMISSION_RATE / 100, 2)
+    net = round(amount - commission, 2)
+    db_insert("freelance_agreements", {
+        "job_id": job["id"], "client_email": email,
+        "freelancer_email": application["freelancer_email"],
+        "agreed_amount": amount, "currency": job["budget_currency"],
+        "commission_rate": FREELANCE_COMMISSION_RATE, "commission_amount": commission,
+        "freelancer_net_amount": net, "scope_summary": scope,
+        "agreed_deadline": b.get("agreed_deadline") or job.get("deadline"),
+        "status": "awaiting_confirmation", "money_handling": "direct_between_parties"
+    })
+    rows = db_select("freelance_agreements", {"job_id": f"eq.{job['id']}", "select": "*", "limit": 1})
+    return jsonify(ok=True, agreement=rows[0] if rows else None), 201
+
+
+@app.post("/freelance/agreements/list")
+@need_user
+def freelance_agreements_list(email, b):
+    rows = db_select("freelance_agreements", {"or": f"(client_email.eq.{email},freelancer_email.eq.{email})", "select": "*", "order": "created_at.desc", "limit": 100})
+    return jsonify(agreements=rows)
+
+
+@app.post("/freelance/agreements/confirm")
+@need_user
+def freelance_agreement_confirm(email, b):
+    agreement = _freelance_agreement(b.get("agreement_id")) if b.get("agreement_id") else None
+    if not agreement or email not in (agreement["client_email"], agreement["freelancer_email"]):
+        return jsonify(error="Agreement not found or access denied."), 404
+    if agreement["status"] not in ("awaiting_confirmation", "active"):
+        return jsonify(error="This agreement can no longer be confirmed."), 409
+    field = "client_confirmed_at" if email == agreement["client_email"] else "freelancer_confirmed_at"
+    db_update("freelance_agreements", {"id": agreement["id"]}, {field: datetime.now(timezone.utc).isoformat()})
+    refreshed = _freelance_agreement(agreement["id"])
+    if refreshed.get("client_confirmed_at") and refreshed.get("freelancer_confirmed_at"):
+        db_update("freelance_agreements", {"id": agreement["id"]}, {"status": "active", "updated_at": datetime.now(timezone.utc).isoformat()})
+        entries = [
+            (agreement["client_email"], "agreed_gross", agreement["agreed_amount"], "Agreed project budget; paid directly between client and freelancer."),
+            (agreement["client_email"], "platform_commission", agreement["commission_amount"], "Recorded platform commission; not collected from this agreement."),
+            (agreement["freelancer_email"], "agreed_net", agreement["freelancer_net_amount"], "Agreed freelancer amount; payment is handled directly between the parties.")
+        ]
+        for user, kind, amount, description in entries:
+            exists = db_select("freelance_ledger", {"agreement_id": f"eq.{agreement['id']}", "user_email": f"eq.{user}", "entry_type": f"eq.{kind}", "select": "id"})
+            if not exists:
+                db_insert("freelance_ledger", {"agreement_id": agreement["id"], "user_email": user, "entry_type": kind, "amount": amount, "currency": agreement["currency"], "description": description})
+    return jsonify(ok=True, agreement=_freelance_agreement(agreement["id"]))
+
+
+@app.post("/freelance/submissions/create")
+@need_user
+def freelance_submission_create(email, b):
+    agreement = _freelance_agreement(b.get("agreement_id")) if b.get("agreement_id") else None
+    if not agreement or agreement["freelancer_email"] != email or agreement["status"] != "active":
+        return jsonify(error="Only the assigned freelancer can submit work on an active agreement."), 403
+    note = (b.get("submission_note") or "").strip()[:4000]
+    url = (b.get("deliverable_url") or "").strip()[:1000]
+    if len(note) < 10:
+        return jsonify(error="Describe what you have completed."), 400
+    db_insert("freelance_submissions", {"agreement_id": agreement["id"], "submitted_by": email, "submission_note": note, "deliverable_url": url})
+    return jsonify(ok=True), 201
+
+
+@app.post("/freelance/submissions/list")
+@need_user
+def freelance_submissions_list(email, b):
+    agreement = _freelance_agreement(b.get("agreement_id")) if b.get("agreement_id") else None
+    if not agreement or email not in (agreement["client_email"], agreement["freelancer_email"]):
+        return jsonify(error="Agreement not found or access denied."), 404
+    rows = db_select("freelance_submissions", {"agreement_id": f"eq.{agreement['id']}", "select": "*", "order": "submitted_at.desc", "limit": 100})
+    return jsonify(submissions=rows)
+
+
+@app.post("/freelance/submissions/review")
+@need_user
+def freelance_submission_review(email, b):
+    rows = db_select("freelance_submissions", {"id": f"eq.{b.get('submission_id')}", "select": "*", "limit": 1}) if b.get("submission_id") else []
+    if not rows:
+        return jsonify(error="Submission not found."), 404
+    submission = rows[0]
+    agreement = _freelance_agreement(submission["agreement_id"])
+    if not agreement or agreement["client_email"] != email:
+        return jsonify(error="Only the client can review this submission."), 403
+    decision = b.get("decision")
+    if decision not in ("revision_requested", "approved"):
+        return jsonify(error="Choose revision_requested or approved."), 400
+    feedback = (b.get("feedback") or "").strip()[:3000]
+    db_update("freelance_submissions", {"id": submission["id"]}, {
+        "status": decision, "client_feedback": feedback,
+        "reviewed_at": datetime.now(timezone.utc).isoformat()
+    })
+    if decision == "approved":
+        db_update("freelance_agreements", {"id": agreement["id"]}, {"status": "completed", "updated_at": datetime.now(timezone.utc).isoformat()})
+        db_update("freelance_jobs", {"id": agreement["job_id"]}, {"status": "completed", "updated_at": datetime.now(timezone.utc).isoformat()})
+        for user, amount, description in [
+            (agreement["client_email"], agreement["agreed_amount"], "Project marked complete; payment remains directly between client and freelancer."),
+            (agreement["freelancer_email"], agreement["freelancer_net_amount"], "Project approved; this is an agreed earnings record, not cash held by the platform.")
+        ]:
+            exists = db_select("freelance_ledger", {"agreement_id": f"eq.{agreement['id']}", "user_email": f"eq.{user}", "entry_type": "eq.completion_record", "select": "id"})
+            if not exists:
+                db_insert("freelance_ledger", {"agreement_id": agreement["id"], "user_email": user, "entry_type": "completion_record", "amount": amount, "currency": agreement["currency"], "description": description})
+    return jsonify(ok=True)
+
+
+@app.post("/freelance/ledger/mine")
+@need_user
+def freelance_ledger_mine(email, b):
+    rows = db_select("freelance_ledger", {"user_email": f"eq.{email}", "select": "*", "order": "recorded_at.desc", "limit": 200})
+    totals = {}
+    for row in rows:
+        key = row.get("currency") or "KES"
+        totals[key] = round(totals.get(key, 0) + float(row.get("amount") or 0), 2)
+    return jsonify(entries=rows, recorded_totals=totals, is_cash_balance=False,
+                   notice="These are agreement records only. The platform does not hold, transfer, or withdraw this money.")
+
+
+@app.post("/freelance/workspace")
+@need_user
+def freelance_workspace(email, b):
+    profile = _freelance_profile(email)
+    jobs = db_select("freelance_jobs", {"client_email": f"eq.{email}", "select": "*", "order": "created_at.desc", "limit": 100})
+    applications = db_select("freelance_applications", {"freelancer_email": f"eq.{email}", "select": "*", "order": "created_at.desc", "limit": 100})
+    agreements = db_select("freelance_agreements", {"or": f"(client_email.eq.{email},freelancer_email.eq.{email})", "select": "*", "order": "created_at.desc", "limit": 100})
+    ledger = db_select("freelance_ledger", {"user_email": f"eq.{email}", "select": "*", "order": "recorded_at.desc", "limit": 100})
+    return jsonify(profile=profile, jobs=jobs, applications=applications, agreements=agreements,
+                   ledger=ledger, wallet_is_cash=False)
+
 RSS_FEEDS = [
     {"platform": "Remotasks",   "url": "https://www.remotasks.com/en/jobs.rss",                    "tags": "AI Jobs,Data Entry"},
     {"platform": "Outlier",     "url": "https://app.outlier.ai/en/experts/opportunities.rss",       "tags": "AI Jobs,Writing"},
