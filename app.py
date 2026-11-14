@@ -620,7 +620,7 @@ def get_client():
 
 client = get_client()
 ss = st.session_state
-for _k, _v in {"open_group": None, "page": "community", "track": None, "bundle": None, "token": None, "me": None,
+for _k, _v in {"open_group": None, "page": "jobs", "track": None, "bundle": None, "token": None, "me": None,
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
                "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None,
                "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None, "cert_full": {}, "store": None, "prod_titles": {},
@@ -2249,7 +2249,7 @@ def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
     ss.return_to = None
-    ss.page = "community"
+    ss.page = "jobs"
     st.rerun()
 
 def account_page():
@@ -4138,15 +4138,17 @@ hr {
 
 # Unauthenticated visitors are directed to sign-in before accessing app content.
 if signed_in():
-    nav = [("community", "Community"), ("learning", "Learning"),
-           ("jobs", "Jobs"), ("affiliate", "Marketplace"),
-           ("account", "My Account")]
+    nav = [("jobs", "Freelance Jobs"), ("community", "DGS Connect"),
+           ("learning", "Skills Academy"), ("my_learning", "My Learning"),
+           ("affiliate", "Affiliate Marketplace"), ("store", "Digital Store"),
+           ("account", "Account")]
     if ss.me.get("is_admin"):
         nav.append(("admin", "⚙ Admin"))
 else:
-    nav = [("community", "Community"), ("learning", "Learning"),
-           ("jobs", "Jobs"), ("affiliate", "Marketplace"),
-           ("account", "My Account")]
+    nav = [("jobs", "Freelance Jobs"), ("community", "DGS Connect"),
+           ("learning", "Skills Academy"), ("my_learning", "My Learning"),
+           ("affiliate", "Affiliate Marketplace"), ("store", "Digital Store"),
+           ("account", "Account")]
 for col, (pg, label) in zip(st.columns(len(nav)), nav):
     if col.button(label, key=f"nav_{pg}", use_container_width=True,
                   type="primary" if ss.page == pg else "secondary"):
