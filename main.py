@@ -65,7 +65,6 @@ APP_URL = env("APP_URL")                    # your Streamlit address, used in em
 VAPID_PUBLIC_KEY = env("VAPID_PUBLIC_KEY")
 VAPID_PRIVATE_KEY = env("VAPID_PRIVATE_KEY")
 VAPID_CLAIMS_EMAIL = env("VAPID_CLAIMS_EMAIL", "mailto:notifications@skillsacademy.app")
-FREELANCE_JOB_PROMOTION_FEE_KES = int(env("FREELANCE_JOB_PROMOTION_FEE_KES", "0") or 0)
 
 # ---- Skills and prices (must match app.py; the server decides every price) ----
 MONEY = ["Affiliate marketing", "Digital marketing", "Data entry"]
@@ -1269,9 +1268,8 @@ def paystack_webhook():
     if ev.get("event") == "charge.success" and ref:
         try:
             settle_card(ref)
-            settle_freelance_service_payment(ref)
         except Exception:
-            app.logger.exception("Could not record Paystack payment")
+            app.logger.exception("Could not record card payment")
     return "", 200
 
 
@@ -1817,558 +1815,6 @@ def jobs_list(email, b):
             app.logger.warning(f"Auto-seed jobs failed: {_e}")
     return jsonify(jobs=rows)
 
-
-
-# ---------------- Agreement-based freelance marketplace ----------------
-FREELANCE_COMMISSION_RATE = 10.0
-
-def _service_paystack_checkout(email, payment_type, amount, currency="KES", related_job_id=None, related_order_id=None):
-    """Create a hosted Paystack checkout. Prices and references are generated server-side."""
-    if not PAYSTACK_SECRET:
-        return None, (jsonify(error="Paystack payments are not configured on the service."), 503)
-    try:
-        amount = round(float(amount), 2)
-    except (TypeError, ValueError):
-        return None, (jsonify(error="Invalid payment amount."), 400)
-    currency = (currency or "KES").upper()
-    if amount <= 0 or currency not in ("KES", "USD"):
-        return None, (jsonify(error="A valid KES or USD amount is required."), 400)
-    reference = "FSA" + uid()[:18].upper()
-    payload = {
-        "email": email, "amount": int(round(amount * 100)), "currency": currency,
-        "reference": reference,
-        "callback_url": f"{PUBLIC_URL}/paid",
-        "metadata": {"payment_type": payment_type, "related_job_id": related_job_id,
-                     "related_order_id": related_order_id, "custom_fields": [
-                         {"display_name": "Payment purpose", "variable_name": "payment_purpose",
-                          "value": payment_type.replace("_", " ").title()}]},
-    }
-    try:
-        data = paystack_call("POST", "/transaction/initialize", payload)
-    except Exception:
-        app.logger.exception("Could not initialize freelance service payment")
-        return None, (jsonify(error="Could not reach Paystack. Please try again."), 502)
-    info = data.get("data") or {}
-    if not data.get("status") or not info.get("authorization_url"):
-        app.logger.error("Paystack service checkout rejected: %s", data)
-        return None, (jsonify(error="Paystack could not start this payment."), 502)
-    db_insert("freelance_service_payments", {
-        "payer_email": email, "payment_type": payment_type,
-        "related_job_id": related_job_id, "related_order_id": related_order_id,
-        "amount": amount, "currency": currency, "provider": "paystack",
-        "provider_reference": reference, "status": "pending",
-        "metadata": {"purpose": payment_type}
-    })
-    return {"reference": reference, "url": info["authorization_url"], "amount": amount, "currency": currency}, None
-
-
-def settle_freelance_service_payment(reference):
-    """Verify the transaction directly with Paystack; webhook payloads alone never settle payments."""
-    rows = db_select("freelance_service_payments", {
-        "provider_reference": f"eq.{reference}", "select": "*", "limit": 1
-    })
-    if not rows or rows[0].get("status") == "paid":
-        return
-    row = rows[0]
-    data = paystack_call("GET", f"/transaction/verify/{reference}")
-    transaction = data.get("data") or {}
-    if not data.get("status"):
-        return
-    state = transaction.get("status")
-    if state == "success":
-        expected_amount = int(round(float(row["amount"]) * 100))
-        if transaction.get("currency") != row["currency"] or int(transaction.get("amount") or 0) < expected_amount:
-            db_update("freelance_service_payments", {"provider_reference": reference}, {"status": "failed"})
-            app.logger.error("Paystack service payment amount/currency mismatch for %s", reference)
-            return
-        if row["payment_type"] == "job_promotion" and row.get("related_job_id"):
-            expires = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
-            db_update("freelance_jobs", {"id": row["related_job_id"]}, {
-                "promotion_status": "promoted", "promotion_expires_at": expires,
-                "updated_at": datetime.now(timezone.utc).isoformat()
-            })
-        elif row["payment_type"] == "dgs_website_service" and row.get("related_order_id"):
-            db_update("dgs_website_orders", {"id": row["related_order_id"]}, {
-                "status": "paid", "paid_at": datetime.now(timezone.utc).isoformat(),
-                "updated_at": datetime.now(timezone.utc).isoformat()
-            })
-        db_update("freelance_service_payments", {"provider_reference": reference}, {
-            "status": "paid", "paid_at": datetime.now(timezone.utc).isoformat()
-        })
-    elif state in ("failed", "reversed"):
-        db_update("freelance_service_payments", {"provider_reference": reference}, {"status": "failed"})
-
-
-@app.post("/freelance/payments/config")
-@need_user
-def freelance_payments_config(email, b):
-    return jsonify(paystack_ready=bool(PAYSTACK_SECRET),
-                   job_promotion_fee_kes=FREELANCE_JOB_PROMOTION_FEE_KES,
-                   job_promotion_enabled=bool(PAYSTACK_SECRET and FREELANCE_JOB_PROMOTION_FEE_KES > 0))
-
-
-@app.post("/freelance/jobs/promotion/initialize")
-@need_user
-def freelance_job_promotion_initialize(email, b):
-    job = _freelance_job(b.get("job_id")) if b.get("job_id") else None
-    if not job or job.get("client_email") != email:
-        return jsonify(error="Job not found or access denied."), 404
-    if job.get("status") not in ("open", "in_progress"):
-        return jsonify(error="Only an active job can be promoted."), 409
-    if job.get("promotion_status") == "promoted" and job.get("promotion_expires_at"):
-        try:
-            if datetime.fromisoformat(job["promotion_expires_at"].replace("Z", "+00:00")) > datetime.now(timezone.utc):
-                return jsonify(error="This job is already promoted."), 409
-        except ValueError:
-            pass
-    if FREELANCE_JOB_PROMOTION_FEE_KES <= 0:
-        return jsonify(error="Job promotion is not enabled yet. The administrator must set FREELANCE_JOB_PROMOTION_FEE_KES in Render."), 503
-    recent = db_select("freelance_service_payments", {
-        "payer_email": f"eq.{email}", "related_job_id": f"eq.{job['id']}",
-        "payment_type": "eq.job_promotion", "status": "eq.pending",
-        "created_at": f"gte.{(datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()}",
-        "select": "id", "limit": 1
-    })
-    if recent:
-        return jsonify(error="A promotion payment is already pending. Complete it or wait for it to expire."), 409
-    checkout, error = _service_paystack_checkout(email, "job_promotion", FREELANCE_JOB_PROMOTION_FEE_KES,
-                                                  "KES", related_job_id=job["id"])
-    if error:
-        return error
-    db_update("freelance_jobs", {"id": job["id"]}, {"promotion_status": "pending_payment"})
-    return jsonify(ok=True, **checkout)
-
-
-@app.post("/dgs/website/orders/create")
-@need_user
-def dgs_website_order_create(email, b):
-    service = (b.get("service_type") or "").strip()[:80]
-    brief = (b.get("brief") or "").strip()[:5000]
-    if service not in ("Business website", "Portfolio website", "E-commerce website",
-                       "Website redesign", "Landing page", "Custom web application", "Other"):
-        return jsonify(error="Choose a valid DGS website service."), 400
-    if len(brief) < 30:
-        return jsonify(error="Describe the website you need in at least 30 characters."), 400
-    db_insert("dgs_website_orders", {
-        "customer_email": email, "service_type": service, "brief": brief,
-        "currency": "KES", "status": "quote_requested"
-    })
-    rows = db_select("dgs_website_orders", {
-        "customer_email": f"eq.{email}", "service_type": f"eq.{service}",
-        "order": "created_at.desc", "limit": 1, "select": "*"
-    })
-    return jsonify(ok=True, order=rows[0] if rows else None), 201
-
-
-@app.post("/dgs/website/orders/list")
-@need_user
-def dgs_website_orders_list(email, b):
-    params = {"select": "*", "order": "created_at.desc", "limit": 100}
-    if not is_admin(email):
-        params["customer_email"] = f"eq.{email}"
-    rows = db_select("dgs_website_orders", params)
-    return jsonify(orders=rows, is_admin=is_admin(email))
-
-
-@app.post("/admin/dgs/website/orders/quote")
-@need_admin
-def admin_dgs_website_order_quote(email, b):
-    order_id = b.get("order_id")
-    rows = db_select("dgs_website_orders", {"id": f"eq.{order_id}", "select": "*", "limit": 1}) if order_id else []
-    if not rows:
-        return jsonify(error="Website order not found."), 404
-    order = rows[0]
-    if order.get("status") not in ("quote_requested", "quoted"):
-        return jsonify(error="This order can no longer be quoted."), 409
-    try:
-        amount = round(float(b.get("quote_amount")), 2)
-    except (TypeError, ValueError):
-        amount = 0
-    currency = (b.get("currency") or "KES").upper()
-    if amount <= 0 or currency not in ("KES", "USD"):
-        return jsonify(error="Enter a valid quote in KES or USD."), 400
-    db_update("dgs_website_orders", {"id": order_id}, {
-        "quote_amount": amount, "currency": currency, "status": "quoted",
-        "quoted_by": email, "quoted_at": datetime.now(timezone.utc).isoformat(),
-        "updated_at": datetime.now(timezone.utc).isoformat()
-    })
-    return jsonify(ok=True)
-
-
-@app.post("/dgs/website/orders/pay")
-@need_user
-def dgs_website_order_pay(email, b):
-    order_id = b.get("order_id")
-    rows = db_select("dgs_website_orders", {
-        "id": f"eq.{order_id}", "customer_email": f"eq.{email}", "select": "*", "limit": 1
-    }) if order_id else []
-    if not rows:
-        return jsonify(error="Website order not found or access denied."), 404
-    order = rows[0]
-    if order.get("status") != "quoted" or not order.get("quote_amount"):
-        return jsonify(error="DGS has not issued a payable quote for this order yet."), 409
-    pending = db_select("freelance_service_payments", {
-        "related_order_id": f"eq.{order_id}", "payment_type": "eq.dgs_website_service",
-        "status": "eq.pending", "select": "provider_reference", "limit": 1
-    })
-    if pending:
-        return jsonify(error="A payment is already pending for this order."), 409
-    checkout, error = _service_paystack_checkout(email, "dgs_website_service", order["quote_amount"],
-                                                  order["currency"], related_order_id=order_id)
-    if error:
-        return error
-    db_update("dgs_website_orders", {"id": order_id}, {
-        "status": "payment_pending", "updated_at": datetime.now(timezone.utc).isoformat()
-    })
-    return jsonify(ok=True, **checkout)
-
-
-@app.post("/freelance/payments/status")
-@need_user
-def freelance_service_payment_status(email, b):
-    reference = (b.get("reference") or "").strip()
-    rows = db_select("freelance_service_payments", {
-        "provider_reference": f"eq.{reference}", "payer_email": f"eq.{email}",
-        "select": "provider_reference,status,payment_type,amount,currency", "limit": 1
-    }) if reference else []
-    if not rows:
-        return jsonify(error="Payment not found."), 404
-    if rows[0]["status"] == "pending":
-        try:
-            settle_freelance_service_payment(reference)
-        except Exception:
-            app.logger.exception("Could not verify service payment status")
-    refreshed = db_select("freelance_service_payments", {
-        "provider_reference": f"eq.{reference}", "payer_email": f"eq.{email}",
-        "select": "provider_reference,status,payment_type,amount,currency", "limit": 1
-    })
-    return jsonify(payment=refreshed[0] if refreshed else rows[0])
-
-
-
-
-def _freelance_profile(email):
-    rows = db_select("freelance_profiles", {"email": f"eq.{email}", "select": "*", "limit": 1})
-    return rows[0] if rows else None
-
-
-def _freelance_job(job_id):
-    rows = db_select("freelance_jobs", {"id": f"eq.{job_id}", "select": "*", "limit": 1})
-    return rows[0] if rows else None
-
-
-def _freelance_agreement(agreement_id):
-    rows = db_select("freelance_agreements", {"id": f"eq.{agreement_id}", "select": "*", "limit": 1})
-    return rows[0] if rows else None
-
-
-@app.post("/freelance/profile/get")
-@need_user
-def freelance_profile_get(email, b):
-    return jsonify(profile=_freelance_profile(email))
-
-
-@app.post("/freelance/profile/save")
-@need_user
-def freelance_profile_save(email, b):
-    display_name = (b.get("display_name") or "").strip()[:100]
-    headline = (b.get("headline") or "").strip()[:140]
-    bio = (b.get("bio") or "").strip()[:3000]
-    skills = b.get("skills") or []
-    roles = b.get("roles") or []
-    if not display_name:
-        return jsonify(error="Enter the name you want clients to see."), 400
-    if not isinstance(skills, list) or not isinstance(roles, list):
-        return jsonify(error="Skills and roles must be lists."), 400
-    skills = [str(x).strip()[:60] for x in skills[:30] if str(x).strip()]
-    allowed_roles = {"freelancer", "client"}
-    roles = sorted(set(str(x).strip().lower() for x in roles) & allowed_roles)
-    if not roles:
-        return jsonify(error="Choose at least one role: freelancer or client."), 400
-    existing = _freelance_profile(email)
-    row = {
-        "email": email, "display_name": display_name, "headline": headline,
-        "bio": bio, "skills": skills, "portfolio_url": (b.get("portfolio_url") or "").strip()[:500],
-        "country": (b.get("country") or "Kenya").strip()[:80], "roles": roles,
-        "updated_at": datetime.now(timezone.utc).isoformat()
-    }
-    if existing:
-        db_update("freelance_profiles", {"email": email}, row)
-    else:
-        db_insert("freelance_profiles", row)
-    return jsonify(ok=True, profile=_freelance_profile(email))
-
-
-@app.post("/freelance/profiles/list")
-@need_user
-def freelance_profiles_list(email, b):
-    rows = db_select("freelance_profiles", {"profile_status": "eq.active", "select": "email,display_name,headline,bio,skills,portfolio_url,country,roles,created_at", "order": "updated_at.desc", "limit": 100})
-    return jsonify(profiles=rows)
-
-
-@app.post("/freelance/jobs/create")
-@need_user
-def freelance_job_create(email, b):
-    profile = _freelance_profile(email)
-    if not profile or "client" not in (profile.get("roles") or []):
-        return jsonify(error="Complete your profile and select the Client role before posting a job."), 403
-    title = (b.get("title") or "").strip()[:140]
-    description = (b.get("description") or "").strip()[:5000]
-    category = (b.get("category") or "Other").strip()[:80]
-    skills = b.get("skills") or []
-    try:
-        amount = round(float(b.get("budget_amount")), 2)
-    except (TypeError, ValueError):
-        amount = 0
-    currency = (b.get("budget_currency") or "KES").upper()
-    if not title or len(description) < 30 or amount <= 0 or currency not in ("KES", "USD"):
-        return jsonify(error="Provide a title, a clear description (at least 30 characters), and a valid KES or USD budget."), 400
-    if not isinstance(skills, list):
-        return jsonify(error="Skills must be a list."), 400
-    row = {
-        "client_email": email, "title": title, "description": description,
-        "category": category, "skills": [str(x).strip()[:60] for x in skills[:20] if str(x).strip()],
-        "budget_amount": amount, "budget_currency": currency,
-        "work_type": b.get("work_type") if b.get("work_type") in ("remote", "onsite", "hybrid") else "remote",
-        "location": (b.get("location") or "Remote").strip()[:120],
-        "deadline": b.get("deadline") or None, "status": "open"
-    }
-    db_insert("freelance_jobs", row)
-    created = db_select("freelance_jobs", {"client_email": f"eq.{email}", "title": f"eq.{title}", "order": "created_at.desc", "limit": 1, "select": "*"})
-    return jsonify(ok=True, job=created[0] if created else None), 201
-
-
-@app.post("/freelance/jobs/list")
-@need_user
-def freelance_jobs_list(email, b):
-    status = (b.get("status") or "open").strip()
-    params = {"select": "*", "order": "created_at.desc", "limit": 100}
-    if status in ("open", "in_progress", "completed", "cancelled", "closed"):
-        params["status"] = f"eq.{status}"
-    rows = db_select("freelance_jobs", params)
-    return jsonify(jobs=rows)
-
-
-@app.post("/freelance/jobs/mine")
-@need_user
-def freelance_jobs_mine(email, b):
-    rows = db_select("freelance_jobs", {"client_email": f"eq.{email}", "select": "*", "order": "created_at.desc", "limit": 100})
-    return jsonify(jobs=rows)
-
-
-@app.post("/freelance/applications/create")
-@need_user
-def freelance_application_create(email, b):
-    job_id = b.get("job_id")
-    job = _freelance_job(job_id) if job_id else None
-    profile = _freelance_profile(email)
-    if not job or job.get("status") != "open":
-        return jsonify(error="This job is no longer open."), 404
-    if job.get("client_email") == email:
-        return jsonify(error="You cannot apply to your own job."), 400
-    if not profile or "freelancer" not in (profile.get("roles") or []):
-        return jsonify(error="Complete your profile and select the Freelancer role before applying."), 403
-    proposal = (b.get("proposal") or "").strip()[:4000]
-    if len(proposal) < 30:
-        return jsonify(error="Write a proposal of at least 30 characters."), 400
-    existing = db_select("freelance_applications", {"job_id": f"eq.{job_id}", "freelancer_email": f"eq.{email}", "select": "id"})
-    if existing:
-        return jsonify(error="You have already applied to this job."), 409
-    db_insert("freelance_applications", {
-        "job_id": job_id, "freelancer_email": email, "proposal": proposal,
-        "proposed_amount": b.get("proposed_amount") or None,
-        "currency": job.get("budget_currency") or "KES",
-        "estimated_days": b.get("estimated_days") or None, "status": "submitted"
-    })
-    return jsonify(ok=True), 201
-
-
-@app.post("/freelance/applications/mine")
-@need_user
-def freelance_applications_mine(email, b):
-    rows = db_select("freelance_applications", {"freelancer_email": f"eq.{email}", "select": "*", "order": "created_at.desc", "limit": 100})
-    for row in rows:
-        row["job"] = _freelance_job(row["job_id"])
-    return jsonify(applications=rows)
-
-
-@app.post("/freelance/applications/for-job")
-@need_user
-def freelance_applications_for_job(email, b):
-    job = _freelance_job(b.get("job_id")) if b.get("job_id") else None
-    if not job or job.get("client_email") != email:
-        return jsonify(error="Job not found or access denied."), 404
-    rows = db_select("freelance_applications", {"job_id": f"eq.{job['id']}", "select": "*", "order": "created_at.asc", "limit": 100})
-    return jsonify(applications=rows)
-
-
-@app.post("/freelance/applications/decision")
-@need_user
-def freelance_application_decision(email, b):
-    application_id = b.get("application_id")
-    rows = db_select("freelance_applications", {"id": f"eq.{application_id}", "select": "*", "limit": 1}) if application_id else []
-    if not rows:
-        return jsonify(error="Application not found."), 404
-    application = rows[0]
-    job = _freelance_job(application["job_id"])
-    if not job or job["client_email"] != email:
-        return jsonify(error="Only the client who posted this job can decide on applications."), 403
-    decision = b.get("decision")
-    if decision not in ("shortlisted", "accepted", "rejected"):
-        return jsonify(error="Invalid application decision."), 400
-    if decision == "accepted":
-        db_update("freelance_applications", {"id": application_id}, {"status": "accepted", "updated_at": datetime.now(timezone.utc).isoformat()})
-        db_update("freelance_jobs", {"id": job["id"]}, {"status": "in_progress", "updated_at": datetime.now(timezone.utc).isoformat()})
-    else:
-        db_update("freelance_applications", {"id": application_id}, {"status": decision, "updated_at": datetime.now(timezone.utc).isoformat()})
-    return jsonify(ok=True)
-
-
-@app.post("/freelance/agreements/create")
-@need_user
-def freelance_agreement_create(email, b):
-    application_id = b.get("application_id")
-    rows = db_select("freelance_applications", {"id": f"eq.{application_id}", "select": "*", "limit": 1}) if application_id else []
-    if not rows:
-        return jsonify(error="Accepted application not found."), 404
-    application = rows[0]
-    job = _freelance_job(application["job_id"])
-    if not job or job["client_email"] != email or application["status"] != "accepted":
-        return jsonify(error="Only the client can create an agreement for an accepted application."), 403
-    try:
-        amount = round(float(b.get("agreed_amount")), 2)
-    except (TypeError, ValueError):
-        amount = 0
-    scope = (b.get("scope_summary") or "").strip()[:4000]
-    if amount <= 0 or len(scope) < 20:
-        return jsonify(error="Enter the agreed amount and a clear scope of at least 20 characters."), 400
-    existing = db_select("freelance_agreements", {"job_id": f"eq.{job['id']}", "select": "*", "limit": 1})
-    if existing:
-        return jsonify(error="An agreement already exists for this job."), 409
-    commission = round(amount * FREELANCE_COMMISSION_RATE / 100, 2)
-    net = round(amount - commission, 2)
-    db_insert("freelance_agreements", {
-        "job_id": job["id"], "client_email": email,
-        "freelancer_email": application["freelancer_email"],
-        "agreed_amount": amount, "currency": job["budget_currency"],
-        "commission_rate": FREELANCE_COMMISSION_RATE, "commission_amount": commission,
-        "freelancer_net_amount": net, "scope_summary": scope,
-        "agreed_deadline": b.get("agreed_deadline") or job.get("deadline"),
-        "status": "awaiting_confirmation", "money_handling": "direct_between_parties"
-    })
-    rows = db_select("freelance_agreements", {"job_id": f"eq.{job['id']}", "select": "*", "limit": 1})
-    return jsonify(ok=True, agreement=rows[0] if rows else None), 201
-
-
-@app.post("/freelance/agreements/list")
-@need_user
-def freelance_agreements_list(email, b):
-    rows = db_select("freelance_agreements", {"or": f"(client_email.eq.{email},freelancer_email.eq.{email})", "select": "*", "order": "created_at.desc", "limit": 100})
-    return jsonify(agreements=rows)
-
-
-@app.post("/freelance/agreements/confirm")
-@need_user
-def freelance_agreement_confirm(email, b):
-    agreement = _freelance_agreement(b.get("agreement_id")) if b.get("agreement_id") else None
-    if not agreement or email not in (agreement["client_email"], agreement["freelancer_email"]):
-        return jsonify(error="Agreement not found or access denied."), 404
-    if agreement["status"] not in ("awaiting_confirmation", "active"):
-        return jsonify(error="This agreement can no longer be confirmed."), 409
-    field = "client_confirmed_at" if email == agreement["client_email"] else "freelancer_confirmed_at"
-    db_update("freelance_agreements", {"id": agreement["id"]}, {field: datetime.now(timezone.utc).isoformat()})
-    refreshed = _freelance_agreement(agreement["id"])
-    if refreshed.get("client_confirmed_at") and refreshed.get("freelancer_confirmed_at"):
-        db_update("freelance_agreements", {"id": agreement["id"]}, {"status": "active", "updated_at": datetime.now(timezone.utc).isoformat()})
-        entries = [
-            (agreement["client_email"], "agreed_gross", agreement["agreed_amount"], "Agreed project budget; paid directly between client and freelancer."),
-            (agreement["client_email"], "platform_commission", agreement["commission_amount"], "Recorded platform commission; not collected from this agreement."),
-            (agreement["freelancer_email"], "agreed_net", agreement["freelancer_net_amount"], "Agreed freelancer amount; payment is handled directly between the parties.")
-        ]
-        for user, kind, amount, description in entries:
-            exists = db_select("freelance_ledger", {"agreement_id": f"eq.{agreement['id']}", "user_email": f"eq.{user}", "entry_type": f"eq.{kind}", "select": "id"})
-            if not exists:
-                db_insert("freelance_ledger", {"agreement_id": agreement["id"], "user_email": user, "entry_type": kind, "amount": amount, "currency": agreement["currency"], "description": description})
-    return jsonify(ok=True, agreement=_freelance_agreement(agreement["id"]))
-
-
-@app.post("/freelance/submissions/create")
-@need_user
-def freelance_submission_create(email, b):
-    agreement = _freelance_agreement(b.get("agreement_id")) if b.get("agreement_id") else None
-    if not agreement or agreement["freelancer_email"] != email or agreement["status"] != "active":
-        return jsonify(error="Only the assigned freelancer can submit work on an active agreement."), 403
-    note = (b.get("submission_note") or "").strip()[:4000]
-    url = (b.get("deliverable_url") or "").strip()[:1000]
-    if len(note) < 10:
-        return jsonify(error="Describe what you have completed."), 400
-    db_insert("freelance_submissions", {"agreement_id": agreement["id"], "submitted_by": email, "submission_note": note, "deliverable_url": url})
-    return jsonify(ok=True), 201
-
-
-@app.post("/freelance/submissions/list")
-@need_user
-def freelance_submissions_list(email, b):
-    agreement = _freelance_agreement(b.get("agreement_id")) if b.get("agreement_id") else None
-    if not agreement or email not in (agreement["client_email"], agreement["freelancer_email"]):
-        return jsonify(error="Agreement not found or access denied."), 404
-    rows = db_select("freelance_submissions", {"agreement_id": f"eq.{agreement['id']}", "select": "*", "order": "submitted_at.desc", "limit": 100})
-    return jsonify(submissions=rows)
-
-
-@app.post("/freelance/submissions/review")
-@need_user
-def freelance_submission_review(email, b):
-    rows = db_select("freelance_submissions", {"id": f"eq.{b.get('submission_id')}", "select": "*", "limit": 1}) if b.get("submission_id") else []
-    if not rows:
-        return jsonify(error="Submission not found."), 404
-    submission = rows[0]
-    agreement = _freelance_agreement(submission["agreement_id"])
-    if not agreement or agreement["client_email"] != email:
-        return jsonify(error="Only the client can review this submission."), 403
-    decision = b.get("decision")
-    if decision not in ("revision_requested", "approved"):
-        return jsonify(error="Choose revision_requested or approved."), 400
-    feedback = (b.get("feedback") or "").strip()[:3000]
-    db_update("freelance_submissions", {"id": submission["id"]}, {
-        "status": decision, "client_feedback": feedback,
-        "reviewed_at": datetime.now(timezone.utc).isoformat()
-    })
-    if decision == "approved":
-        db_update("freelance_agreements", {"id": agreement["id"]}, {"status": "completed", "updated_at": datetime.now(timezone.utc).isoformat()})
-        db_update("freelance_jobs", {"id": agreement["job_id"]}, {"status": "completed", "updated_at": datetime.now(timezone.utc).isoformat()})
-        for user, amount, description in [
-            (agreement["client_email"], agreement["agreed_amount"], "Project marked complete; payment remains directly between client and freelancer."),
-            (agreement["freelancer_email"], agreement["freelancer_net_amount"], "Project approved; this is an agreed earnings record, not cash held by the platform.")
-        ]:
-            exists = db_select("freelance_ledger", {"agreement_id": f"eq.{agreement['id']}", "user_email": f"eq.{user}", "entry_type": "eq.completion_record", "select": "id"})
-            if not exists:
-                db_insert("freelance_ledger", {"agreement_id": agreement["id"], "user_email": user, "entry_type": "completion_record", "amount": amount, "currency": agreement["currency"], "description": description})
-    return jsonify(ok=True)
-
-
-@app.post("/freelance/ledger/mine")
-@need_user
-def freelance_ledger_mine(email, b):
-    rows = db_select("freelance_ledger", {"user_email": f"eq.{email}", "select": "*", "order": "recorded_at.desc", "limit": 200})
-    totals = {}
-    for row in rows:
-        key = row.get("currency") or "KES"
-        totals[key] = round(totals.get(key, 0) + float(row.get("amount") or 0), 2)
-    return jsonify(entries=rows, recorded_totals=totals, is_cash_balance=False,
-                   notice="These are agreement records only. The platform does not hold, transfer, or withdraw this money.")
-
-
-@app.post("/freelance/workspace")
-@need_user
-def freelance_workspace(email, b):
-    profile = _freelance_profile(email)
-    jobs = db_select("freelance_jobs", {"client_email": f"eq.{email}", "select": "*", "order": "created_at.desc", "limit": 100})
-    applications = db_select("freelance_applications", {"freelancer_email": f"eq.{email}", "select": "*", "order": "created_at.desc", "limit": 100})
-    agreements = db_select("freelance_agreements", {"or": f"(client_email.eq.{email},freelancer_email.eq.{email})", "select": "*", "order": "created_at.desc", "limit": 100})
-    ledger = db_select("freelance_ledger", {"user_email": f"eq.{email}", "select": "*", "order": "recorded_at.desc", "limit": 100})
-    return jsonify(profile=profile, jobs=jobs, applications=applications, agreements=agreements,
-                   ledger=ledger, wallet_is_cash=False)
 
 RSS_FEEDS = [
     {"platform": "Remotasks",   "url": "https://www.remotasks.com/en/jobs.rss",                    "tags": "AI Jobs,Data Entry"},
@@ -3554,276 +3000,460 @@ def community_calls_signal_poll(email, b):
     return jsonify(signals=signals)
 
 
+# ═══════════════════════════════════════════════════════════════════
+#  ID VERIFICATION  (Work.co.ke-style registration gate)
+# ═══════════════════════════════════════════════════════════════════
 
-
-# ---------------- Third-party commodity marketplace ----------------
-MARKETPLACE_PROMOTER_RATE = 2.5
-MARKETPLACE_LISTING_FEE_RATE = 5.0
-MARKETPLACE_PROMOTION_FEE_RATE = 5.0
-
-
-@app.post("/marketplace/listings")
-@need_app
-def marketplace_listings():
-    rows = db_select("marketplace_listings", {
-        "status": "eq.active", "select": "id,seller_name,title,description,price_kes,payment_method,payment_instructions,external_url,created_at",
-        "order": "created_at.desc", "limit": 200
-    }) or []
-    return jsonify(listings=rows)
-
-
-@app.post("/marketplace/listing/create")
+@app.post("/verify/submit")
 @need_user
-def marketplace_listing_create(email, b):
-    title = (b.get("title") or "").strip()[:140]
-    description = (b.get("description") or "").strip()[:2000]
-    payment_method = (b.get("payment_method") or "").strip()[:40]
-    payment_instructions = (b.get("payment_instructions") or "").strip()[:1200]
-    external_url = (b.get("external_url") or "").strip()[:500]
-    try:
-        price = round(float(b.get("price_kes") or 0), 2)
-    except (TypeError, ValueError):
-        price = 0
-    allowed_methods = {"mpesa_paybill", "mpesa_till", "mpesa_phone", "bank_transfer", "website_checkout", "whatsapp", "other"}
-    if not title or len(description) < 10 or price < 1:
-        return jsonify(error="Enter a product name, a useful description and a valid KES price."), 400
-    if payment_method not in allowed_methods or not payment_instructions:
-        return jsonify(error="Choose a payment method and provide the seller's payment instructions."), 400
-    if payment_method == "website_checkout" and not external_url:
-        return jsonify(error="Add the seller's checkout URL."), 400
-    if external_url and not re.match(r"^https://", external_url, re.I):
-        return jsonify(error="External links must use HTTPS."), 400
-    users = db_select("users", {"email": f"eq.{email}", "select": "name", "limit": 1}) or []
-    seller_name = (users[0].get("name") if users else "") or email.split("@")[0]
-    listing_id = str(uuid.uuid4())
-    fee_total = round(price * 0.10, 2)
-    db_insert("marketplace_listings", {
-        "id": listing_id, "seller_email": email, "seller_name": seller_name,
-        "title": title, "description": description, "price_kes": price,
-        "payment_method": payment_method, "payment_instructions": payment_instructions,
-        "external_url": external_url, "listing_fee_amount": fee_total,
-        "listing_fee_listing_component": round(price * 0.05, 2),
-        "listing_fee_promotion_component": round(price * 0.05, 2),
-        "listing_fee_status": "pending", "status": "fee_pending"
-    })
-    return jsonify(ok=True, listing_id=listing_id, listing_fee_kes=fee_total,
-                   listing_fee_listing_component=round(price * 0.05, 2),
-                   listing_fee_promotion_component=round(price * 0.05, 2)), 201
-
-
-
-
-@app.post("/marketplace/listings/mine")
-@need_user
-def marketplace_listings_mine(email, b):
-    rows = db_select("marketplace_listings", {
-        "seller_email": f"eq.{email}", "select": "*",
-        "order": "created_at.desc", "limit": 100
-    }) or []
-    return jsonify(listings=rows)
-
-@app.post("/marketplace/promote")
-@need_user
-def marketplace_promote(email, b):
-    listing_id = (b.get("listing_id") or "").strip()
-    listings = db_select("marketplace_listings", {
-        "id": f"eq.{listing_id}", "status": "eq.active",
-        "select": "id,title,price_kes", "limit": 1
-    }) if listing_id else []
-    if not listings:
-        return jsonify(error="This commodity is not currently available for promotion."), 404
-    existing = db_select("marketplace_referral_links", {
-        "listing_id": f"eq.{listing_id}", "promoter_email": f"eq.{email}",
-        "select": "referral_code", "limit": 1
-    }) or []
+def verify_submit(email, b):
+    """User submits their National ID verification request."""
+    full_name  = (b.get("full_name")  or "").strip()[:120]
+    id_number  = (b.get("id_number")  or "").strip()[:20]
+    phone      = (b.get("phone")      or "").strip()[:20]
+    role       = (b.get("role")       or "freelancer").strip()
+    id_front   = (b.get("id_front_path")  or "").strip()[:300]
+    id_back    = (b.get("id_back_path")   or "").strip()[:300]
+    selfie     = (b.get("selfie_path")    or "").strip()[:300]
+    if not full_name or not id_number or not phone:
+        return jsonify(error="Full name, ID number and phone are required."), 400
+    existing = db_select("id_verifications", {"email": f"eq.{email}", "select": "id,status"})
     if existing:
-        return jsonify(ok=True, referral_code=existing[0]["referral_code"])
-    code = secrets.token_urlsafe(9).replace("-", "").replace("_", "")[:12].upper()
-    db_insert("marketplace_referral_links", {
-        "listing_id": listing_id, "promoter_email": email,
-        "referral_code": code, "click_count": 0, "status": "active"
+        s = existing[0].get("status", "pending")
+        if s == "approved":
+            return jsonify(ok=True, status="approved")
+        if s == "pending":
+            return jsonify(ok=True, status="pending", message="Your verification is under review.")
+        # rejected — allow resubmission
+        db_update("id_verifications", {"email": email}, {
+            "full_name": full_name, "id_number": id_number, "phone": phone,
+            "role": role, "id_front_path": id_front, "id_back_path": id_back,
+            "selfie_path": selfie, "status": "pending",
+            "admin_note": None, "submitted_ts": now(), "reviewed_ts": None
+        })
+    else:
+        db_insert("id_verifications", {
+            "id": uid(), "email": email, "full_name": full_name, "id_number": id_number,
+            "phone": phone, "role": role, "id_front_path": id_front,
+            "id_back_path": id_back, "selfie_path": selfie,
+            "status": "pending", "submitted_ts": now()
+        })
+    return jsonify(ok=True, status="pending")
+
+
+@app.post("/verify/status")
+@need_user
+def verify_status(email, b):
+    rows = db_select("id_verifications", {
+        "email": f"eq.{email}",
+        "select": "id,status,role,admin_note,submitted_ts,reviewed_ts"
     })
-    return jsonify(ok=True, referral_code=code)
+    if not rows:
+        return jsonify(status="none")
+    r = rows[0]
+    return jsonify(status=r["status"], role=r.get("role"), admin_note=r.get("admin_note"),
+                   submitted_ts=r.get("submitted_ts"))
 
 
-@app.post("/marketplace/click")
-@need_app
-def marketplace_click():
-    b = body()
-    code = (b.get("referral_code") or "").strip().upper()
-    rows = db_select("marketplace_referral_links", {
-        "referral_code": f"eq.{code}", "status": "eq.active",
-        "select": "id,click_count", "limit": 1
-    }) if code else []
+@app.post("/admin/verify/list")
+@need_admin
+def admin_verify_list(email, b):
+    status = (b.get("status") or "pending")
+    rows = db_select("id_verifications", {
+        "status": f"eq.{status}",
+        "select": "id,email,full_name,id_number,phone,role,id_front_path,id_back_path,selfie_path,status,admin_note,submitted_ts",
+        "order": "submitted_ts.asc"
+    }) or []
+    return jsonify(verifications=rows)
+
+
+@app.post("/admin/verify/review")
+@need_admin
+def admin_verify_review(email, b):
+    vid     = (b.get("id") or "").strip()
+    action  = (b.get("action") or "").strip()   # approve | reject
+    note    = (b.get("note") or "").strip()[:300]
+    if not vid or action not in ("approve", "reject"):
+        return jsonify(error="id and action (approve|reject) required."), 400
+    new_status = "approved" if action == "approve" else "rejected"
+    db_update("id_verifications", {"id": vid}, {
+        "status": new_status, "admin_note": note, "reviewed_ts": now()
+    })
+    return jsonify(ok=True, status=new_status)
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  FREELANCE TASK BOARD  (85% freelancer / 15% platform)
+# ═══════════════════════════════════════════════════════════════════
+
+@app.post("/tasks/post")
+@need_user
+def tasks_post(email, b):
+    title  = (b.get("title")       or "").strip()[:150]
+    desc   = (b.get("description") or "").strip()[:1000]
+    cat    = (b.get("category")    or "General").strip()[:60]
+    budget = int(b.get("budget_kes") or 0)
+    if not title or not desc:
+        return jsonify(error="Title and description required."), 400
+    if budget < 100:
+        return jsonify(error="Budget must be at least KES 100."), 400
+    # Verify user is approved before posting
+    ver = db_select("id_verifications", {"email": f"eq.{email}", "select": "status"})
+    if not ver or ver[0].get("status") != "approved":
+        return jsonify(error="Complete ID verification first."), 403
+    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
+    name = me[0]["name"] if me else email.split("@")[0]
+    platform_fee   = int(budget * 0.15)
+    freelancer_pay = budget - platform_fee
+    db_insert("freelance_tasks", {
+        "id": uid(), "poster_email": email, "poster_name": name,
+        "title": title, "description": desc, "category": cat,
+        "budget_kes": budget, "platform_fee": platform_fee,
+        "freelancer_pay": freelancer_pay, "status": "open", "posted_ts": now()
+    })
+    return jsonify(ok=True)
+
+
+@app.post("/tasks/list")
+def tasks_list():
+    b      = request.json or {}
+    status = b.get("status", "open")
+    cat    = b.get("category", "")
+    params = {"status": f"eq.{status}", "select": "*", "order": "posted_ts.desc", "limit": "50"}
+    if cat:
+        params["category"] = f"eq.{cat}"
+    rows = db_select("freelance_tasks", params) or []
+    return jsonify(tasks=rows)
+
+
+@app.post("/tasks/my")
+@need_user
+def tasks_my(email, b):
+    posted = db_select("freelance_tasks", {
+        "poster_email": f"eq.{email}", "select": "*", "order": "posted_ts.desc"
+    }) or []
+    assigned = db_select("freelance_tasks", {
+        "freelancer_email": f"eq.{email}", "select": "*", "order": "posted_ts.desc"
+    }) or []
+    return jsonify(posted=posted, assigned=assigned)
+
+
+@app.post("/tasks/bid")
+@need_user
+def tasks_bid(email, b):
+    task_id  = (b.get("task_id")  or "").strip()
+    proposal = (b.get("proposal") or "").strip()[:500]
+    bid_amt  = int(b.get("bid_amount_kes") or 0)
+    if not task_id or not proposal:
+        return jsonify(error="task_id and proposal required."), 400
+    task = db_select("freelance_tasks", {"id": f"eq.{task_id}", "select": "id,poster_email,status"})
+    if not task:
+        return jsonify(error="Task not found."), 404
+    if task[0]["poster_email"] == email:
+        return jsonify(error="Cannot bid on your own task."), 400
+    if task[0]["status"] != "open":
+        return jsonify(error="Task is no longer open."), 400
+    ver = db_select("id_verifications", {"email": f"eq.{email}", "select": "status"})
+    if not ver or ver[0].get("status") != "approved":
+        return jsonify(error="Complete ID verification first."), 403
+    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
+    name = me[0]["name"] if me else email.split("@")[0]
+    existing = db_select("task_bids", {"task_id": f"eq.{task_id}", "bidder_email": f"eq.{email}", "select": "id"})
+    if existing:
+        return jsonify(ok=True, already=True)
+    db_insert("task_bids", {
+        "id": uid(), "task_id": task_id, "bidder_email": email,
+        "bidder_name": name, "proposal": proposal,
+        "bid_amount_kes": bid_amt, "status": "pending", "ts": now()
+    })
+    return jsonify(ok=True)
+
+
+@app.post("/tasks/bids")
+@need_user
+def tasks_bids(email, b):
+    """List bids for a task (task poster only)."""
+    task_id = (b.get("task_id") or "").strip()
+    task = db_select("freelance_tasks", {"id": f"eq.{task_id}", "select": "id,poster_email"})
+    if not task or task[0]["poster_email"] != email:
+        return jsonify(error="Not your task."), 403
+    bids = db_select("task_bids", {"task_id": f"eq.{task_id}", "select": "*", "order": "ts.asc"}) or []
+    return jsonify(bids=bids)
+
+
+@app.post("/tasks/accept_bid")
+@need_user
+def tasks_accept_bid(email, b):
+    bid_id = (b.get("bid_id") or "").strip()
+    bid = db_select("task_bids", {"id": f"eq.{bid_id}", "select": "*"})
+    if not bid:
+        return jsonify(error="Bid not found."), 404
+    bid = bid[0]
+    task = db_select("freelance_tasks", {"id": f"eq.{bid['task_id']}", "select": "*"})
+    if not task or task[0]["poster_email"] != email:
+        return jsonify(error="Not your task."), 403
+    db_update("task_bids",         {"id": bid_id},         {"status": "accepted"})
+    db_update("task_bids",         {"task_id": f"eq.{bid['task_id']}", "id": f"neq.{bid_id}"}, {"status": "rejected"})
+    db_update("freelance_tasks",   {"id": bid["task_id"]}, {
+        "status": "assigned", "freelancer_email": bid["bidder_email"],
+        "freelancer_name": bid["bidder_name"], "assigned_ts": now()
+    })
+    return jsonify(ok=True)
+
+
+@app.post("/tasks/complete")
+@need_user
+def tasks_complete(email, b):
+    """Freelancer marks task complete; triggers commission recording."""
+    task_id = (b.get("task_id") or "").strip()
+    notes   = (b.get("delivery_notes") or "").strip()[:500]
+    task = db_select("freelance_tasks", {"id": f"eq.{task_id}", "select": "*"})
+    if not task:
+        return jsonify(error="Task not found."), 404
+    t = task[0]
+    if t.get("freelancer_email") != email:
+        return jsonify(error="You are not the assigned freelancer."), 403
+    db_update("freelance_tasks", {"id": task_id}, {
+        "status": "in_review", "delivery_notes": notes, "completed_ts": now()
+    })
+    # Record sale in ledger (pending — admin/poster confirms)
+    import datetime as _dt
+    week_num = _dt.datetime.utcnow().strftime("%Y-%W")
+    db_insert("task_sales", {
+        "id": uid(), "sale_type": "freelance", "task_id": task_id,
+        "product_title": t["title"],
+        "buyer_email": t["poster_email"], "seller_email": email,
+        "amount_kes": t["budget_kes"], "platform_cut": t["platform_fee"],
+        "seller_cut": t["freelancer_pay"], "promoter_cut": 0,
+        "status": "pending", "payout_week": week_num, "ts": now()
+    })
+    return jsonify(ok=True)
+
+
+@app.post("/tasks/approve_completion")
+@need_user
+def tasks_approve_completion(email, b):
+    """Poster approves completed task — marks sale as verified."""
+    task_id = (b.get("task_id") or "").strip()
+    task = db_select("freelance_tasks", {"id": f"eq.{task_id}", "select": "*"})
+    if not task or task[0]["poster_email"] != email:
+        return jsonify(error="Not your task."), 403
+    db_update("freelance_tasks", {"id": task_id}, {"status": "completed"})
+    db_update("task_sales", {"task_id": f"eq.{task_id}"}, {"status": "verified"})
+    return jsonify(ok=True)
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  AFFILIATE REF LINKS  (?ref=USERNAME tracking)
+# ═══════════════════════════════════════════════════════════════════
+
+@app.post("/affiliate/ref/register")
+@need_user
+def affiliate_ref_register(email, b):
+    """Create or fetch a ref link for a product. Returns the unique ref_username."""
+    product_id = (b.get("product_id") or "").strip()
+    if not product_id:
+        return jsonify(error="product_id required."), 400
+    me = db_select("users", {"email": f"eq.{email}", "select": "name,username"})
+    username = (me[0].get("username") or me[0].get("name") or email.split("@")[0]).replace(" ", "").lower() if me else email.split("@")[0]
+    existing = db_select("affiliate_ref_links", {
+        "product_id": f"eq.{product_id}", "promoter_email": f"eq.{email}",
+        "select": "id,ref_username,clicks,sales_count,total_earned,pending_payout"
+    })
+    if existing:
+        return jsonify(ok=True, **existing[0])
+    db_insert("affiliate_ref_links", {
+        "id": uid(), "product_id": product_id, "promoter_email": email,
+        "ref_username": username, "clicks": 0, "sales_count": 0,
+        "total_earned": 0, "pending_payout": 0, "paid_out": 0,
+        "created_ts": now()
+    })
+    rows = db_select("affiliate_ref_links", {
+        "product_id": f"eq.{product_id}", "promoter_email": f"eq.{email}",
+        "select": "id,ref_username,clicks,sales_count,total_earned,pending_payout"
+    })
+    return jsonify(ok=True, **(rows[0] if rows else {"ref_username": username}))
+
+
+@app.post("/affiliate/ref/click")
+def affiliate_ref_click():
+    """Record a click on a ref link. Called client-side when ?ref= param detected."""
+    b          = request.json or {}
+    product_id = (b.get("product_id") or "").strip()
+    ref        = (b.get("ref") or "").strip().lower()
+    if not product_id or not ref:
+        return jsonify(ok=False), 200
+    rows = db_select("affiliate_ref_links", {
+        "product_id": f"eq.{product_id}", "ref_username": f"eq.{ref}", "select": "id,clicks"
+    })
     if rows:
-        db_update("marketplace_referral_links", {"id": rows[0]["id"]},
-                  {"click_count": int(rows[0].get("click_count") or 0) + 1})
+        db_update("affiliate_ref_links", {"id": rows[0]["id"]}, {"clicks": rows[0]["clicks"] + 1})
     return jsonify(ok=True)
 
 
-@app.post("/marketplace/order/create")
-@need_user
-def marketplace_order_create(email, b):
-    listing_id = (b.get("listing_id") or "").strip()
-    buyer_phone = (b.get("buyer_phone") or "").strip()[:40]
-    referral_code = (b.get("referral_code") or "").strip().upper()
-    listings = db_select("marketplace_listings", {
-        "id": f"eq.{listing_id}", "status": "eq.active",
-        "select": "id,seller_email,title,price_kes", "limit": 1
-    }) if listing_id else []
-    if not listings:
-        return jsonify(error="This commodity is not available."), 404
-    listing = listings[0]
-    promoter_email = None
-    if referral_code:
-        refs = db_select("marketplace_referral_links", {
-            "listing_id": f"eq.{listing_id}", "referral_code": f"eq.{referral_code}",
-            "status": "eq.active", "select": "promoter_email", "limit": 1
-        }) or []
-        if refs:
-            promoter_email = refs[0]["promoter_email"]
-    order_reference = "MKT-" + secrets.token_hex(6).upper()
-    order_id = str(uuid.uuid4())
-    db_insert("marketplace_orders", {
-        "id": order_id, "order_reference": order_reference,
-        "listing_id": listing_id, "seller_email": listing["seller_email"],
-        "customer_email": email, "buyer_phone": buyer_phone,
-        "promoter_email": promoter_email, "referral_code": referral_code if promoter_email else None,
-        "amount_kes": listing["price_kes"], "status": "awaiting_payment"
-    })
-    return jsonify(ok=True, order_reference=order_reference, amount_kes=listing["price_kes"],
-                   seller_email=listing["seller_email"], promoter_attributed=bool(promoter_email)), 201
+@app.post("/affiliate/ref/sale")
+def affiliate_ref_sale():
+    """Record a completed sale through a ref link. Updates earnings ledger."""
+    b          = request.json or {}
+    product_id = (b.get("product_id") or "").strip()
+    ref        = (b.get("ref") or "").strip().lower()
+    amount_kes = int(b.get("amount_kes") or 0)
+    buyer      = (b.get("buyer_email") or "").strip().lower()
+    if not product_id or not amount_kes:
+        return jsonify(error="product_id and amount_kes required."), 400
 
+    prod = db_select("affiliate_products", {"id": f"eq.{product_id}", "select": "id,owner_email,title,price_kes"})
+    if not prod:
+        return jsonify(error="Product not found."), 404
+    p = prod[0]
 
-@app.post("/marketplace/orders/mine")
-@need_user
-def marketplace_orders_mine(email, b):
-    params = {"select": "id,order_reference,listing_id,customer_email,buyer_phone,promoter_email,referral_code,amount_kes,status,seller_transaction_reference,created_at,seller_confirmed_at",
-              "order": "created_at.desc", "limit": 200}
-    params["seller_email"] = f"eq.{email}"
-    rows = db_select("marketplace_orders", params) or []
-    return jsonify(orders=rows)
+    import datetime as _dt
+    week_num = _dt.datetime.utcnow().strftime("%Y-%W")
 
-
-@app.post("/marketplace/order/seller-confirm")
-@need_user
-def marketplace_order_seller_confirm(email, b):
-    order_id = (b.get("order_id") or "").strip()
-    transaction_reference = (b.get("transaction_reference") or "").strip()[:120]
-    rows = db_select("marketplace_orders", {
-        "id": f"eq.{order_id}", "seller_email": f"eq.{email}",
-        "select": "id,status,amount_kes", "limit": 1
-    }) if order_id else []
-    if not rows:
-        return jsonify(error="Order not found or you are not its seller."), 404
-    if rows[0]["status"] != "awaiting_payment":
-        return jsonify(error="This order is not awaiting seller confirmation."), 409
-    if len(transaction_reference) < 4:
-        return jsonify(error="Enter the payment transaction reference."), 400
-    db_update("marketplace_orders", {"id": order_id, "seller_email": email}, {
-        "status": "seller_confirmed", "seller_transaction_reference": transaction_reference,
-        "seller_confirmed_at": datetime.now(timezone.utc).isoformat()
-    })
-    return jsonify(ok=True, message="Seller confirmation recorded. The sale is awaiting DGS verification.")
-
-
-@app.post("/admin/marketplace/overview")
-@need_admin
-def admin_marketplace_overview(email, b):
-    listings = db_select("marketplace_listings", {
-        "select": "*", "order": "created_at.desc", "limit": 200
-    }) or []
-    orders = db_select("marketplace_orders", {
-        "select": "*", "order": "created_at.desc", "limit": 300
-    }) or []
-    commissions = db_select("marketplace_commissions", {
-        "select": "*", "order": "created_at.desc", "limit": 500
-    }) or []
-    return jsonify(listings=listings, orders=orders, commissions=commissions)
-
-
-@app.post("/admin/marketplace/listing/activate")
-@need_admin
-def admin_marketplace_listing_activate(email, b):
-    listing_id = (b.get("listing_id") or "").strip()
-    fee_reference = (b.get("fee_reference") or "").strip()[:120]
-    rows = db_select("marketplace_listings", {
-        "id": f"eq.{listing_id}", "listing_fee_status": "eq.pending",
-        "select": "id", "limit": 1
-    }) if listing_id else []
-    if not rows:
-        return jsonify(error="Pending listing fee not found."), 404
-    if len(fee_reference) < 4:
-        return jsonify(error="Enter the DGS fee payment reference before activating."), 400
-    db_update("marketplace_listings", {"id": listing_id}, {
-        "listing_fee_status": "paid", "listing_fee_reference": fee_reference,
-        "listing_fee_paid_at": datetime.now(timezone.utc).isoformat(),
-        "status": "active"
-    })
-    return jsonify(ok=True)
-
-
-@app.post("/admin/marketplace/order/verify")
-@need_admin
-def admin_marketplace_order_verify(email, b):
-    order_id = (b.get("order_id") or "").strip()
-    rows = db_select("marketplace_orders", {
-        "id": f"eq.{order_id}", "status": "eq.seller_confirmed",
-        "select": "*", "limit": 1
-    }) if order_id else []
-    if not rows:
-        return jsonify(error="Seller-confirmed order not found."), 404
-    order = rows[0]
-    if order.get("promoter_email"):
-        existing = db_select("marketplace_commissions", {
-            "order_id": f"eq.{order_id}", "select": "id", "limit": 1
-        }) or []
-        if not existing:
-            commission_amount = round(float(order["amount_kes"]) * MARKETPLACE_PROMOTER_RATE / 100, 2)
-            db_insert("marketplace_commissions", {
-                "order_id": order_id, "listing_id": order["listing_id"],
-                "promoter_email": order["promoter_email"], "sale_amount_kes": order["amount_kes"],
-                "commission_rate": MARKETPLACE_PROMOTER_RATE,
-                "commission_amount_kes": commission_amount, "status": "pending"
+    # Determine splits based on whether we have a ref link
+    if ref:
+        ref_row = db_select("affiliate_ref_links", {
+            "product_id": f"eq.{product_id}", "ref_username": f"eq.{ref}", "select": "*"
+        })
+        if ref_row:
+            rr = ref_row[0]
+            # Own product promoted via promoter: promoter 10%, owner 90%
+            is_own = (rr["promoter_email"] == p["owner_email"])
+            if is_own:
+                promoter_cut = int(amount_kes * 0.10)
+                platform_cut = 0
+                seller_cut   = amount_kes - promoter_cut
+            else:
+                # Third party product: 50/50 of 10% promo fee
+                promo_fee    = int(amount_kes * 0.10)
+                promoter_cut = promo_fee // 2
+                platform_cut = promo_fee - promoter_cut
+                seller_cut   = amount_kes - promo_fee
+            # Record sale
+            db_insert("task_sales", {
+                "id": uid(), "sale_type": "affiliate", "product_id": product_id,
+                "product_title": p["title"], "buyer_email": buyer,
+                "seller_email": p["owner_email"], "promoter_email": rr["promoter_email"],
+                "ref_username": ref, "amount_kes": amount_kes,
+                "platform_cut": platform_cut, "seller_cut": seller_cut,
+                "promoter_cut": promoter_cut, "status": "verified",
+                "payout_week": week_num, "ts": now()
             })
-    db_update("marketplace_orders", {"id": order_id, "status": "seller_confirmed"}, {
-        "status": "verified", "verified_by": email,
-        "verified_at": datetime.now(timezone.utc).isoformat()
-    })
-    return jsonify(ok=True, commission_created=bool(order.get("promoter_email")))
-
-
-@app.post("/marketplace/wallet")
-@need_user
-def marketplace_wallet(email, b):
-    rows = db_select("marketplace_commissions", {
-        "promoter_email": f"eq.{email}", "select": "*",
-        "order": "created_at.desc", "limit": 300
-    }) or []
-    pending = round(sum(float(r.get("commission_amount_kes") or 0) for r in rows if r.get("status") == "pending"), 2)
-    paid = round(sum(float(r.get("commission_amount_kes") or 0) for r in rows if r.get("status") == "paid"), 2)
-    return jsonify(commissions=rows, pending_kes=pending, paid_kes=paid)
-
-
-@app.post("/admin/marketplace/commission/settle")
-@need_admin
-def admin_marketplace_commission_settle(email, b):
-    commission_id = (b.get("commission_id") or "").strip()
-    payment_reference = (b.get("payment_reference") or "").strip()[:120]
-    rows = db_select("marketplace_commissions", {
-        "id": f"eq.{commission_id}", "status": "eq.pending",
-        "select": "id", "limit": 1
-    }) if commission_id else []
-    if not rows:
-        return jsonify(error="Pending commission not found."), 404
-    if len(payment_reference) < 4:
-        return jsonify(error="Enter the manual payment reference."), 400
-    db_update("marketplace_commissions", {"id": commission_id, "status": "pending"}, {
-        "status": "paid", "payment_reference": payment_reference,
-        "paid_by": email, "paid_at": datetime.now(timezone.utc).isoformat()
-    })
+            # Update ref link stats
+            db_update("affiliate_ref_links", {"id": rr["id"]}, {
+                "sales_count":   rr["sales_count"] + 1,
+                "total_earned":  rr["total_earned"] + promoter_cut,
+                "pending_payout": rr["pending_payout"] + promoter_cut
+            })
+        # No ref row found — treat as direct
+    else:
+        # Direct sale: platform keeps 10%
+        platform_cut = int(amount_kes * 0.10)
+        seller_cut   = amount_kes - platform_cut
+        db_insert("task_sales", {
+            "id": uid(), "sale_type": "direct", "product_id": product_id,
+            "product_title": p["title"], "buyer_email": buyer,
+            "seller_email": p["owner_email"], "promoter_email": None, "ref_username": None,
+            "amount_kes": amount_kes, "platform_cut": platform_cut,
+            "seller_cut": seller_cut, "promoter_cut": 0,
+            "status": "verified", "payout_week": week_num, "ts": now()
+        })
     return jsonify(ok=True)
 
+
+@app.post("/affiliate/ref/my_links")
+@need_user
+def affiliate_ref_my_links(email, b):
+    """Promoter dashboard: list all ref links with earnings."""
+    rows = db_select("affiliate_ref_links", {
+        "promoter_email": f"eq.{email}",
+        "select": "id,product_id,ref_username,clicks,sales_count,total_earned,pending_payout,paid_out,created_ts",
+        "order": "created_ts.desc"
+    }) or []
+    # Enrich with product title
+    result = []
+    for r in rows:
+        prod = db_select("affiliate_products", {"id": f"eq.{r['product_id']}", "select": "title,price_kes"})
+        r["product_title"] = prod[0]["title"] if prod else r["product_id"]
+        r["product_price"] = prod[0]["price_kes"] if prod else 0
+        result.append(r)
+    return jsonify(links=result)
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  EARNINGS DASHBOARD  (seller + promoter)
+# ═══════════════════════════════════════════════════════════════════
+
+@app.post("/earnings/my")
+@need_user
+def earnings_my(email, b):
+    """Return all sales where this person is seller OR promoter."""
+    as_seller = db_select("task_sales", {
+        "seller_email": f"eq.{email}",
+        "select": "id,sale_type,product_title,amount_kes,seller_cut,status,payout_week,ts",
+        "order": "ts.desc"
+    }) or []
+    as_promoter = db_select("task_sales", {
+        "promoter_email": f"eq.{email}",
+        "select": "id,sale_type,product_title,amount_kes,promoter_cut,ref_username,status,payout_week,ts",
+        "order": "ts.desc"
+    }) or []
+    pending_seller   = sum(r["seller_cut"]   for r in as_seller   if r["status"] == "verified")
+    pending_promoter = sum(r["promoter_cut"] for r in as_promoter if r["status"] == "verified")
+    paid_seller      = sum(r["seller_cut"]   for r in as_seller   if r["status"] == "paid")
+    paid_promoter    = sum(r["promoter_cut"] for r in as_promoter if r["status"] == "paid")
+    return jsonify(
+        as_seller=as_seller, as_promoter=as_promoter,
+        pending_seller=pending_seller, pending_promoter=pending_promoter,
+        paid_seller=paid_seller, paid_promoter=paid_promoter
+    )
+
+
+@app.post("/admin/earnings/summary")
+@need_admin
+def admin_earnings_summary(email, b):
+    """Admin: all sales, platform cuts, payout queue."""
+    week = (b.get("week") or "").strip()
+    params = {"select": "*", "order": "ts.desc", "limit": "200"}
+    if week:
+        params["payout_week"] = f"eq.{week}"
+    sales = db_select("task_sales", params) or []
+    total_platform = sum(r["platform_cut"] for r in sales)
+    total_sellers  = sum(r["seller_cut"]   for r in sales)
+    total_promoters= sum(r["promoter_cut"] for r in sales)
+    pending_payout = [r for r in sales if r["status"] == "verified"]
+    return jsonify(
+        sales=sales, total_platform=total_platform,
+        total_sellers=total_sellers, total_promoters=total_promoters,
+        pending_payout=pending_payout
+    )
+
+
+@app.post("/admin/earnings/mark_paid")
+@need_admin
+def admin_mark_paid(email, b):
+    """Mark a list of sale IDs as paid (after M-Pesa disbursement)."""
+    ids = b.get("ids") or []
+    if not isinstance(ids, list) or not ids:
+        return jsonify(error="ids (list) required."), 400
+    for sid in ids[:100]:
+        db_update("task_sales", {"id": sid}, {"status": "paid"})
+        # Update ref link paid_out counter
+        rows = db_select("task_sales", {"id": f"eq.{sid}", "select": "promoter_email,product_id,promoter_cut"})
+        if rows and rows[0].get("promoter_email") and rows[0].get("promoter_cut"):
+            rl = db_select("affiliate_ref_links", {
+                "product_id": f"eq.{rows[0]['product_id']}",
+                "promoter_email": f"eq.{rows[0]['promoter_email']}",
+                "select": "id,pending_payout,paid_out"
+            })
+            if rl:
+                r = rl[0]
+                new_pending = max(0, r["pending_payout"] - rows[0]["promoter_cut"])
+                new_paid    = r["paid_out"] + rows[0]["promoter_cut"]
+                db_update("affiliate_ref_links", {"id": r["id"]}, {
+                    "pending_payout": new_pending, "paid_out": new_paid
+                })
+    return jsonify(ok=True, marked=len(ids))
 
 
 # ═══════════════════════════════════════════════════════════════════
