@@ -217,67 +217,182 @@ def devremotely_items(payload):
 
 
 def curated_opportunities():
-    """Manually reviewed opportunities with source, location and eligibility labels."""
+    """Manually reviewed opportunities; exact source links are deduplicated against the jobs table."""
     return [
         dict(
-            title="Multilingual Audio Quality Rater — Fuzu Atlas",
+            title="Multilingual Audio Quality Raters (Freelance) — Fuzu Atlas",
             description=(
-                "Remote freelance audio-quality rating project listed on Fuzu for Kenya. "
-                "Applicants need English plus at least one of German, French, Arabic or Spanish, "
-                "a computer, reliable internet and suitable audio equipment. The listing includes "
-                "a short unpaid qualification task. Pay and payout method are not stated in the "
-                "listing; confirm both with Fuzu before accepting work. Deadline: 21 November 2026. "
-                "Review the original listing for full requirements and eligibility."
+                "Remote freelance project open to applicants in Kenya. Evaluate AI-translated audio "
+                "for translation accuracy, clarity and naturalness. Requires English plus German, "
+                "French, Arabic or Spanish, a computer, reliable internet and audio-listening equipment. "
+                "A 20-minute unpaid pre-qualification assessment is required. Compensation is per "
+                "quality-approved task; rates are communicated before engagement. Apply by 21 Nov 2026. "
+                "Check Fuzu's platform eligibility terms before applying."
             ),
             link="https://www.fuzu.com/kenya/jobs/multilingual-audio-quality-raters-freelance-fuzu-atlas",
             platform="Fuzu Atlas",
-            tags=(
-                "Freelance, Remote, Kenya, AI Jobs, Audio Quality, "
-                "Languages: English + German/French/Arabic/Spanish, "
-                "Age eligibility: 18+ per platform terms, Deadline: 21 Nov 2026"
-            ),
-            pay="Not disclosed",
+            tags="Freelance, Remote, Kenya, AI Jobs, Audio Quality, Deadline: 21 Nov 2026, Age eligibility: 18+ platform terms",
+            pay="Rate disclosed to shortlisted applicants",
         ),
         dict(
-            title="Photo Collection Contributor — Fuzu Atlas",
+            title="Photo Collection Contributor (Paid AI Project) — Fuzu Atlas",
             description=(
-                "Remote photo-collection contribution project listed on Fuzu for Kenya. "
-                "Requires a smartphone and submission of 24 personal photos; payment depends "
-                "on accepted submissions, with at least 11 photos required for payment. "
-                "The listing advertises up to approximately KSh 900. Confirm the current "
-                "submission rules and payout method on the original listing. "
-                "Deadline: 24 November 2026."
+                "Remote short-term photo collection project open to Kenya residents aged 18+. "
+                "Requires a smartphone and 24 personal photos; at least 11 accepted photos are "
+                "needed to qualify for payment. Advertised compensation is up to approximately "
+                "KES 900, depending on accepted photos, plus referral rewards. Review the image "
+                "collection and data-use consent terms carefully. Apply by 24 Nov 2026."
             ),
             link="https://www.fuzu.com/kenya/jobs/photo-collection-contributor-paid-ai-project-fuzu-atlas",
             platform="Fuzu Atlas",
-            tags=(
-                "Freelance, Remote, Kenya, AI Jobs, Photo Collection, "
-                "Smartphone Required, Age eligibility: 18+ per platform terms, "
-                "Deadline: 24 Nov 2026"
-            ),
-            pay="Up to approx. KSh 900; acceptance-based",
+            tags="Freelance, Remote, Kenya, AI Jobs, Photo Collection, Deadline: 24 Nov 2026, Age eligibility: 18+",
+            pay="Up to approx. KES 900; acceptance-based",
         ),
         dict(
-            title="Computer Activity Data Contributor — Loggy3 (18+)",
+            title="Computer Activity Data Contributor — Loggy3",
             description=(
-                "Loggy3 is a computer-activity data contribution platform. Its official page "
-                "states that participation is limited to people over 18 in Kenya, the "
-                "Philippines, India and Pakistan. It supports Windows 10/11 and macOS. "
-                "The app records screen activity, computer inputs and metadata; review its "
-                "privacy notice carefully before deciding whether to participate. "
-                "Earnings vary by activity and tier and are not guaranteed."
+                "Computer-activity data contribution platform. The official site lists Kenya among "
+                "supported countries and states that participation is limited to people over 18. "
+                "The application records computer activity and related metadata; review the privacy "
+                "and data-use terms before deciding whether to participate. Earnings vary and are "
+                "not guaranteed. This is a platform opportunity, not a conventional salaried vacancy."
             ),
             link="https://loggy3.com/",
-            platform="Loggy3 (official platform listing)",
-            tags=(
-                "Freelance, AI Jobs, Data Contribution, Remote, 18+ ONLY, "
-                "Eligible countries: Kenya; Philippines; India; Pakistan, "
-                "Age eligibility: Over 18 required"
-            ),
+            platform="Loggy3",
+            tags="Freelance, Remote, AI Jobs, Data Contribution, Kenya, Age eligibility: Over 18 required, Platform opportunity",
             pay="Variable; not guaranteed",
         ),
+        dict(
+            title="Type 20 Handwritten Pages into Word — WorkKE",
+            description=(
+                "One-time freelance typing task: accurately transcribe 20 handwritten pages into "
+                "a clean, well-formatted Microsoft Word document. Client supplies scans or clear "
+                "photos. Keep communication and payment on WorkKE escrow. Deadline: 19 Nov 2026."
+            ),
+            link="https://www.workke.co.ke/job/327a03f2-3804-4e45-97e5-04dfad44c5ff",
+            platform="WorkKE",
+            tags="Freelance, Kenya, Writing, Data Entry, Typing, Microsoft Word, Deadline: 19 Nov 2026",
+            pay="KES 4,300",
+        ),
+        dict(
+            title="Create a Marketing Plan for My Brand — WorkKE",
+            description=(
+                "One-time freelance marketing project. Prepare a practical brand marketing plan, "
+                "recommend suitable channels and activities, and provide guidance for implementation. "
+                "Agree scope and timeline with the client; keep communication and payment on WorkKE. "
+                "Deadline: 27 Nov 2026."
+            ),
+            link="https://www.workke.co.ke/job/0108026c-54bc-40dd-b0d6-0de9decc714b",
+            platform="WorkKE",
+            tags="Freelance, Kenya, Marketing, Social Media Marketing, Brand Promotion, Deadline: 27 Nov 2026",
+            pay="KES 5,800",
+        ),
+        dict(
+            title="Type 20 Handwritten Pages into a Word Document — WorkKE",
+            description=(
+                "Urgent one-time typing task for 20 pages of handwritten messages. Deliver a "
+                "faithful Word transcription with all lines included and a neat readable layout. "
+                "Keep the material private and communicate and receive payment through WorkKE. "
+                "Deadline: 15 Nov 2026."
+            ),
+            link="https://www.workke.co.ke/job/0b838e2a-0622-4808-8656-ec6d66d0b020",
+            platform="WorkKE",
+            tags="Freelance, Kenya, Data Entry, Typing, Microsoft Word, Urgent, Deadline: 15 Nov 2026",
+            pay="KES 20,000",
+        ),
+        dict(
+            title="Odoo Expert for Ecommerce Website — WorkKE",
+            description=(
+                "One-time freelance Odoo ecommerce project. Set up or customize an Odoo online "
+                "store, configure products, categories and payment methods, and ensure responsive "
+                "usability. Client asks for relevant portfolio and estimated timeline. Remote work "
+                "or location preferences can be discussed. Deadline: 12 Dec 2026."
+            ),
+            link="https://www.workke.co.ke/job/330ce79c-d5d5-424e-9748-91f8512fe445",
+            platform="WorkKE",
+            tags="Freelance, Remote possible, Kenya, Tech, Odoo, Ecommerce, Web Development, Deadline: 12 Dec 2026",
+            pay="KES 20,000",
+        ),
+        dict(
+            title="Bulk Document Typing — WorkKE",
+            description=(
+                "Freelance transcription and document-formatting project for approximately 250 "
+                "handwritten pages. Deliver a Word document and Google Docs link, preserve original "
+                "formatting, proofread the text and maintain confidentiality. Deadline: 10 Dec 2026."
+            ),
+            link="https://www.workke.co.ke/job/019c761d-5805-443d-b501-9afeb24bd75d",
+            platform="WorkKE",
+            tags="Freelance, Kenya, Data Entry, Typing, Microsoft Word, Google Docs, Deadline: 10 Dec 2026",
+            pay="KES 5,000",
+        ),
+        dict(
+            title="Remote Graphic Designer (Amazon, Packaging & Brand Creative) — WorkKE",
+            description=(
+                "Remote full-time design role for commercial Amazon and ecommerce creative, "
+                "packaging, print, social media and brand systems. Requires a strong portfolio, "
+                "advanced Photoshop and Illustrator, and existing use of AI design tools. "
+                "Advertised pay is US$600–900 per month; paid trial is US$150 per week for 2–4 weeks. "
+                "Deadline: 6 Dec 2026. The listing says this is a long-term role, not a side gig."
+            ),
+            link="https://www.workke.co.ke/job/6d7940ec-a714-4855-9a9a-a60d7bc227b2",
+            platform="WorkKE",
+            tags="Remote, Kenya, Design, Graphic Design, Full-time, Deadline: 6 Dec 2026",
+            pay="US$600–900/month; paid trial US$150/week",
+        ),
+        dict(
+            title="Build a Responsive Ecommerce Website — WorkKE",
+            description=(
+                "Freelance web-development project to build a responsive ecommerce site with "
+                "product listings, product pages, shopping cart, checkout, a Kenyan payment option "
+                "such as M-Pesa or cards, and an admin area for product management. Requires a "
+                "portfolio and experience with frontend development and payment integration. "
+                "Deadline: 15 Dec 2026."
+            ),
+            link="https://www.workke.co.ke/job/de99cd86-fe69-4f00-a0b7-2d9cca990058",
+            platform="WorkKE",
+            tags="Freelance, Kenya, Remote possible, Tech, Web Development, Ecommerce, Payments, Deadline: 15 Dec 2026",
+            pay="KES 30,000",
+        ),
+        dict(
+            title="Online Chatter / Sales Professional — WorkKE",
+            description=(
+                "Online sales support opportunity with a team. The listing asks for reliable "
+                "electricity, internet access and very good spoken English; no previous experience "
+                "is stated as required. Confirm working hours, exact duties and payment milestones "
+                "with the client through WorkKE before accepting. Deadline: 1 Dec 2026."
+            ),
+            link="https://www.workke.co.ke/job/d67d6c34-cc4b-4f07-af46-ac0d5b3e27ae",
+            platform="WorkKE",
+            tags="Freelance, Remote, Kenya, Online Sales, Customer Support, Deadline: 1 Dec 2026",
+            pay="KES 3,000",
+        ),
+        dict(
+            title="Tech Engineer for Game Design — WorkKE",
+            description=(
+                "Freelance software engineering project to help design and build a mobile game. "
+                "The client asks for evidence of a previously built game, interactive graphics and "
+                "design capability, troubleshooting and IT support. Work is described as ongoing "
+                "after an initial performance stage. Deadline: 23 Nov 2026."
+            ),
+            link="https://www.workke.co.ke/job/afc78754-3c61-469c-8169-5a54f65de145",
+            platform="WorkKE",
+            tags="Freelance, Kenya, Tech, Game Development, Software Engineering, UI/UX, Deadline: 23 Nov 2026",
+            pay="KES 10,000",
+        ),
+        dict(
+            title="Social Media Content Writer for Small Business — WorkKE",
+            description=(
+                "One-time freelance content package: 10 social captions, 10 content ideas, "
+                "five short-form video concepts with hooks and calls to action, plus hashtags and "
+                "keywords. Deliver in Google Docs or Word with one revision. Strong English and "
+                "social content skills required. Deadline: 19 Sep 2027."
+            ),
+            link="https://www.workke.co.ke/job/564b8578-c5cb-49e4-8b4e-4d4e5edb115b",
+            platform="WorkKE",
+            tags="Freelance, Kenya, Writing, Social Media, Content Creation, Canva, Deadline: 19 Sep 2027",
+            pay="KES 2,500",
+        ),
     ]
-
 
 def _download_source(source, url, kind, tags=""):
     """Fetch and parse one source; a bad source never blocks the others."""
