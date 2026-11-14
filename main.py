@@ -1225,7 +1225,8 @@ def pay_card(email, b):
         return jsonify(error="Could not reach the card service. Please try again."), 502
     if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
         app.logger.error("Paystack rejected: %s", data)
-        return jsonify(error="The card payment could not start. Please try again."), 502
+        ps_msg = data.get("message") or str(data)
+        return jsonify(error=f"Paystack: {ps_msg}"), 502
     db_insert("payments", {"checkout_id": ref, "phone": "card-usd" if cur == "USD" else "card", "skill": skill, "amount": int(base_price),
                            "status": "pending", "created_ts": now(), "email": email})
     return jsonify(checkout_id=ref, url=data["data"]["authorization_url"], currency=cur)
