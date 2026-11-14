@@ -3344,10 +3344,17 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
         ss.comm_feed_cache_filter = feed_filter
     feed_offset = int(ss.get("comm_feed_offset", 0))
     # Reuse the in-session feed after likes/comments instead of refetching every post.
-    # Full refreshes happen when the feed/filter changes or older posts are requested.
+    # Keep the fetched page size separately because page_posts is unavailable on
+    # the cache-reuse path (for example, immediately after liking a post).
     if ss.get("comm_skip_feed_fetch") and ss.get("comm_posts_cache"):
         ss.comm_skip_feed_fetch = False
         posts = ss.comm_posts_cache
+        page_count = int(
+            ss.get(
+                "comm_page_post_count",
+                min(30, max(0, len(posts) - feed_offset)),
+            )
+        )
     else:
         _feed_payload = {"limit": 30, "offset": feed_offset}
         if not guest_mode and feed_filter == "saved":
@@ -3357,6 +3364,8 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
             st.error(data.get("error", "Could not load the community feed."))
             return
         page_posts = data.get("posts", [])
+        page_count = len(page_posts)
+        ss.comm_page_post_count = page_count
         cached = ss.get("comm_posts_cache", [])
         known_ids = {str(p.get("id")) for p in cached}
         cached.extend(p for p in page_posts if str(p.get("id")) not in known_ids)
@@ -3477,7 +3486,7 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
                             st.error(rd.get("error", "Could not add a comment."))
             st.markdown('</div>', unsafe_allow_html=True)
 
-    if len(page_posts) == 30:
+    if page_count == 30:
         if st.button("Load older posts", key="comm_load_older", use_container_width=True):
             ss.comm_feed_offset = feed_offset + 30
             st.rerun()
