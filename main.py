@@ -1797,25 +1797,32 @@ def jobs_list(email, b):
     # can request a larger page; owner archive management keeps its history.
     include_archived = bool(b.get("include_archived") and is_admin(email))
     try:
-        requested = int(b.get("limit", 250))
+        requested = int(b.get("limit", 50))
     except (TypeError, ValueError):
-        requested = 250
-    # Keep the full accumulated board visible; discovery appends new rows and
-    # older listings must not disappear merely because the page was capped at 60.
+        requested = 50
+    try:
+        offset = int(b.get("offset", 0))
+    except (TypeError, ValueError):
+        offset = 0
+    # Paginate instead of imposing a total board-size ceiling. The frontend
+    # requests the next page only when the user asks to see more listings.
     limit = min(max(requested, 1), 250)
-    params = {"select": "*", "order": "posted_ts.desc", "limit": limit}
+    offset = max(offset, 0)
+    params = {"select": "*", "order": "posted_ts.desc", "limit": limit + 1, "offset": offset}
     if not include_archived:
         params["tags"] = "not.ilike.*Status: Archived by admin*"
     rows = db_select("jobs", params)
     # Auto-seed static jobs if the board is empty
-    if not rows:
+    if not rows and offset == 0:
         try:
             new_jobs = fetch_rss_jobs()
             if new_jobs:
                 rows = db_select("jobs", params)
         except Exception as _e:
             app.logger.warning(f"Auto-seed jobs failed: {_e}")
-    return jsonify(jobs=rows)
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    return jsonify(jobs=rows, has_more=has_more, offset=offset, next_offset=offset + len(rows))
 
 
 RSS_FEEDS = [
