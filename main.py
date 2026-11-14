@@ -2947,7 +2947,7 @@ def community_calls_token(email, b):
 @app.post("/community/calls/signal")
 @need_user
 def community_calls_signal(email, b):
-    """WebRTC signalling: store SDP offer/answer or ICE candidates in the call row."""
+    """WebRTC signalling: relay via community_notifications (always works, no schema dependency)."""
     call_id = (b.get("call_id") or "").strip()
     signal_type = (b.get("type") or "").strip()   # offer / answer / ice
     payload = b.get("payload")
@@ -2962,24 +2962,26 @@ def community_calls_signal(email, b):
         return jsonify(error="Call not found."), 404
     row = rows[0]
     is_caller = row["caller_email"] == email
-    field = f"{'caller' if is_caller else 'recipient'}_{signal_type}"
-    try:
-        db_update("community_calls", {"id": call_id}, {field: json.dumps(payload)})
-    except Exception:
-        # column may not exist yet — ignore silently, signal via notifications table instead
-        db_insert("community_notifications", {
-            "id": uid(), "recipient_email": row["recipient_email"] if is_caller else row["caller_email"],
-            "actor_email": email, "kind": "signal",
-            "message": json.dumps({"call_id": call_id, "type": signal_type, "payload": payload})[:2000],
-            "post_id": None, "call_id": call_id, "created_ts": now(), "read_ts": None
-        })
+    # Always relay via notifications — recipient is the OTHER party
+    recipient = row["recipient_email"] if is_caller else row["caller_email"]
+    db_insert("community_notifications", {
+        "id": uid(),
+        "recipient_email": recipient,
+        "actor_email": email,
+        "kind": "signal",
+        "message": json.dumps({"call_id": call_id, "type": signal_type, "payload": payload, "ts": now()})[:4000],
+        "post_id": None,
+        "call_id": call_id,
+        "created_ts": now(),
+        "read_ts": None
+    })
     return jsonify(ok=True)
 
 
 @app.post("/community/calls/signal/poll")
 @need_user
 def community_calls_signal_poll(email, b):
-    """Poll for the other party's WebRTC signal (offer/answer/ice)."""
+    """Poll for the other party's WebRTC signals from community_notifications."""
     call_id = (b.get("call_id") or "").strip()
     since = int(b.get("since") or 0)
     rows = db_select("community_notifications", {
@@ -2989,12 +2991,14 @@ def community_calls_signal_poll(email, b):
         "created_ts": f"gt.{since}",
         "select": "id,message,created_ts",
         "order": "created_ts.asc",
-        "limit": "20"
+        "limit": "30"
     }) or []
     signals = []
     for r in rows:
         try:
-            signals.append(json.loads(r["message"]))
+            msg = json.loads(r["message"])
+            msg["ts"] = r["created_ts"]
+            signals.append(msg)
         except Exception:
             pass
     return jsonify(signals=signals)
@@ -3310,44 +3314,56 @@ def affiliate_ref_sale():
     import datetime as _dt
     week_num = _dt.datetime.utcnow().strftime("%Y-%W")
 
-    # Determine splits based on whether we have a ref link
+    # ── Commission splits ──────────────────────────────────────────
+    # OWN platform products via promoter link:  promoter=5%, platform=30%, owner=65%
+    # Third-party products via promoter link:   5% promo fee split 50/50 (promoter=2.5%, platform=2.5%), seller=95%
+    #   BUT original rule: 10% listing fee (5% listing + 5% promo), promo split 50/50 → promoter=2.5%, platform=7.5%, seller=90%
+    #   Simplified as: promoter=5% of promo_fee, platform=5% of promo_fee, seller=90%
+    # Direct sale (no ref):                     platform=10%, seller=90%
+    import datetime as _dt
+    week_num = _dt.datetime.utcnow().strftime("%Y-%W")
+
     if ref:
         ref_row = db_select("affiliate_ref_links", {
             "product_id": f"eq.{product_id}", "ref_username": f"eq.{ref}", "select": "*"
         })
         if ref_row:
             rr = ref_row[0]
-            # Own product promoted via promoter: promoter 10%, owner 90%
             is_own = (rr["promoter_email"] == p["owner_email"])
             if is_own:
-                promoter_cut = int(amount_kes * 0.10)
-                platform_cut = 0
-                seller_cut   = amount_kes - promoter_cut
+                # Platform's own product promoted by a promoter
+                # Promoter: 5%, Platform: 30%, Owner: 65%
+                promoter_cut = int(amount_kes * 0.05)
+                platform_cut = int(amount_kes * 0.30)
+                seller_cut   = amount_kes - promoter_cut - platform_cut
             else:
-                # Third party product: 50/50 of 10% promo fee
-                promo_fee    = int(amount_kes * 0.10)
-                promoter_cut = promo_fee // 2
-                platform_cut = promo_fee - promoter_cut
-                seller_cut   = amount_kes - promo_fee
-            # Record sale
+                # Third-party product via promoter link
+                # Buyer pays owner directly; platform records 10% fee (5% listing + 5% promo)
+                # Of the 5% promo fee: 50% to promoter, 50% to platform
+                promo_fee    = int(amount_kes * 0.05)   # 5% promo fee
+                listing_fee  = int(amount_kes * 0.05)   # 5% listing fee (already paid at posting, but recorded here)
+                promoter_cut = promo_fee // 2            # 2.5% of sale → promoter
+                platform_cut = listing_fee + (promo_fee - promoter_cut)  # 5% listing + 2.5% promo → platform
+                seller_cut   = amount_kes - listing_fee - promo_fee      # 90% → seller
+            # Sale starts as 'pending' — both sides must confirm before verified
             db_insert("task_sales", {
                 "id": uid(), "sale_type": "affiliate", "product_id": product_id,
                 "product_title": p["title"], "buyer_email": buyer,
                 "seller_email": p["owner_email"], "promoter_email": rr["promoter_email"],
                 "ref_username": ref, "amount_kes": amount_kes,
                 "platform_cut": platform_cut, "seller_cut": seller_cut,
-                "promoter_cut": promoter_cut, "status": "verified",
+                "promoter_cut": promoter_cut,
+                "status": "pending",         # becomes 'verified' only after both confirm
+                "owner_confirmed": False, "buyer_confirmed": False,
                 "payout_week": week_num, "ts": now()
             })
-            # Update ref link stats
+            # Update click/sale count immediately; earnings only after verified
             db_update("affiliate_ref_links", {"id": rr["id"]}, {
-                "sales_count":   rr["sales_count"] + 1,
-                "total_earned":  rr["total_earned"] + promoter_cut,
-                "pending_payout": rr["pending_payout"] + promoter_cut
+                "sales_count": rr["sales_count"] + 1
             })
-        # No ref row found — treat as direct
+        # No ref row found — treat as direct sale
     else:
-        # Direct sale: platform keeps 10%
+        # Direct sale: platform keeps 10%, seller keeps 90%
         platform_cut = int(amount_kes * 0.10)
         seller_cut   = amount_kes - platform_cut
         db_insert("task_sales", {
@@ -3356,9 +3372,82 @@ def affiliate_ref_sale():
             "seller_email": p["owner_email"], "promoter_email": None, "ref_username": None,
             "amount_kes": amount_kes, "platform_cut": platform_cut,
             "seller_cut": seller_cut, "promoter_cut": 0,
-            "status": "verified", "payout_week": week_num, "ts": now()
+            "status": "pending",
+            "owner_confirmed": False, "buyer_confirmed": False,
+            "payout_week": week_num, "ts": now()
         })
     return jsonify(ok=True)
+
+
+@app.post("/affiliate/sale/confirm")
+@need_user
+def affiliate_sale_confirm(email, b):
+    """Owner or buyer confirms their side of a sale.
+       When BOTH have confirmed → status becomes 'verified' and promoter earnings credited."""
+    sale_id = (b.get("sale_id") or "").strip()
+    role    = (b.get("role")    or "").strip()   # 'owner' | 'buyer'
+    if not sale_id or role not in ("owner", "buyer"):
+        return jsonify(error="sale_id and role (owner|buyer) required."), 400
+
+    rows = db_select("task_sales", {"id": f"eq.{sale_id}", "select": "*"})
+    if not rows:
+        return jsonify(error="Sale not found."), 404
+    s = rows[0]
+
+    # Authorise
+    if role == "owner" and s.get("seller_email") != email:
+        return jsonify(error="You are not the seller for this sale."), 403
+    if role == "buyer" and s.get("buyer_email") != email:
+        return jsonify(error="You are not the buyer for this sale."), 403
+
+    update_fields = {}
+    if role == "owner":
+        update_fields["owner_confirmed"] = True
+    else:
+        update_fields["buyer_confirmed"] = True
+
+    # Check if both will now be confirmed
+    owner_ok = s.get("owner_confirmed") or (role == "owner")
+    buyer_ok = s.get("buyer_confirmed") or (role == "buyer")
+    if owner_ok and buyer_ok:
+        update_fields["status"] = "verified"
+        # Credit promoter earnings now that both confirmed
+        if s.get("promoter_email") and s.get("promoter_cut"):
+            rl = db_select("affiliate_ref_links", {
+                "product_id": f"eq.{s['product_id']}",
+                "promoter_email": f"eq.{s['promoter_email']}",
+                "select": "id,total_earned,pending_payout"
+            })
+            if rl:
+                r = rl[0]
+                db_update("affiliate_ref_links", {"id": r["id"]}, {
+                    "total_earned":   r["total_earned"]   + s["promoter_cut"],
+                    "pending_payout": r["pending_payout"] + s["promoter_cut"]
+                })
+
+    db_update("task_sales", {"id": sale_id}, update_fields)
+    return jsonify(ok=True, both_confirmed=(owner_ok and buyer_ok))
+
+
+@app.post("/affiliate/sale/my_pending")
+@need_user
+def affiliate_sale_my_pending(email, b):
+    """List sales where this user is owner or buyer and needs to confirm."""
+    as_owner = db_select("task_sales", {
+        "seller_email": f"eq.{email}",
+        "owner_confirmed": "eq.false",
+        "status": "eq.pending",
+        "select": "id,sale_type,product_title,amount_kes,seller_cut,promoter_cut,buyer_email,buyer_confirmed,ts",
+        "order": "ts.desc"
+    }) or []
+    as_buyer = db_select("task_sales", {
+        "buyer_email": f"eq.{email}",
+        "buyer_confirmed": "eq.false",
+        "status": "eq.pending",
+        "select": "id,sale_type,product_title,amount_kes,seller_cut,promoter_cut,seller_email,owner_confirmed,ts",
+        "order": "ts.desc"
+    }) or []
+    return jsonify(as_owner=as_owner, as_buyer=as_buyer)
 
 
 @app.post("/affiliate/ref/my_links")
