@@ -597,6 +597,7 @@ if not key:
     st.stop()
 PAYMENT_URL = get_secret("PAYMENT_URL").rstrip("/")   # your Render service address
 APP_TOKEN = get_secret("APP_TOKEN")                   # same secret you set on Render
+SITE_URL = get_secret("SITE_URL", "").rstrip("/")     # your Streamlit Cloud URL e.g. https://yourapp.streamlit.app
 WA_NUMBER = "254798796185"                            # WhatsApp contact number
 TICKER_MESSAGES = [
     "🔥 New job: AI Data Annotator — Apply now on the Job Board!",
@@ -2702,7 +2703,7 @@ async function pollSignals(){{
     since=Math.max(since,(sig.ts||0)+1);
     if(sig.type==="offer" && !cfg.isCaller){{
       // Receiver: got the offer — set remote, create answer
-      if(pc.signalingState!=="stable") break;
+      if(pc.signalingState!=="stable") continue;
       await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
       remoteDescSet=true;
       await flushPendingIce();
@@ -2721,7 +2722,7 @@ async function pollSignals(){{
     }} else if(sig.type==="ice"){{
       // Buffer ICE if remote description not set yet
       if(remoteDescSet){{
-        try{{await pc.addIceCandidate(new RTCIceCandidate(sig.payload));}}catch(e){{}}
+        try{{await pc.addIceCandidate(new RTCIceCandidate(sig.payload));}}catch(e){{console.warn("ICE",e);}}
       }} else {{
         pendingIce.push(sig.payload);
       }}
@@ -3603,8 +3604,9 @@ def affiliate_page():
                         rfc2, rfd2 = api("POST", "/affiliate/ref/register", {"product_id": match_pid})
                         if rfc2 == 200:
                             ref_u2 = rfd2.get("ref_username", "")
-                            share_link2 = f"?page=affiliate&ref={ref_u2}&pid={match_pid}"
-                            st.success("Your unique affiliate link:")
+                            base = SITE_URL or "https://yourapp.streamlit.app"
+                            share_link2 = f"{base}?page=affiliate&ref={ref_u2}&pid={match_pid}"
+                            st.success("Your unique affiliate link (copy and share this):")
                             st.code(share_link2, language=None)
                         else:
                             st.error("Could not generate link.")
@@ -3657,9 +3659,9 @@ def affiliate_page():
                         rfc, rfd = api("POST", "/affiliate/ref/register", {"product_id": pid})
                         if rfc == 200:
                             ref_u = rfd.get("ref_username", "")
-                            app_base = ss.get("app_url", "")
-                            share_link = f"{app_base}?page=affiliate&ref={ref_u}&pid={pid}" if app_base else f"?page=affiliate&ref={ref_u}&pid={pid}"
-                            st.success(f"Your unique link:")
+                            base = SITE_URL or "https://yourapp.streamlit.app"
+                            share_link = f"{base}?page=affiliate&ref={ref_u}&pid={pid}"
+                            st.success("Your unique affiliate link (copy and share this):")
                             st.code(share_link, language=None)
                             st.caption(f"Clicks: {rfd.get('clicks',0)} · Sales: {rfd.get('sales_count',0)} · Earned: KES {rfd.get('total_earned',0):,}")
                         else:
@@ -3715,46 +3717,12 @@ def jobs_page():
 
     # --- controls row ---
     c1, c2, c3 = st.columns([3, 2, 1])
-    search = c1.text_input(
-        "🔍 Search by job or platform name",
-        placeholder="Search a job title or name, e.g. Fuzu, Photo Collection, Loggy3…",
-        key="jobs_search",
-        label_visibility="collapsed",
-    )
+    search = c1.text_input("🔍 Search jobs", placeholder="e.g. data entry, writing, AI…", key="jobs_search", label_visibility="collapsed")
     cats = ["All categories", "AI Jobs", "Writing", "Marketing", "Design", "Tech", "Data Entry", "Remote"]
     cat = c2.selectbox("Category", cats, key="jobs_cat", label_visibility="collapsed")
-    # Load the board in pages so it can grow without a fixed total-job cap.
-    JOBS_PAGE_SIZE = 50
-    if "jobs_offset" not in ss:
-        ss.jobs_offset = 0
-    if "jobs_has_more" not in ss:
-        ss.jobs_has_more = True
-
-    def load_job_page(reset=False):
-        if reset:
-            ss.jobs = []
-            ss.jobs_offset = 0
-            ss.jobs_has_more = True
-        if not ss.jobs_has_more:
-            return
-        code, data = api("POST", "/jobs/list", {
-            "limit": JOBS_PAGE_SIZE,
-            "offset": int(ss.jobs_offset),
-        })
-        if code == 200:
-            existing = {str(item.get("id")) for item in (ss.jobs or [])}
-            incoming = data.get("jobs", [])
-            ss.jobs = (ss.jobs or []) + [
-                item for item in incoming if str(item.get("id")) not in existing
-            ]
-            ss.jobs_offset += len(incoming)
-            ss.jobs_has_more = bool(data.get("has_more", len(incoming) == JOBS_PAGE_SIZE))
-        elif reset:
-            ss.jobs = []
-            ss.jobs_has_more = False
-
     if c3.button("🔄 Refresh", key="jobs_refresh") or ss.jobs is None:
-        load_job_page(reset=True)
+        code, d = api("POST", "/jobs/list")
+        ss.jobs = d.get("jobs", []) if code == 200 else []
 
     jobs = ss.jobs or []
 
@@ -3807,12 +3775,10 @@ def jobs_page():
         return found or ["Remote"]
 
     if search:
-        # Search by the actual job title, employer/platform or source name,
-        # while still allowing keywords from the description and tags.
-        # Common spelling variant "fuzo" is normalized to the platform name Fuzu.
-        query = search.casefold().strip()
-        query = re.sub(r"\bfuzo\b", "fuzu", query)
-        query_terms = [part for part in re.split(r"\s+", query) if part]
+        # AND matching makes multi-word searches predictable; the whole listing
+        # is searched, not just its title. Case-insensitive platform searches
+        # such as "loggy3", "outlier", and "appen" are supported.
+        query_terms = [part for part in re.split(r"\s+", search.casefold().strip()) if part]
         jobs = [j for j in jobs if all(term in job_search_text(j) for term in query_terms)]
     if cat != "All categories":
         jobs = [j for j in jobs if cat in categories_for_job(j)]
@@ -3864,13 +3830,6 @@ def jobs_page():
             if matched_skill:
                 if btn_cols[1].button(f"📚 Learn {matched_skill[:20]}", key=f"learn_{j['id']}", use_container_width=True):
                     go("skill", matched_skill)
-
-    if ss.jobs_has_more:
-        if st.button("⬇️ Load more jobs", key="jobs_load_more", use_container_width=True):
-            load_job_page()
-            st.rerun()
-    else:
-        st.caption("You’re viewing all currently loaded job listings.")
 
     st.markdown('<div style="color:#475569;font-size:12px;margin-top:16px;">⚠️ Always verify a job is genuine. Never pay anyone to get a job.</div>', unsafe_allow_html=True)
 
@@ -4585,11 +4544,11 @@ def earnings_page():
             if st.button("→ Get your link", key="earn_get_link"):
                 go("affiliate")
         else:
-            app_base = ss.get("app_url", "")
             for lnk in links:
                 ref = lnk.get("ref_username", "")
                 prod_id = lnk.get("product_id", "")
-                share_url = f"{app_base}?page=affiliate&ref={ref}&pid={prod_id}" if app_base else f"?page=affiliate&ref={ref}&pid={prod_id}"
+                base = SITE_URL or "https://yourapp.streamlit.app"
+                share_url = f"{base}?page=affiliate&ref={ref}&pid={prod_id}"
                 st.markdown(f"""
                 <div class="earn-card" style="border-left:4px solid #6366f1">
                   <div style="font-weight:700">{html.escape(lnk.get('product_title',''))}</div>
