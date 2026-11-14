@@ -734,7 +734,7 @@ if not ss.get("restored"):
         else:
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
-    if _pg in ("community", "skills", "learning", "store", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
+    if _pg in ("community", "skills", "learning", "store", "jobs", "account", "admin", "affiliate") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
         if not ss.me and _pg not in ("community", "account"):
             _pg = None
         if _pg:
@@ -760,6 +760,11 @@ def _sync_address():
         want["sk"] = ss.track
     if ss.page == "bundle" and ss.bundle:
         want["bd"] = ss.bundle
+    if ss.page == "affiliate":
+        if _qp("market_listing"):
+            want["market_listing"] = _qp("market_listing")
+        if _qp("market_ref"):
+            want["market_ref"] = _qp("market_ref")
     if ss.page == "community":
         if ss.get("comm_chat_username"):
             want["chat"] = ss.comm_chat_username
@@ -3483,156 +3488,188 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
         st.caption("You've reached the end of the community feed.")
 
 def affiliate_page():
-    """Affiliate marketplace — business owners post products, users promote for 50/50 split."""
-    st.markdown("""
-    <style>
-    .aff-hero{background:linear-gradient(135deg,#064e3b,#059669);border-radius:14px;
-      padding:22px 20px;margin-bottom:16px;color:#fff;}
-    .aff-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px;margin-bottom:12px;}
-    .aff-title{font-size:1rem;font-weight:800;color:#1e293b;margin-bottom:4px;}
-    .aff-desc{font-size:.85rem;color:#64748b;line-height:1.5;margin-bottom:8px;}
-    .aff-payout{font-weight:700;color:#059669;font-size:.95rem;}
-    .aff-badge{display:inline-block;background:#ecfdf5;color:#059669;font-size:11px;
-      font-weight:700;padding:2px 10px;border-radius:999px;margin-bottom:8px;}
-    </style>
-    <div class="aff-hero">
-      <div style="font-size:22px;font-weight:900;margin-bottom:4px;">💸 Affiliate Marketplace</div>
-      <div style="opacity:.85;font-size:14px;">
-        Business owners: post your products.<br>
-        Marketers: pick what to promote and earn 50% of every sale through the platform.
-      </div>
-    </div>
-    """, unsafe_allow_html=True)
+    """Third-party commodity listings, direct-to-seller orders and promoter tracking."""
+    st.markdown("## 🛍️ Third-party Marketplace")
+    st.caption("Sellers receive commodity payments directly. Skills Academy records orders, verifies sales and tracks promoter commissions.")
+    tab_browse, tab_sell, tab_orders, tab_promote, tab_wallet = st.tabs([
+        "Browse commodities", "List a commodity", "Seller orders", "Promoter links", "My commissions"
+    ])
 
-    st.markdown("""
-    <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;
-      padding:12px 16px;margin-bottom:16px;font-size:13px;color:#065f46;">
-      ✅ <strong>How it works:</strong> Business posts product → Marketer picks it → Marketer promotes →
-      Sale happens on platform → 50% to marketer, 50% to business owner (after platform escrow).
-      Payments every Friday via M-Pesa.
-    </div>
-    """, unsafe_allow_html=True)
-
-    if not signed_in():
-        st.info("Sign in to post products or become an affiliate marketer.")
-        if st.button("Sign in →", key="aff_signin", type="primary"):
-            go_account()
-        st.markdown("---")
-
-    tab_browse, tab_post = st.tabs(["🛒 Browse Products to Promote", "📦 Post Your Product"])
-
-    # Preset digital templates always shown at top of marketplace
-    PRESET_PRODUCTS = [
-        {"id": "preset_freelance_cv", "title": "Freelance CV & Portfolio Template", "description": "Professional CV + portfolio template for freelancers. Editable in Google Docs & Word. Stand out to clients instantly.", "price_kes": 299, "badge": "🗂️ Template Pack", "emoji": "📄"},
-        {"id": "preset_social_media", "title": "Social Media Content Calendar (30 days)", "description": "Ready-made 30-day posting schedule with caption templates for Instagram, TikTok & LinkedIn. Plug and play.", "price_kes": 199, "badge": "📅 Template Pack", "emoji": "📱"},
-        {"id": "preset_ai_prompts", "title": "100 AI Prompt Pack for Freelancers", "description": "100 tested ChatGPT/Claude prompts for writing, marketing, coding and design. Save hours every week.", "price_kes": 349, "badge": "✨ Prompt Pack", "emoji": "🤖"},
-        {"id": "preset_business_plan", "title": "Business Plan Template (Kenya focused)", "description": "Fully editable business plan template tailored for Kenyan startups. Includes financial projections & market analysis.", "price_kes": 499, "badge": "📘 Ebook & PDF", "emoji": "💼"},
-        {"id": "preset_video_editing", "title": "Video Editing Beginner's Guide (eBook)", "description": "Step-by-step guide to earning KES 5,000–50,000/month editing videos on your phone or laptop. Includes platform list.", "price_kes": 249, "badge": "📘 Ebook & PDF", "emoji": "🎬"},
-        {"id": "preset_mpesa_tracker", "title": "M-Pesa Income & Expense Tracker (Excel)", "description": "Track your M-Pesa income and expenses automatically. Formula-powered Google Sheet with charts and monthly summaries.", "price_kes": 149, "badge": "📊 Spreadsheet", "emoji": "💰"},
-    ]
+    query_listing = _qp("market_listing")
+    query_ref = (_qp("market_ref") or "").strip().upper()
+    if query_ref and query_ref not in ss.get("market_clicked_refs", set()):
+        api("POST", "/marketplace/click", {"referral_code": query_ref})
+        ss.market_clicked_refs = set(ss.get("market_clicked_refs", set())) | {query_ref}
 
     with tab_browse:
-        # Show preset templates
-        st.markdown("#### 🌟 Featured Templates & Digital Products")
-        st.caption("Curated digital products from the Skills Academy team — pay once, download instantly.")
-        for pp in PRESET_PRODUCTS:
-            payout = int(pp["price_kes"] * 0.5)
-            st.markdown(f"""
-            <div class="aff-card" style="border-left:4px solid #6366f1;">
-              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-                <div>
-                  <div style="font-size:20px;margin-bottom:4px">{pp['emoji']}</div>
-                  <div class="aff-badge" style="background:#ede9fe;color:#4f46e5">{pp['badge']}</div>
-                  <div class="aff-title">{html.escape(pp['title'])}</div>
-                  <div class="aff-desc">{html.escape(pp['description'])}</div>
-                </div>
-              </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
-                <div class="aff-payout">💰 Promote &amp; Earn KES {payout:,} per sale</div>
-                <span style="font-size:12px;color:#94a3b8;">Price: KES {pp['price_kes']:,}</span>
-              </div>
-            </div>""", unsafe_allow_html=True)
-            if signed_in():
-                if st.button(f"📣 Promote this product", key=f"aff_preset_{pp['id']}", use_container_width=True):
-                    pcode_p, pdata_p = api("POST", "/affiliate/post", {
-                        "title": pp["title"], "description": pp["description"],
-                        "price_kes": pp["price_kes"], "link": ""
-                    })
-                    if pcode_p == 200:
-                        st.success(f"Listed! You can now promote '{pp['title']}' and earn KES {payout:,} per sale. 🎉")
-                    else:
-                        st.info("Already listed or add via 'Post Your Product' tab.")
+        code, data = api("POST", "/marketplace/listings", {})
+        listings = data.get("listings", []) if code == 200 else []
+        if not listings:
+            st.info("No approved third-party commodities are listed yet.")
+        for item in listings:
+            lid = item.get("id")
+            st.markdown(f"### {html.escape(item.get('title') or 'Commodity')}")
+            st.write(item.get("description") or "")
+            st.markdown(f"**Price: KES {float(item.get('price_kes') or 0):,.2f}** · Seller: {html.escape(item.get('seller_name') or 'Seller')}")
+            with st.expander("Seller payment instructions"):
+                st.write(item.get("payment_method", "").replace("_", " ").title())
+                st.write(item.get("payment_instructions") or "")
+                if item.get("external_url"):
+                    st.markdown(f"[Open seller checkout]({item['external_url']})")
+            if not signed_in():
+                st.info("Sign in to place an order and receive an order reference.")
             else:
-                if st.button("Sign in to promote", key=f"aff_preset_si_{pp['id']}", use_container_width=True):
-                    go_account()
-
-        st.markdown("#### 🛒 Community Products")
-        if PAYMENT_URL:
-            acode, adata = api("POST", "/affiliate/list", {"status": "active"})
-            products = adata.get("products", []) if acode == 200 else []
-        else:
-            products = []
-
-        if not products:
-            st.markdown("""
-            <div style="text-align:center;padding:24px;color:#94a3b8;">
-              <div style="font-size:36px;margin-bottom:8px;">🛍️</div>
-              <div style="font-weight:700;">No community products yet.</div>
-              <div style="font-size:13px;margin-top:4px;">Post your product in the next tab to get affiliates promoting it!</div>
-            </div>
-            """, unsafe_allow_html=True)
-        else:
-            for prod in products:
-                pid = prod.get("id", "")
-                price = prod.get("price_kes", 0)
-                payout = int(price * 0.5) if price else 0
-                st.markdown(f"""
-                <div class="aff-card">
-                  <div class="aff-badge">50% payout · KES {payout:,} per sale</div>
-                  <div class="aff-title">{html.escape(prod.get('title',''))}</div>
-                  <div class="aff-desc">{html.escape(prod.get('description','')[:200])}</div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <div class="aff-payout">💰 Earn KES {payout:,} per sale</div>
-                    <span style="font-size:12px;color:#94a3b8;">Product price: KES {price:,}</span>
-                  </div>
-                </div>
-                """, unsafe_allow_html=True)
-                if signed_in() and pid:
-                    if st.button(f"📣 Promote this product", key=f"aff_pick_{pid}", use_container_width=True):
-                        pcode2, pdata2 = api("POST", "/affiliate/apply", {"product_id": pid})
-                        if pcode2 == 200:
-                            st.success(f"You are now an affiliate for this product! Share your unique link. You earn KES {payout:,} per sale. 🎉")
-                        else:
-                            st.error(pdata2.get("error", "Could not apply. Try again."))
-
-    with tab_post:
-        if not signed_in():
-            st.info("Sign in to post a product.")
-        else:
-            st.markdown("**List a product for affiliates to promote.**")
-            st.caption("You earn 50% of each sale. We handle payment collection and pay you every Friday.")
-            with st.form("aff_post_form", clear_on_submit=True):
-                ap_title = st.text_input("Product name")
-                ap_desc = st.text_area("Description (what is it, who needs it?)")
-                ap_price = st.number_input("Sale price (KES)", min_value=100, step=100, value=1000)
-                ap_link = st.text_input("Product link / delivery info (optional)")
-                ap_submit = st.form_submit_button("📦 List my product", type="primary")
-            if ap_submit:
-                if not ap_title.strip() or not ap_desc.strip():
-                    st.error("Please fill in the product name and description.")
-                else:
-                    rcode, rdata = api("POST", "/affiliate/post", {
-                        "title": ap_title.strip(),
-                        "description": ap_desc.strip(),
-                        "price_kes": int(ap_price),
-                        "link": ap_link.strip(),
+                with st.form(f"market_order_{lid}"):
+                    buyer_phone = st.text_input("Your phone number (optional)", key=f"market_phone_{lid}")
+                    place = st.form_submit_button("Create order and view payment instructions", type="primary")
+                if place:
+                    order_code, order_data = api("POST", "/marketplace/order/create", {
+                        "listing_id": lid, "buyer_phone": buyer_phone,
+                        "referral_code": query_ref if query_listing == lid else ""
                     })
-                    if rcode == 200:
-                        st.success("Product listed! Affiliates can now find and promote it. ✅")
+                    if order_code == 201:
+                        st.success(f"Order created: {order_data['order_reference']}. Pay the seller directly using the instructions above, and include this order reference if the payment method allows it.")
+                        st.info(f"Amount: KES {float(order_data.get('amount_kes') or 0):,.2f}. Referral attributed: {'Yes' if order_data.get('promoter_attributed') else 'No (direct)'}")
+                    else:
+                        st.error(order_data.get("error", "Could not create the order."))
+
+    with tab_sell:
+        if not signed_in():
+            st.info("Sign in to list a commodity.")
+        else:
+            st.write("A listing fee of 10% of the listed price is payable to DGS before publication: 5% listing fee and 5% promotion fee.")
+            with st.form("market_listing_form", clear_on_submit=True):
+                title = st.text_input("Commodity name")
+                description = st.text_area("Description")
+                price = st.number_input("Selling price (KES)", min_value=1.0, step=100.0, value=1000.0)
+                method = st.selectbox("How should customers pay you?", [
+                    ("M-Pesa Paybill", "mpesa_paybill"), ("M-Pesa Till", "mpesa_till"),
+                    ("M-Pesa phone number", "mpesa_phone"), ("Bank transfer", "bank_transfer"),
+                    ("Your website checkout", "website_checkout"), ("WhatsApp arrangement", "whatsapp"),
+                    ("Other", "other")
+                ], format_func=lambda x: x[0])
+                instructions = st.text_area("Your payment instructions (Paybill/Till/account/phone/WhatsApp details)")
+                external_url = st.text_input("Your checkout URL (only if using website checkout)")
+                submitted = st.form_submit_button("Submit commodity for review", type="primary")
+            if submitted:
+                c, d = api("POST", "/marketplace/listing/create", {
+                    "title": title, "description": description, "price_kes": price,
+                    "payment_method": method[1], "payment_instructions": instructions,
+                    "external_url": external_url
+                })
+                if c == 201:
+                    st.success(f"Listing submitted. Pay DGS KES {float(d['listing_fee_kes']):,.2f} using the DGS payment instructions supplied by the administrator. Your listing becomes visible after the payment reference is verified.")
+                else:
+                    st.error(d.get("error", "Could not submit listing."))
+
+    with tab_orders:
+        if not signed_in():
+            st.info("Sign in to view your seller orders.")
+        else:
+            c, d = api("POST", "/marketplace/orders/mine", {})
+            orders = d.get("orders", []) if c == 200 else []
+            if not orders:
+                st.info("You have no incoming marketplace orders.")
+            for order in orders:
+                with st.container(border=True):
+                    st.markdown(f"**{order.get('order_reference')}** · KES {float(order.get('amount_kes') or 0):,.2f} · {order.get('status')}")
+                    st.caption(f"Buyer: {order.get('customer_email')} · Referral: {order.get('promoter_email') or 'Direct'}")
+                    if order.get("status") == "awaiting_payment":
+                        with st.form(f"seller_confirm_{order['id']}"):
+                            tx = st.text_input("M-Pesa/bank transaction reference", key=f"market_tx_{order['id']}")
+                            confirm = st.form_submit_button("Confirm payment received")
+                        if confirm:
+                            cc, cd = api("POST", "/marketplace/order/seller-confirm", {
+                                "order_id": order["id"], "transaction_reference": tx
+                            })
+                            st.success(cd.get("message", "Confirmation recorded.")) if cc == 200 else st.error(cd.get("error", "Could not confirm."))
+
+    with tab_promote:
+        if not signed_in():
+            st.info("Sign in to create promoter links.")
+        else:
+            c, d = api("POST", "/marketplace/listings", {})
+            for item in (d.get("listings", []) if c == 200 else []):
+                st.markdown(f"**{html.escape(item.get('title') or 'Commodity')}** · KES {float(item.get('price_kes') or 0):,.2f}")
+                if st.button("Create / retrieve my referral link", key=f"market_promote_{item['id']}"):
+                    pc, pd = api("POST", "/marketplace/promote", {"listing_id": item["id"]})
+                    if pc == 200:
+                        link = f"https://skillsacademy.streamlit.app/?pg=affiliate&market_listing={item['id']}&market_ref={pd['referral_code']}"
+                        st.code(link)
+                        st.caption("Share this exact link. Orders placed through it will be attributed to you after the seller and DGS verify the sale.")
+                    else:
+                        st.error(pd.get("error", "Could not create referral link."))
+
+    with tab_wallet:
+        if not signed_in():
+            st.info("Sign in to view your commission wallet.")
+        else:
+            c, d = api("POST", "/marketplace/wallet", {})
+            if c == 200:
+                m1, m2 = st.columns(2)
+                m1.metric("Pending commissions", f"KES {float(d.get('pending_kes') or 0):,.2f}")
+                m2.metric("Paid commissions", f"KES {float(d.get('paid_kes') or 0):,.2f}")
+                for item in d.get("commissions", []):
+                    st.write(f"{item.get('created_at','')[:10]} · {item.get('commission_rate')}% · KES {float(item.get('commission_amount_kes') or 0):,.2f} · {item.get('status')}")
+            else:
+                st.error(d.get("error", "Could not load your wallet."))
+
+    if signed_in() and ss.me.get("is_admin"):
+        st.divider()
+        st.markdown("## Admin verification and Friday settlements")
+        if st.button("Refresh marketplace records", key="market_admin_refresh"):
+            st.session_state.market_admin_loaded = False
+        if not ss.get("market_admin_loaded"):
+            ac, ad = api("POST", "/admin/marketplace/overview", {})
+            ss.market_admin = ad if ac == 200 else {}
+            ss.market_admin_loaded = True
+        ad = ss.get("market_admin") or {}
+        st.markdown("### Listing fee approvals")
+        for item in ad.get("listings", []):
+            if item.get("listing_fee_status") == "pending":
+                st.write(f"{item.get('title')} · {item.get('seller_email')} · Fee due KES {float(item.get('listing_fee_amount') or 0):,.2f}")
+                with st.form(f"market_fee_{item['id']}"):
+                    fee_ref = st.text_input("DGS payment reference")
+                    activate = st.form_submit_button("Verify fee and publish")
+                if activate:
+                    vc, vd = api("POST", "/admin/marketplace/listing/activate", {
+                        "listing_id": item["id"], "fee_reference": fee_ref
+                    })
+                    if vc == 200:
+                        st.success("Listing activated.")
+                        st.session_state.market_admin_loaded = False
                         st.rerun()
                     else:
-                        st.error(rdata.get("error", "Could not list. Try again."))
-
+                        st.error(vd.get("error", "Could not activate listing."))
+        st.markdown("### Seller-confirmed orders awaiting verification")
+        for order in ad.get("orders", []):
+            if order.get("status") == "seller_confirmed":
+                st.write(f"{order.get('order_reference')} · KES {float(order.get('amount_kes') or 0):,.2f} · Seller {order.get('seller_email')} · Promoter {order.get('promoter_email') or 'Direct'} · Seller transaction {order.get('seller_transaction_reference')}")
+                if st.button("Verify sale", key=f"market_verify_{order['id']}"):
+                    vc, vd = api("POST", "/admin/marketplace/order/verify", {"order_id": order["id"]})
+                    if vc == 200:
+                        st.success("Sale verified; promoter commission recorded if applicable.")
+                        st.session_state.market_admin_loaded = False
+                        st.rerun()
+                    else:
+                        st.error(vd.get("error", "Could not verify sale."))
+        st.markdown("### Pending promoter commissions")
+        for commission in ad.get("commissions", []):
+            if commission.get("status") == "pending":
+                st.write(f"{commission.get('promoter_email')} · KES {float(commission.get('commission_amount_kes') or 0):,.2f}")
+                with st.form(f"market_settle_{commission['id']}"):
+                    pay_ref = st.text_input("Your manual payment reference")
+                    paid = st.form_submit_button("Record Friday payment")
+                if paid:
+                    pc, pd = api("POST", "/admin/marketplace/commission/settle", {
+                        "commission_id": commission["id"], "payment_reference": pay_ref
+                    })
+                    if pc == 200:
+                        st.success("Payment recorded.")
+                        st.session_state.market_admin_loaded = False
+                        st.rerun()
+                    else:
+                        st.error(pd.get("error", "Could not record payment."))
 
 
 def freelance_workspace_page():
