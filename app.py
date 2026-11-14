@@ -620,7 +620,7 @@ def get_client():
 
 client = get_client()
 ss = st.session_state
-for _k, _v in {"open_group": None, "page": "jobs", "track": None, "bundle": None, "token": None, "me": None,
+for _k, _v in {"open_group": None, "page": "community", "track": None, "bundle": None, "token": None, "me": None,
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
                "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None,
                "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None, "cert_full": {}, "store": None, "prod_titles": {},
@@ -734,10 +734,8 @@ if not ss.get("restored"):
         else:
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
-    ss.setdefault("market_referral", _qp("market_ref"))
-    ss.setdefault("market_listing", _qp("market_listing"))
-    if _pg in ("community", "skills", "learning", "store", "jobs", "account", "admin", "affiliate") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
-        if not ss.me and _pg not in ("community", "account", "affiliate"):
+    if _pg in ("community", "skills", "learning", "store", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
+        if not ss.me and _pg not in ("community", "account"):
             _pg = None
         if _pg:
             ss.page, ss.track, ss.bundle = _pg, (_sk if _pg == "skill" else None), (_bd if _pg == "bundle" else None)
@@ -762,11 +760,6 @@ def _sync_address():
         want["sk"] = ss.track
     if ss.page == "bundle" and ss.bundle:
         want["bd"] = ss.bundle
-    if ss.page == "affiliate":
-        if _qp("market_listing"):
-            want["market_listing"] = _qp("market_listing")
-        if _qp("market_ref"):
-            want["market_ref"] = _qp("market_ref")
     if ss.page == "community":
         if ss.get("comm_chat_username"):
             want["chat"] = ss.comm_chat_username
@@ -1879,11 +1872,13 @@ def home_page():
                 "background:#fff!important;color:#2563EB!important;width:100%!important;}"                ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
                 ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p{"                "font-size:13px!important;white-space:nowrap!important;}"
                 "</style>", unsafe_allow_html=True)
-    r1c1, r1c2, r1c3, r1c4 = st.columns(4)
-    if r1c1.button("⌂ Home", key="hn1", use_container_width=True): go("home")
-    if r1c2.button("◉ Learning", key="hn2", use_container_width=True): go("learning")
-    if r1c3.button("↗ Jobs", key="hn3", use_container_width=True): go("jobs")
-    if r1c4.button("◇ Marketplace", key="hn4", use_container_width=True): go("affiliate")
+    r1c1, r1c2, r1c3, r1c4, r1c5, r1c6 = st.columns(6)
+    if r1c1.button("⌂ Home",        key="hn1", use_container_width=True): go("home")
+    if r1c2.button("◉ Learning",    key="hn2", use_container_width=True): go("learning")
+    if r1c3.button("↗ Jobs",        key="hn3", use_container_width=True): go("jobs")
+    if r1c4.button("◇ Market",      key="hn4", use_container_width=True): go("affiliate")
+    if r1c5.button("💼 Tasks",       key="hn5", use_container_width=True): go("tasks")
+    if r1c6.button("💵 Earnings",    key="hn6", use_container_width=True): go("earnings")
 
     continue_button("continue_home")
 
@@ -2256,7 +2251,7 @@ def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
     ss.return_to = None
-    ss.page = "jobs"
+    ss.page = "community"
     st.rerun()
 
 def account_page():
@@ -3490,495 +3485,187 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
         st.caption("You've reached the end of the community feed.")
 
 def affiliate_page():
-    """Third-party commodity listings, direct-to-seller orders and promoter tracking."""
-    st.markdown("## 🛍️ Third-party Marketplace")
-    st.caption("Sellers receive commodity payments directly. Skills Academy records orders, verifies sales and tracks promoter commissions.")
-    tab_browse, tab_sell, tab_orders, tab_promote, tab_wallet = st.tabs([
-        "Browse commodities", "List a commodity", "Seller orders", "Promoter links", "My commissions"
-    ])
+    """Affiliate marketplace — business owners post products, users promote for 50/50 split."""
+    st.markdown("""
+    <style>
+    .aff-hero{background:linear-gradient(135deg,#064e3b,#059669);border-radius:14px;
+      padding:22px 20px;margin-bottom:16px;color:#fff;}
+    .aff-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px;margin-bottom:12px;}
+    .aff-title{font-size:1rem;font-weight:800;color:#1e293b;margin-bottom:4px;}
+    .aff-desc{font-size:.85rem;color:#64748b;line-height:1.5;margin-bottom:8px;}
+    .aff-payout{font-weight:700;color:#059669;font-size:.95rem;}
+    .aff-badge{display:inline-block;background:#ecfdf5;color:#059669;font-size:11px;
+      font-weight:700;padding:2px 10px;border-radius:999px;margin-bottom:8px;}
+    </style>
+    <div class="aff-hero">
+      <div style="font-size:22px;font-weight:900;margin-bottom:4px;">💸 Affiliate Marketplace</div>
+      <div style="opacity:.85;font-size:14px;">
+        Business owners: post your products.<br>
+        Marketers: pick what to promote and earn 50% of every sale through the platform.
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
 
-    query_listing = ss.get("market_listing") or _qp("market_listing")
-    query_ref = (ss.get("market_referral") or _qp("market_ref") or "").strip().upper()
-    if query_ref and query_ref not in ss.get("market_clicked_refs", set()):
-        api("POST", "/marketplace/click", {"referral_code": query_ref})
-        ss.market_clicked_refs = set(ss.get("market_clicked_refs", set())) | {query_ref}
+    st.markdown("""
+    <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;
+      padding:12px 16px;margin-bottom:16px;font-size:13px;color:#065f46;">
+      ✅ <strong>How it works:</strong> Business posts product → Marketer picks it → Marketer promotes →
+      Sale happens on platform → 50% to marketer, 50% to business owner (after platform escrow).
+      Payments every Friday via M-Pesa.
+    </div>
+    """, unsafe_allow_html=True)
+
+    if not signed_in():
+        st.info("Sign in to post products or become an affiliate marketer.")
+        if st.button("Sign in →", key="aff_signin", type="primary"):
+            go_account()
+        st.markdown("---")
+
+    tab_browse, tab_post = st.tabs(["🛒 Browse Products to Promote", "📦 Post Your Product"])
+
+    # Preset digital templates always shown at top of marketplace
+    PRESET_PRODUCTS = [
+        {"id": "preset_freelance_cv", "title": "Freelance CV & Portfolio Template", "description": "Professional CV + portfolio template for freelancers. Editable in Google Docs & Word. Stand out to clients instantly.", "price_kes": 299, "badge": "🗂️ Template Pack", "emoji": "📄"},
+        {"id": "preset_social_media", "title": "Social Media Content Calendar (30 days)", "description": "Ready-made 30-day posting schedule with caption templates for Instagram, TikTok & LinkedIn. Plug and play.", "price_kes": 199, "badge": "📅 Template Pack", "emoji": "📱"},
+        {"id": "preset_ai_prompts", "title": "100 AI Prompt Pack for Freelancers", "description": "100 tested ChatGPT/Claude prompts for writing, marketing, coding and design. Save hours every week.", "price_kes": 349, "badge": "✨ Prompt Pack", "emoji": "🤖"},
+        {"id": "preset_business_plan", "title": "Business Plan Template (Kenya focused)", "description": "Fully editable business plan template tailored for Kenyan startups. Includes financial projections & market analysis.", "price_kes": 499, "badge": "📘 Ebook & PDF", "emoji": "💼"},
+        {"id": "preset_video_editing", "title": "Video Editing Beginner's Guide (eBook)", "description": "Step-by-step guide to earning KES 5,000–50,000/month editing videos on your phone or laptop. Includes platform list.", "price_kes": 249, "badge": "📘 Ebook & PDF", "emoji": "🎬"},
+        {"id": "preset_mpesa_tracker", "title": "M-Pesa Income & Expense Tracker (Excel)", "description": "Track your M-Pesa income and expenses automatically. Formula-powered Google Sheet with charts and monthly summaries.", "price_kes": 149, "badge": "📊 Spreadsheet", "emoji": "💰"},
+    ]
 
     with tab_browse:
-        code, data = api("POST", "/marketplace/listings", {})
-        listings = data.get("listings", []) if code == 200 else []
-        if not listings:
-            st.info("No approved third-party commodities are listed yet.")
-        for item in listings:
-            lid = item.get("id")
-            st.markdown(f"### {html.escape(item.get('title') or 'Commodity')}")
-            st.write(item.get("description") or "")
-            st.markdown(f"**Price: KES {float(item.get('price_kes') or 0):,.2f}** · Seller: {html.escape(item.get('seller_name') or 'Seller')}")
-            with st.expander("Seller payment instructions"):
-                st.write(item.get("payment_method", "").replace("_", " ").title())
-                st.write(item.get("payment_instructions") or "")
-                if item.get("external_url"):
-                    st.markdown(f"[Open seller checkout]({item['external_url']})")
-            if not signed_in():
-                st.info("Sign in to place an order and receive an order reference.")
-            else:
-                with st.form(f"market_order_{lid}"):
-                    buyer_phone = st.text_input("Your phone number (optional)", key=f"market_phone_{lid}")
-                    place = st.form_submit_button("Create order and view payment instructions", type="primary")
-                if place:
-                    order_code, order_data = api("POST", "/marketplace/order/create", {
-                        "listing_id": lid, "buyer_phone": buyer_phone,
-                        "referral_code": query_ref if query_listing == lid else ""
+        # Show preset templates
+        st.markdown("#### 🌟 Featured Templates & Digital Products")
+        st.caption("Curated digital products from the Skills Academy team — pay once, download instantly.")
+        for pp in PRESET_PRODUCTS:
+            payout = int(pp["price_kes"] * 0.5)
+            st.markdown(f"""
+            <div class="aff-card" style="border-left:4px solid #6366f1;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                <div>
+                  <div style="font-size:20px;margin-bottom:4px">{pp['emoji']}</div>
+                  <div class="aff-badge" style="background:#ede9fe;color:#4f46e5">{pp['badge']}</div>
+                  <div class="aff-title">{html.escape(pp['title'])}</div>
+                  <div class="aff-desc">{html.escape(pp['description'])}</div>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+                <div class="aff-payout">💰 Promote &amp; Earn KES {payout:,} per sale</div>
+                <span style="font-size:12px;color:#94a3b8;">Price: KES {pp['price_kes']:,}</span>
+              </div>
+            </div>""", unsafe_allow_html=True)
+            if signed_in():
+                pc1, pc2 = st.columns(2)
+                if pc1.button(f"📣 Promote this product", key=f"aff_preset_{pp['id']}", use_container_width=True):
+                    pcode_p, pdata_p = api("POST", "/affiliate/post", {
+                        "title": pp["title"], "description": pp["description"],
+                        "price_kes": pp["price_kes"], "link": ""
                     })
-                    if order_code == 201:
-                        st.success(f"Order created: {order_data['order_reference']}. Pay the seller directly using the instructions above, and include this order reference if the payment method allows it.")
-                        st.info(f"Amount: KES {float(order_data.get('amount_kes') or 0):,.2f}. Referral attributed: {'Yes' if order_data.get('promoter_attributed') else 'No (direct)'}")
+                    if pcode_p == 200:
+                        st.success(f"Listed! Earn KES {payout:,} per sale. 🎉")
                     else:
-                        st.error(order_data.get("error", "Could not create the order."))
+                        st.info("Already listed — get your unique link →")
+                if pc2.button(f"🔗 Get my link", key=f"aff_pref_{pp['id']}", use_container_width=True):
+                    # First ensure listed in affiliate_products, then register ref link
+                    api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": ""})
+                    # Find the product id by title
+                    lc, ld = api("POST", "/affiliate/list", {"status": "active"})
+                    prods_all = ld.get("products", []) if lc == 200 else []
+                    match_pid = next((x["id"] for x in prods_all if x.get("title") == pp["title"]), None)
+                    if match_pid:
+                        rfc2, rfd2 = api("POST", "/affiliate/ref/register", {"product_id": match_pid})
+                        if rfc2 == 200:
+                            ref_u2 = rfd2.get("ref_username", "")
+                            share_link2 = f"?page=affiliate&ref={ref_u2}&pid={match_pid}"
+                            st.success("Your unique affiliate link:")
+                            st.code(share_link2, language=None)
+                        else:
+                            st.error("Could not generate link.")
+                    else:
+                        st.info("List the product first, then get your link.")
+            else:
+                if st.button("Sign in to promote", key=f"aff_preset_si_{pp['id']}", use_container_width=True):
+                    go_account()
 
-    with tab_sell:
-        if not signed_in():
-            st.info("Sign in to list a commodity.")
+        st.markdown("#### 🛒 Community Products")
+        if PAYMENT_URL:
+            acode, adata = api("POST", "/affiliate/list", {"status": "active"})
+            products = adata.get("products", []) if acode == 200 else []
         else:
-            st.write("A listing fee of 10% of the listed price is payable to DGS before publication: 5% listing fee and 5% promotion fee.")
-            with st.form("market_listing_form", clear_on_submit=True):
-                title = st.text_input("Commodity name")
-                description = st.text_area("Description")
-                price = st.number_input("Selling price (KES)", min_value=1.0, step=100.0, value=1000.0)
-                method = st.selectbox("How should customers pay you?", [
-                    ("M-Pesa Paybill", "mpesa_paybill"), ("M-Pesa Till", "mpesa_till"),
-                    ("M-Pesa phone number", "mpesa_phone"), ("Bank transfer", "bank_transfer"),
-                    ("Your website checkout", "website_checkout"), ("WhatsApp arrangement", "whatsapp"),
-                    ("Other", "other")
-                ], format_func=lambda x: x[0])
-                instructions = st.text_area("Your payment instructions (Paybill/Till/account/phone/WhatsApp details)")
-                external_url = st.text_input("Your checkout URL (only if using website checkout)")
-                submitted = st.form_submit_button("Submit commodity for review", type="primary")
-            if submitted:
-                c, d = api("POST", "/marketplace/listing/create", {
-                    "title": title, "description": description, "price_kes": price,
-                    "payment_method": method[1], "payment_instructions": instructions,
-                    "external_url": external_url
-                })
-                if c == 201:
-                    st.success(f"Listing submitted. Pay DGS KES {float(d['listing_fee_kes']):,.2f} using the DGS payment instructions supplied by the administrator. Your listing becomes visible after the payment reference is verified.")
+            products = []
+
+        if not products:
+            st.markdown("""
+            <div style="text-align:center;padding:24px;color:#94a3b8;">
+              <div style="font-size:36px;margin-bottom:8px;">🛍️</div>
+              <div style="font-weight:700;">No community products yet.</div>
+              <div style="font-size:13px;margin-top:4px;">Post your product in the next tab to get affiliates promoting it!</div>
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            for prod in products:
+                pid = prod.get("id", "")
+                price = prod.get("price_kes", 0)
+                payout = int(price * 0.5) if price else 0
+                st.markdown(f"""
+                <div class="aff-card">
+                  <div class="aff-badge">50% payout · KES {payout:,} per sale</div>
+                  <div class="aff-title">{html.escape(prod.get('title',''))}</div>
+                  <div class="aff-desc">{html.escape(prod.get('description','')[:200])}</div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <div class="aff-payout">💰 Earn KES {payout:,} per sale</div>
+                    <span style="font-size:12px;color:#94a3b8;">Product price: KES {price:,}</span>
+                  </div>
+                </div>
+                """, unsafe_allow_html=True)
+                if signed_in() and pid:
+                    col_a, col_b = st.columns(2)
+                    if col_a.button(f"📣 Promote this product", key=f"aff_pick_{pid}", use_container_width=True):
+                        pcode2, pdata2 = api("POST", "/affiliate/apply", {"product_id": pid})
+                        if pcode2 == 200:
+                            st.success(f"You are now an affiliate! You earn KES {payout:,} per sale. 🎉")
+                        else:
+                            st.error(pdata2.get("error", "Could not apply. Try again."))
+                    if col_b.button(f"🔗 Get my unique link", key=f"aff_ref_{pid}", use_container_width=True):
+                        rfc, rfd = api("POST", "/affiliate/ref/register", {"product_id": pid})
+                        if rfc == 200:
+                            ref_u = rfd.get("ref_username", "")
+                            app_base = ss.get("app_url", "")
+                            share_link = f"{app_base}?page=affiliate&ref={ref_u}&pid={pid}" if app_base else f"?page=affiliate&ref={ref_u}&pid={pid}"
+                            st.success(f"Your unique link:")
+                            st.code(share_link, language=None)
+                            st.caption(f"Clicks: {rfd.get('clicks',0)} · Sales: {rfd.get('sales_count',0)} · Earned: KES {rfd.get('total_earned',0):,}")
+                        else:
+                            st.error(rfd.get("error", "Could not generate link."))
+
+    with tab_post:
+        if not signed_in():
+            st.info("Sign in to post a product.")
+        else:
+            st.markdown("**List a product for affiliates to promote.**")
+            st.caption("You earn 50% of each sale. We handle payment collection and pay you every Friday.")
+            with st.form("aff_post_form", clear_on_submit=True):
+                ap_title = st.text_input("Product name")
+                ap_desc = st.text_area("Description (what is it, who needs it?)")
+                ap_price = st.number_input("Sale price (KES)", min_value=100, step=100, value=1000)
+                ap_link = st.text_input("Product link / delivery info (optional)")
+                ap_submit = st.form_submit_button("📦 List my product", type="primary")
+            if ap_submit:
+                if not ap_title.strip() or not ap_desc.strip():
+                    st.error("Please fill in the product name and description.")
                 else:
-                    st.error(d.get("error", "Could not submit listing."))
-
-    with tab_orders:
-        if not signed_in():
-            st.info("Sign in to view your seller listings and orders.")
-        else:
-            lc, ld = api("POST", "/marketplace/listings/mine", {})
-            st.markdown("### My commodity listings")
-            for listing in (ld.get("listings", []) if lc == 200 else []):
-                st.write(f"{listing.get('title')} · KES {float(listing.get('price_kes') or 0):,.2f} · {listing.get('status')} · Listing fee: {listing.get('listing_fee_status')}")
-            c, d = api("POST", "/marketplace/orders/mine", {})
-            orders = d.get("orders", []) if c == 200 else []
-            if not orders:
-                st.info("You have no incoming marketplace orders.")
-            for order in orders:
-                with st.container(border=True):
-                    st.markdown(f"**{order.get('order_reference')}** · KES {float(order.get('amount_kes') or 0):,.2f} · {order.get('status')}")
-                    st.caption(f"Buyer: {order.get('customer_email')} · Referral: {order.get('promoter_email') or 'Direct'}")
-                    if order.get("status") == "awaiting_payment":
-                        with st.form(f"seller_confirm_{order['id']}"):
-                            tx = st.text_input("M-Pesa/bank transaction reference", key=f"market_tx_{order['id']}")
-                            confirm = st.form_submit_button("Confirm payment received")
-                        if confirm:
-                            cc, cd = api("POST", "/marketplace/order/seller-confirm", {
-                                "order_id": order["id"], "transaction_reference": tx
-                            })
-                            st.success(cd.get("message", "Confirmation recorded.")) if cc == 200 else st.error(cd.get("error", "Could not confirm."))
-
-    with tab_promote:
-        if not signed_in():
-            st.info("Sign in to create promoter links.")
-        else:
-            c, d = api("POST", "/marketplace/listings", {})
-            for item in (d.get("listings", []) if c == 200 else []):
-                st.markdown(f"**{html.escape(item.get('title') or 'Commodity')}** · KES {float(item.get('price_kes') or 0):,.2f}")
-                if st.button("Create / retrieve my referral link", key=f"market_promote_{item['id']}"):
-                    pc, pd = api("POST", "/marketplace/promote", {"listing_id": item["id"]})
-                    if pc == 200:
-                        link = f"https://skillsacademy.streamlit.app/?pg=affiliate&market_listing={item['id']}&market_ref={pd['referral_code']}"
-                        st.code(link)
-                        st.caption("Share this exact link. Orders placed through it will be attributed to you after the seller and DGS verify the sale.")
-                    else:
-                        st.error(pd.get("error", "Could not create referral link."))
-
-    with tab_wallet:
-        if not signed_in():
-            st.info("Sign in to view your commission wallet.")
-        else:
-            c, d = api("POST", "/marketplace/wallet", {})
-            if c == 200:
-                m1, m2 = st.columns(2)
-                m1.metric("Pending commissions", f"KES {float(d.get('pending_kes') or 0):,.2f}")
-                m2.metric("Paid commissions", f"KES {float(d.get('paid_kes') or 0):,.2f}")
-                for item in d.get("commissions", []):
-                    st.write(f"{item.get('created_at','')[:10]} · {item.get('commission_rate')}% · KES {float(item.get('commission_amount_kes') or 0):,.2f} · {item.get('status')}")
-            else:
-                st.error(d.get("error", "Could not load your wallet."))
-
-    if signed_in() and ss.me.get("is_admin"):
-        st.divider()
-        st.markdown("## Admin verification and Friday settlements")
-        if st.button("Refresh marketplace records", key="market_admin_refresh"):
-            st.session_state.market_admin_loaded = False
-        if not ss.get("market_admin_loaded"):
-            ac, ad = api("POST", "/admin/marketplace/overview", {})
-            ss.market_admin = ad if ac == 200 else {}
-            ss.market_admin_loaded = True
-        ad = ss.get("market_admin") or {}
-        st.markdown("### Listing fee approvals")
-        for item in ad.get("listings", []):
-            if item.get("listing_fee_status") == "pending":
-                st.write(f"{item.get('title')} · {item.get('seller_email')} · Fee due KES {float(item.get('listing_fee_amount') or 0):,.2f}")
-                with st.form(f"market_fee_{item['id']}"):
-                    fee_ref = st.text_input("DGS payment reference")
-                    activate = st.form_submit_button("Verify fee and publish")
-                if activate:
-                    vc, vd = api("POST", "/admin/marketplace/listing/activate", {
-                        "listing_id": item["id"], "fee_reference": fee_ref
+                    rcode, rdata = api("POST", "/affiliate/post", {
+                        "title": ap_title.strip(),
+                        "description": ap_desc.strip(),
+                        "price_kes": int(ap_price),
+                        "link": ap_link.strip(),
                     })
-                    if vc == 200:
-                        st.success("Listing activated.")
-                        st.session_state.market_admin_loaded = False
+                    if rcode == 200:
+                        st.success("Product listed! Affiliates can now find and promote it. ✅")
                         st.rerun()
                     else:
-                        st.error(vd.get("error", "Could not activate listing."))
-        st.markdown("### Seller-confirmed orders awaiting verification")
-        for order in ad.get("orders", []):
-            if order.get("status") == "seller_confirmed":
-                st.write(f"{order.get('order_reference')} · KES {float(order.get('amount_kes') or 0):,.2f} · Seller {order.get('seller_email')} · Promoter {order.get('promoter_email') or 'Direct'} · Seller transaction {order.get('seller_transaction_reference')}")
-                if st.button("Verify sale", key=f"market_verify_{order['id']}"):
-                    vc, vd = api("POST", "/admin/marketplace/order/verify", {"order_id": order["id"]})
-                    if vc == 200:
-                        st.success("Sale verified; promoter commission recorded if applicable.")
-                        st.session_state.market_admin_loaded = False
-                        st.rerun()
-                    else:
-                        st.error(vd.get("error", "Could not verify sale."))
-        st.markdown("### Pending promoter commissions")
-        for commission in ad.get("commissions", []):
-            if commission.get("status") == "pending":
-                st.write(f"{commission.get('promoter_email')} · KES {float(commission.get('commission_amount_kes') or 0):,.2f}")
-                with st.form(f"market_settle_{commission['id']}"):
-                    pay_ref = st.text_input("Your manual payment reference")
-                    paid = st.form_submit_button("Record Friday payment")
-                if paid:
-                    pc, pd = api("POST", "/admin/marketplace/commission/settle", {
-                        "commission_id": commission["id"], "payment_reference": pay_ref
-                    })
-                    if pc == 200:
-                        st.success("Payment recorded.")
-                        st.session_state.market_admin_loaded = False
-                        st.rerun()
-                    else:
-                        st.error(pd.get("error", "Could not record payment."))
+                        st.error(rdata.get("error", "Could not list. Try again."))
 
-
-def freelance_workspace_page():
-    st.markdown("## 🧰 My Work")
-    st.caption("Register as a client or freelancer, manage applications, confirm agreements, submit work and review agreement records.")
-    if not signed_in():
-        st.info("Sign in to access My Work.")
-        return
-
-    pc, pd = api("POST", "/freelance/profile/get")
-    profile = pd.get("profile") if pc == 200 else None
-    if pc not in (200,):
-        st.error(pd.get("error", "Freelance workspace is not available. Apply the database migration and try again."))
-        return
-
-    tab_profile, tab_jobs, tab_apps, tab_agreements, tab_ledger, tab_services = st.tabs(
-        ["Profile", "Find / Post Jobs", "Applications", "Agreements & Delivery", "Earnings Records", "DGS Website Services"]
-    )
-    with tab_profile:
-        st.markdown("### Work profile")
-        st.caption("You can select both roles. Registration is free.")
-        with st.form("freelance_profile_form"):
-            display_name = st.text_input("Display name", value=(profile or {}).get("display_name") or ss.me.get("name", ""))
-            headline = st.text_input("Professional headline", value=(profile or {}).get("headline") or "", max_chars=140)
-            bio = st.text_area("About your work", value=(profile or {}).get("bio") or "", height=110)
-            skill_options = ["Writing", "Copywriting", "Data entry", "Digital marketing", "Graphic design",
-                             "Video editing", "Web development", "Python", "JavaScript", "AI data annotation",
-                             "Virtual assistance", "Social media management", "Other"]
-            selected_skills = st.multiselect("Skills", skill_options, default=[x for x in ((profile or {}).get("skills") or []) if x in skill_options])
-            current_roles = (profile or {}).get("roles") or []
-            selected_roles = st.multiselect("I want to work as", ["freelancer", "client"],
-                                            default=[x for x in current_roles if x in ("freelancer", "client")])
-            portfolio_url = st.text_input("Portfolio link (optional)", value=(profile or {}).get("portfolio_url") or "")
-            country = st.text_input("Country", value=(profile or {}).get("country") or "Kenya")
-            save_profile = st.form_submit_button("Save work profile", type="primary")
-        if save_profile:
-            sc, sd = api("POST", "/freelance/profile/save", {
-                "display_name": display_name, "headline": headline, "bio": bio,
-                "skills": selected_skills, "roles": selected_roles,
-                "portfolio_url": portfolio_url, "country": country
-            })
-            if sc == 200:
-                st.success("Work profile saved.")
-                st.rerun()
-            else:
-                st.error(sd.get("error", "Could not save profile."))
-
-    with tab_jobs:
-        st.markdown("### Post a client job")
-        if "client" not in ((profile or {}).get("roles") or []):
-            st.info("Select the Client role in your work profile to post a job.")
-        else:
-            with st.form("freelance_post_job_form"):
-                job_title = st.text_input("Job title")
-                job_description = st.text_area("Describe the work, requirements and deliverables", height=130)
-                job_category = st.selectbox("Category", ["Website development", "Design", "Writing", "Marketing", "Data entry", "Video", "Other"])
-                job_skills = st.text_input("Required skills (comma-separated)")
-                b1, b2 = st.columns(2)
-                budget = b1.number_input("Agreed budget range / proposed budget", min_value=1.0, value=5000.0, step=500.0)
-                currency = b2.selectbox("Currency", ["KES", "USD"])
-                work_type = st.selectbox("Work arrangement", ["remote", "hybrid", "onsite"])
-                location = st.text_input("Location", value="Remote")
-                deadline = st.date_input("Target deadline")
-                post_job = st.form_submit_button("Publish job", type="primary")
-            if post_job:
-                payload = {"title": job_title, "description": job_description, "category": job_category,
-                           "skills": [x.strip() for x in job_skills.split(",") if x.strip()],
-                           "budget_amount": budget, "budget_currency": currency,
-                           "work_type": work_type, "location": location}
-                jc, jd = api("POST", "/freelance/jobs/create", payload)
-                if jc == 201:
-                    st.success("Job published.")
-                    st.rerun()
-                else:
-                    st.error(jd.get("error", "Could not publish job."))
-
-        st.divider()
-        st.markdown("### Available client-posted jobs")
-        jc, jd = api("POST", "/freelance/jobs/list", {"status": "open"})
-        jobs = jd.get("jobs", []) if jc == 200 else []
-        if not jobs:
-            st.caption("No client-posted jobs are currently available.")
-        for job in jobs:
-            if job.get("client_email") == ss.me.get("email"):
-                continue
-            with st.container(border=True):
-                st.markdown(f"**{job.get('title','Untitled')}**")
-                st.caption(f"{job.get('category','Other')} · {job.get('work_type','remote')} · Budget: {job.get('budget_currency','KES')} {job.get('budget_amount',0):,.2f}")
-                st.write((job.get("description") or "")[:700])
-                if job.get("skills"):
-                    st.caption("Skills: " + ", ".join(job["skills"]))
-                if "freelancer" in ((profile or {}).get("roles") or []):
-                    with st.form(f"apply_{job['id']}"):
-                        proposal = st.text_area("Your proposal", key=f"proposal_{job['id']}", height=90)
-                        proposed = st.number_input("Your proposed amount (optional)", min_value=0.0, value=0.0, key=f"amount_{job['id']}")
-                        days = st.number_input("Estimated days", min_value=1, max_value=365, value=7, key=f"days_{job['id']}")
-                        apply_now = st.form_submit_button("Apply")
-                    if apply_now:
-                        ac, ad = api("POST", "/freelance/applications/create", {
-                            "job_id": job["id"], "proposal": proposal,
-                            "proposed_amount": proposed or None, "estimated_days": int(days)
-                        })
-                        if ac == 201:
-                            st.success("Application submitted.")
-                        else:
-                            st.error(ad.get("error", "Could not submit application."))
-
-        st.divider()
-        st.markdown("### Jobs you posted")
-        mc, md = api("POST", "/freelance/jobs/mine")
-        pcfg, promo_cfg = api("POST", "/freelance/payments/config")
-        promotion_fee = int(promo_cfg.get("job_promotion_fee_kes") or 0) if pcfg == 200 else 0
-        for job in (md.get("jobs", []) if mc == 200 else []):
-            with st.expander(f"{job.get('title')} · {job.get('status')}"):
-                if job.get("promotion_status") != "promoted":
-                    if promotion_fee > 0 and promo_cfg.get("job_promotion_enabled"):
-                        st.caption(f"Optional 30-day featured promotion: KES {promotion_fee:,}")
-                        if st.button("Promote this job", key=f"promote_job_{job['id']}"):
-                            prc, prd = api("POST", "/freelance/jobs/promotion/initialize", {"job_id": job["id"]})
-                            if prc == 200 and prd.get("url"):
-                                st.link_button(f"Pay KES {prd['amount']:,.2f} with Paystack", prd["url"])
-                            else:
-                                st.error(prd.get("error", "Could not start promotion payment."))
-                    else:
-                        st.caption("Featured promotion checkout will appear when the administrator configures the promotion fee.")
-                else:
-                    st.success("Featured promotion is active.")
-                ac, ad = api("POST", "/freelance/applications/for-job", {"job_id": job["id"]})
-                applications = ad.get("applications", []) if ac == 200 else []
-                if not applications:
-                    st.caption("No applications yet.")
-                for application in applications:
-                    st.markdown(f"**{application.get('freelancer_email')}** · {application.get('status')}")
-                    st.write(application.get("proposal", ""))
-                    if application.get("status") in ("submitted", "shortlisted"):
-                        c1, c2 = st.columns(2)
-                        if c1.button("Shortlist", key=f"short_{application['id']}"):
-                            api("POST", "/freelance/applications/decision", {"application_id": application["id"], "decision": "shortlisted"})
-                            st.rerun()
-                        if c2.button("Accept", key=f"accept_{application['id']}"):
-                            rc, rd = api("POST", "/freelance/applications/decision", {"application_id": application["id"], "decision": "accepted"})
-                            if rc == 200:
-                                st.success("Application accepted. Create an agreement in the Agreements tab.")
-                            else:
-                                st.error(rd.get("error", "Could not accept application."))
-                            st.rerun()
-
-    with tab_apps:
-        st.markdown("### My applications")
-        ac, ad = api("POST", "/freelance/applications/mine")
-        applications = ad.get("applications", []) if ac == 200 else []
-        if not applications:
-            st.caption("You have not submitted any applications yet.")
-        for item in applications:
-            job = item.get("job") or {}
-            with st.container(border=True):
-                st.markdown(f"**{job.get('title','Job')}** · {item.get('status')}")
-                st.caption(f"Submitted {str(item.get('created_at',''))[:10]}")
-                st.write(item.get("proposal", ""))
-
-    with tab_agreements:
-        st.markdown("### Agreements")
-        agc, agd = api("POST", "/freelance/agreements/list")
-        agreements = agd.get("agreements", []) if agc == 200 else []
-        mc, md = api("POST", "/freelance/jobs/mine")
-        my_jobs = md.get("jobs", []) if mc == 200 else []
-        for job in my_jobs:
-            ac, ad = api("POST", "/freelance/applications/for-job", {"job_id": job["id"]})
-            for item in (ad.get("applications", []) if ac == 200 else []):
-                if item.get("status") == "accepted" and not any(x.get("job_id") == job["id"] for x in agreements):
-                    with st.expander(f"Create agreement · {job.get('title')}"):
-                        amount = st.number_input("Agreed project amount", min_value=1.0, value=float(job.get("budget_amount") or 1), key=f"agree_amt_{item['id']}")
-                        scope = st.text_area("Agreed scope, deliverables and revision expectations", key=f"agree_scope_{item['id']}")
-                        if st.button("Create agreement", key=f"create_agree_{item['id']}"):
-                            cc, cd = api("POST", "/freelance/agreements/create", {
-                                "application_id": item["id"], "agreed_amount": amount, "scope_summary": scope
-                            })
-                            if cc == 201:
-                                st.success("Agreement created. Both parties must confirm it.")
-                                st.rerun()
-                            else:
-                                st.error(cd.get("error", "Could not create agreement."))
-
-        if not agreements:
-            st.caption("No agreements yet.")
-        for agreement in agreements:
-            with st.container(border=True):
-                st.markdown(f"**Agreement · {agreement.get('status')}**")
-                st.caption(f"{agreement.get('currency')} {agreement.get('agreed_amount'):,.2f} · Client: {agreement.get('client_email')} · Freelancer: {agreement.get('freelancer_email')}")
-                st.write(agreement.get("scope_summary", ""))
-                st.info("The platform records the agreement only. The client pays the freelancer directly; no funds are held or transferred here.")
-                if agreement.get("status") == "awaiting_confirmation":
-                    if st.button("Confirm agreement", key=f"confirm_agreement_{agreement['id']}"):
-                        cc, cd = api("POST", "/freelance/agreements/confirm", {"agreement_id": agreement["id"]})
-                        if cc == 200:
-                            st.success("Your confirmation was recorded.")
-                            st.rerun()
-                        else:
-                            st.error(cd.get("error", "Could not confirm agreement."))
-                if agreement.get("status") == "active" and agreement.get("freelancer_email") == ss.me.get("email"):
-                    with st.form(f"submit_work_{agreement['id']}"):
-                        note = st.text_area("Describe the completed work")
-                        link = st.text_input("Deliverable link (optional)")
-                        submit_work = st.form_submit_button("Submit work")
-                    if submit_work:
-                        sc, sd = api("POST", "/freelance/submissions/create", {
-                            "agreement_id": agreement["id"], "submission_note": note, "deliverable_url": link
-                        })
-                        if sc == 201:
-                            st.success("Work submitted to the client.")
-                            st.rerun()
-                        else:
-                            st.error(sd.get("error", "Could not submit work."))
-                sc, sd = api("POST", "/freelance/submissions/list", {"agreement_id": agreement["id"]})
-                for submission in (sd.get("submissions", []) if sc == 200 else []):
-                    st.markdown(f"**Submission · {submission.get('status')}**")
-                    st.write(submission.get("submission_note", ""))
-                    if submission.get("deliverable_url"):
-                        st.markdown(f"[Open deliverable]({submission['deliverable_url']})")
-                    if agreement.get("client_email") == ss.me.get("email") and submission.get("status") == "submitted":
-                        feedback = st.text_input("Client feedback", key=f"feedback_{submission['id']}")
-                        r1, r2 = st.columns(2)
-                        if r1.button("Request revision", key=f"rev_{submission['id']}"):
-                            api("POST", "/freelance/submissions/review", {"submission_id": submission["id"], "decision": "revision_requested", "feedback": feedback})
-                            st.rerun()
-                        if r2.button("Approve work", key=f"approve_{submission['id']}"):
-                            rc, rd = api("POST", "/freelance/submissions/review", {"submission_id": submission["id"], "decision": "approved", "feedback": feedback})
-                            if rc == 200:
-                                st.success("Work approved and agreement marked complete.")
-                            else:
-                                st.error(rd.get("error", "Could not approve work."))
-                            st.rerun()
-
-
-    with tab_services:
-        st.markdown("### DGS website services")
-        st.caption("Request a website quote from Digital Growth Studio. You only pay after DGS issues and you accept a quote.")
-        with st.form("dgs_website_order_form", clear_on_submit=True):
-            service_type = st.selectbox("Service", ["Business website", "Portfolio website", "E-commerce website",
-                "Website redesign", "Landing page", "Custom web application", "Other"])
-            website_brief = st.text_area("Describe the website, features and requirements", height=120)
-            request_quote = st.form_submit_button("Request a DGS quote", type="primary")
-        if request_quote:
-            oc, od = api("POST", "/dgs/website/orders/create", {
-                "service_type": service_type, "brief": website_brief
-            })
-            if oc == 201:
-                st.success("Your request has been sent. DGS will review it and add a quote here.")
-                st.rerun()
-            else:
-                st.error(od.get("error", "Could not submit your request."))
-        oc, od = api("POST", "/dgs/website/orders/list")
-        orders = od.get("orders", []) if oc == 200 else []
-        for order in orders:
-            with st.container(border=True):
-                st.markdown(f"**{order.get('service_type')}** · {order.get('status','').replace('_',' ').title()}")
-                st.write(order.get("brief", ""))
-                if order.get("quote_amount"):
-                    st.caption(f"Quote: {order.get('currency','KES')} {float(order['quote_amount']):,.2f}")
-                if order.get("customer_email") == ss.me.get("email") and order.get("status") == "quoted":
-                    if st.button("Pay DGS website quote", key=f"dgs_pay_{order['id']}", type="primary"):
-                        payc, payd = api("POST", "/dgs/website/orders/pay", {"order_id": order["id"]})
-                        if payc == 200 and payd.get("url"):
-                            st.link_button(f"Continue to Paystack · {payd['currency']} {payd['amount']:,.2f}", payd["url"])
-                        else:
-                            st.error(payd.get("error", "Could not start payment."))
-                if order.get("status") == "paid":
-                    st.success("Payment confirmed. DGS can now begin the website project.")
-        if (od.get("is_admin") if isinstance(od, dict) else False):
-            st.markdown("### Admin · Quote website requests")
-            for order in orders:
-                if order.get("status") in ("quote_requested", "quoted"):
-                    with st.expander(f"{order.get('service_type')} · {order.get('customer_email')}"):
-                        st.write(order.get("brief", ""))
-                        q1, q2 = st.columns(2)
-                        quote_amount = q1.number_input("Quote amount", min_value=1.0,
-                            value=float(order.get("quote_amount") or 1000), step=500.0, key=f"dgs_quote_amt_{order['id']}")
-                        quote_currency = q2.selectbox("Currency", ["KES", "USD"], index=0 if order.get("currency","KES")=="KES" else 1,
-                            key=f"dgs_quote_cur_{order['id']}")
-                        if st.button("Save quote", key=f"dgs_quote_save_{order['id']}"):
-                            qc, qd = api("POST", "/admin/dgs/website/orders/quote", {
-                                "order_id": order["id"], "quote_amount": quote_amount, "currency": quote_currency
-                            })
-                            if qc == 200:
-                                st.success("Quote saved for the customer.")
-                                st.rerun()
-                            else:
-                                st.error(qd.get("error", "Could not save quote."))
-
-    with tab_ledger:
-        st.markdown("### Earnings and agreement records")
-        lc, ld = api("POST", "/freelance/ledger/mine")
-        st.info(ld.get("notice", "Agreement records only; no withdrawable cash balance."))
-        entries = ld.get("entries", []) if lc == 200 else []
-        if entries:
-            st.dataframe([{
-                "Date": str(x.get("recorded_at", ""))[:10],
-                "Type": x.get("entry_type", "").replace("_", " ").title(),
-                "Amount": f"{x.get('currency','KES')} {float(x.get('amount') or 0):,.2f}",
-                "Description": x.get("description", "")
-            } for x in entries], use_container_width=True, hide_index=True)
-        else:
-            st.caption("No agreement records yet.")
 
 def jobs_page():
     st.markdown("""
@@ -4353,7 +4040,10 @@ def admin_page():
             st.error(d.get("error", "Could not load the numbers."))
     s = ss.admin
 
-    t_over, t_skills, t_store, t_jobs, t_stu = st.tabs(["📊 Overview", "📚 Skills", "🛍️ Store", "💼 Jobs", "👥 Students"])
+    t_over, t_skills, t_store, t_jobs, t_stu, t_ver, t_pay = st.tabs([
+        "📊 Overview", "📚 Skills", "🛍️ Store", "💼 Jobs", "👥 Students",
+        "🪪 Verifications", "💸 Payouts"
+    ])
     with t_over:
         admin_overview(s)
     with t_skills:
@@ -4364,6 +4054,535 @@ def admin_page():
         admin_jobs(s)
     with t_stu:
         admin_students(s)
+    with t_ver:
+        admin_verify_queue()
+    with t_pay:
+        admin_payouts()
+
+# ═══════════════════════════════════════════════════════════════════
+#  ID VERIFICATION  (Work.co.ke-style registration gate)
+# ═══════════════════════════════════════════════════════════════════
+
+def _verify_status():
+    """Return (status, role) for the signed-in user, or ('none',None) if not signed in."""
+    if not signed_in():
+        return "none", None
+    vc, vd = api("POST", "/verify/status")
+    if vc == 200:
+        return vd.get("status", "none"), vd.get("role")
+    return "none", None
+
+
+def id_verify_page():
+    """Multi-step ID verification page (Work.co.ke flow)."""
+    st.markdown("""
+    <style>
+    .ver-hero{background:linear-gradient(135deg,#1e40af,#3b82f6);border-radius:14px;
+      padding:22px 20px;margin-bottom:20px;color:#fff;}
+    .ver-step{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;
+      padding:16px 18px;margin-bottom:12px;}
+    .ver-badge{display:inline-block;padding:3px 12px;border-radius:999px;font-size:12px;font-weight:700;}
+    </style>
+    <div class="ver-hero">
+      <div style="font-size:22px;font-weight:900;margin-bottom:4px;">🪪 Identity Verification</div>
+      <div style="opacity:.85;font-size:14px;">
+        One-time verification required to post tasks, bid for work, or list products.<br>
+        Your ID is reviewed by our team and kept secure.
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if not signed_in():
+        st.info("Sign in first to verify your identity.")
+        if st.button("Sign in →", key="ver_signin", type="primary"):
+            go_account()
+        return
+
+    vstatus, vrole = _verify_status()
+
+    if vstatus == "approved":
+        st.success("✅ Your identity is verified. You have full access.")
+        if st.button("← Back to Marketplace", key="ver_back"):
+            go("affiliate")
+        return
+
+    if vstatus == "pending":
+        st.warning("⏳ Your verification is under review. We'll notify you once approved (usually within 24 hours).")
+        st.markdown("""
+        <div class="ver-step">
+          <strong>What happens next?</strong><br>
+          Our admin team reviews your documents and approves your account.
+          Once approved you can post tasks, bid for work, and list products.
+        </div>
+        """, unsafe_allow_html=True)
+        return
+
+    if vstatus == "rejected":
+        st.error("❌ Your verification was rejected. Please resubmit with clearer documents.")
+
+    st.markdown("### Fill in your details below")
+    st.caption("All fields are required. Your documents are stored securely and used only for identity verification.")
+
+    with st.form("ver_form", clear_on_submit=False):
+        v_name  = st.text_input("Full name (as on National ID)")
+        v_idno  = st.text_input("National ID number")
+        v_phone = st.text_input("M-Pesa phone number (07xxxxxxxx)")
+        v_role  = st.selectbox("I want to", ["Earn money as a freelancer", "Promote products", "Post tasks / hire freelancers"])
+        role_map = {
+            "Earn money as a freelancer": "freelancer",
+            "Promote products": "promoter",
+            "Post tasks / hire freelancers": "poster"
+        }
+        st.markdown("**Upload your documents**")
+        st.caption("Take clear photos with good lighting. Files accepted: JPG, PNG, PDF.")
+        v_front  = st.file_uploader("National ID — Front side",  type=["jpg","jpeg","png","pdf"], key="ver_front")
+        v_back   = st.file_uploader("National ID — Back side",   type=["jpg","jpeg","png","pdf"], key="ver_back")
+        v_selfie = st.file_uploader("Selfie holding your ID",    type=["jpg","jpeg","png","pdf"], key="ver_selfie")
+        v_submit = st.form_submit_button("📤 Submit for verification", type="primary")
+
+    if v_submit:
+        if not v_name.strip() or not v_idno.strip() or not v_phone.strip():
+            st.error("Please fill in all required fields.")
+        elif not v_front or not v_back or not v_selfie:
+            st.error("Please upload all three documents (ID front, ID back, selfie).")
+        else:
+            # In production: upload files to Supabase Storage, store paths.
+            # Here we store filename placeholders (the backend stores the paths).
+            rcode, rdata = api("POST", "/verify/submit", {
+                "full_name": v_name.strip(),
+                "id_number": v_idno.strip(),
+                "phone": v_phone.strip(),
+                "role": role_map.get(v_role, "freelancer"),
+                "id_front_path": v_front.name if v_front else "",
+                "id_back_path":  v_back.name  if v_back  else "",
+                "selfie_path":   v_selfie.name if v_selfie else "",
+            })
+            if rcode == 200:
+                st.success("✅ Submitted! Our team will review your documents within 24 hours.")
+                st.rerun()
+            else:
+                st.error(rdata.get("error", "Could not submit. Please try again."))
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  FREELANCE TASK BOARD
+# ═══════════════════════════════════════════════════════════════════
+
+def _fmt_budget(kes):
+    return f"KES {int(kes):,}" if kes else "Open budget"
+
+
+def tasks_page():
+    """WorkKey-style freelance task board."""
+    st.markdown("""
+    <style>
+    .tk-hero{background:linear-gradient(135deg,#4f46e5,#7c3aed);border-radius:14px;
+      padding:22px 20px;margin-bottom:16px;color:#fff;}
+    .tk-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;
+      padding:16px 18px;margin-bottom:12px;}
+    .tk-title{font-size:1rem;font-weight:800;color:#1e293b;margin-bottom:4px;}
+    .tk-desc{font-size:.85rem;color:#64748b;line-height:1.5;margin-bottom:8px;}
+    .tk-budget{font-weight:700;color:#4f46e5;font-size:.95rem;}
+    .tk-badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;
+      font-weight:700;background:#ede9fe;color:#4f46e5;margin-bottom:6px;}
+    .tk-pay{color:#059669;font-size:.82rem;margin-top:4px;}
+    </style>
+    <div class="tk-hero">
+      <div style="font-size:22px;font-weight:900;margin-bottom:4px;">💼 Freelance Task Board</div>
+      <div style="opacity:.85;font-size:14px;">
+        Post a task and get it done by verified freelancers.<br>
+        Freelancers earn 85% · Platform fee 15% · Payments every Friday via M-Pesa.
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    vstatus, _ = _verify_status() if signed_in() else ("none", None)
+
+    # Verification gate banner
+    if signed_in() and vstatus != "approved":
+        st.warning("⚠️ You need to verify your identity before posting tasks or placing bids.")
+        if st.button("Verify my identity →", key="tk_verify_btn", type="primary"):
+            go("verify")
+        st.markdown("---")
+
+    tab_browse, tab_post, tab_my = st.tabs(["🔍 Browse Tasks", "📝 Post a Task", "📋 My Tasks"])
+
+    with tab_browse:
+        tcode, tdata = api("POST", "/tasks/list", {"status": "open"})
+        tasks = tdata.get("tasks", []) if tcode == 200 else []
+
+        if not tasks:
+            st.markdown("""
+            <div style="text-align:center;padding:32px;color:#94a3b8;">
+              <div style="font-size:40px;margin-bottom:8px;">📭</div>
+              <div style="font-weight:700;">No open tasks yet.</div>
+              <div style="font-size:13px;margin-top:4px;">Be the first to post a task!</div>
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            for task in tasks:
+                tid = task.get("id", "")
+                budget = int(task.get("budget_kes") or 0)
+                pay    = int(task.get("freelancer_pay") or int(budget * 0.85))
+                st.markdown(f"""
+                <div class="tk-card">
+                  <div class="tk-badge">{html.escape(task.get('category','General'))}</div>
+                  <div class="tk-title">{html.escape(task.get('title',''))}</div>
+                  <div class="tk-desc">{html.escape((task.get('description') or '')[:200])}</div>
+                  <div class="tk-budget">💰 Budget: {_fmt_budget(budget)}</div>
+                  <div class="tk-pay">✅ You earn: KES {pay:,} (85% of budget)</div>
+                  <div style="font-size:11px;color:#94a3b8;margin-top:4px;">
+                    Posted by {html.escape(task.get('poster_name','Someone'))}
+                  </div>
+                </div>
+                """, unsafe_allow_html=True)
+                if signed_in() and vstatus == "approved":
+                    with st.expander(f"💬 Place a bid — {task.get('title','')}", expanded=False):
+                        with st.form(f"bid_form_{tid}", clear_on_submit=True):
+                            b_proposal = st.text_area("Your proposal (why are you the best fit?)")
+                            b_amount   = st.number_input("Your bid (KES)", min_value=100, value=int(budget * 0.85), step=100)
+                            b_submit   = st.form_submit_button("📤 Submit bid", type="primary")
+                        if b_submit:
+                            if not b_proposal.strip():
+                                st.error("Add a proposal before submitting.")
+                            else:
+                                bcode, bdata = api("POST", "/tasks/bid", {
+                                    "task_id": tid, "proposal": b_proposal.strip(),
+                                    "bid_amount_kes": int(b_amount)
+                                })
+                                if bcode == 200:
+                                    st.success("Bid submitted! The client will review and contact you. ✅")
+                                else:
+                                    st.error(bdata.get("error", "Could not submit bid."))
+                elif signed_in():
+                    st.caption("Verify your identity to place bids.")
+                else:
+                    if st.button("Sign in to bid", key=f"tk_si_{tid}"):
+                        go_account()
+
+    with tab_post:
+        if not signed_in():
+            st.info("Sign in to post a task.")
+            if st.button("Sign in →", key="tk_post_si"):
+                go_account()
+        elif vstatus != "approved":
+            st.warning("Verify your identity first to post tasks.")
+            if st.button("Verify identity →", key="tk_post_ver"):
+                go("verify")
+        else:
+            st.markdown("**Describe what you need done.**")
+            st.caption("Freelancers will bid for your task. You pick the best offer.")
+            with st.form("tk_post_form", clear_on_submit=True):
+                tp_title  = st.text_input("Task title")
+                tp_desc   = st.text_area("Description — be as specific as possible")
+                tp_cat    = st.selectbox("Category", [
+                    "Writing", "Design", "Tech", "Marketing", "Data Entry",
+                    "Video Editing", "Virtual Assistant", "AI & Data", "Other"
+                ])
+                tp_budget = st.number_input("Your budget (KES)", min_value=100, step=100, value=1000)
+                tp_submit = st.form_submit_button("📤 Post this task", type="primary")
+            if tp_submit:
+                if not tp_title.strip() or not tp_desc.strip():
+                    st.error("Fill in both title and description.")
+                else:
+                    rcode, rdata = api("POST", "/tasks/post", {
+                        "title": tp_title.strip(), "description": tp_desc.strip(),
+                        "category": tp_cat, "budget_kes": int(tp_budget)
+                    })
+                    if rcode == 200:
+                        st.success("Task posted! Freelancers will start bidding soon. ✅")
+                        st.rerun()
+                    else:
+                        st.error(rdata.get("error", "Could not post. Try again."))
+
+    with tab_my:
+        if not signed_in():
+            st.info("Sign in to see your tasks.")
+            return
+        mcode, mdata = api("POST", "/tasks/my")
+        if mcode != 200:
+            st.error("Could not load tasks.")
+            return
+        posted   = mdata.get("posted", [])
+        assigned = mdata.get("assigned", [])
+
+        st.markdown("#### Tasks I Posted")
+        if not posted:
+            st.caption("No tasks posted yet.")
+        for task in posted:
+            tid    = task.get("id", "")
+            status = task.get("status", "open")
+            color  = {"open": "#6366f1", "assigned": "#f59e0b", "in_review": "#0ea5e9",
+                      "completed": "#10b981", "cancelled": "#ef4444"}.get(status, "#94a3b8")
+            st.markdown(f"""
+            <div class="tk-card" style="border-left:4px solid {color}">
+              <div class="tk-title">{html.escape(task.get('title',''))}</div>
+              <div style="font-size:12px;font-weight:700;color:{color};text-transform:uppercase">{status}</div>
+              <div class="tk-budget">Budget: {_fmt_budget(task.get('budget_kes',0))}</div>
+              {f'<div style="font-size:12px;color:#64748b">Assigned to: {html.escape(task.get("freelancer_name",""))}</div>' if task.get("freelancer_name") else ""}
+            </div>
+            """, unsafe_allow_html=True)
+            if status == "open":
+                with st.expander(f"📋 View bids — {task.get('title','')}"):
+                    bcode, bdata = api("POST", "/tasks/bids", {"task_id": tid})
+                    bids = bdata.get("bids", []) if bcode == 200 else []
+                    if not bids:
+                        st.caption("No bids yet.")
+                    for bid in bids:
+                        bid_id = bid.get("id", "")
+                        st.markdown(f"""
+                        **{html.escape(bid.get('bidder_name',''))}** — KES {int(bid.get('bid_amount_kes',0)):,}
+                        > {html.escape(bid.get('proposal','')[:300])}
+                        """)
+                        if st.button(f"✅ Accept bid from {bid.get('bidder_name','')}", key=f"accept_{bid_id}"):
+                            ac, ad = api("POST", "/tasks/accept_bid", {"bid_id": bid_id})
+                            if ac == 200:
+                                st.success("Bid accepted! Work begins. ✅")
+                                st.rerun()
+                            else:
+                                st.error(ad.get("error", "Could not accept."))
+            elif status == "in_review":
+                if st.button(f"✅ Approve completion", key=f"approve_{tid}", type="primary"):
+                    ac, ad = api("POST", "/tasks/approve_completion", {"task_id": tid})
+                    if ac == 200:
+                        st.success("Task marked complete! Payment will be released on Friday. ✅")
+                        st.rerun()
+                    else:
+                        st.error(ad.get("error", "Could not approve."))
+
+        st.markdown("#### Tasks I'm Working On")
+        if not assigned:
+            st.caption("No assigned tasks yet.")
+        for task in assigned:
+            tid    = task.get("id", "")
+            status = task.get("status", "")
+            st.markdown(f"""
+            <div class="tk-card">
+              <div class="tk-title">{html.escape(task.get('title',''))}</div>
+              <div class="tk-budget">You earn: KES {int(task.get('freelancer_pay',0)):,}</div>
+              <div style="font-size:12px;color:#64748b">Client: {html.escape(task.get('poster_name',''))}</div>
+            </div>
+            """, unsafe_allow_html=True)
+            if status == "assigned":
+                with st.expander("📤 Mark as complete"):
+                    with st.form(f"complete_{tid}", clear_on_submit=True):
+                        c_notes = st.text_area("Delivery notes — describe what you did")
+                        c_sub   = st.form_submit_button("✅ Submit for review", type="primary")
+                    if c_sub:
+                        cc, cd = api("POST", "/tasks/complete", {"task_id": tid, "delivery_notes": c_notes})
+                        if cc == 200:
+                            st.success("Submitted! The client will review and approve. ✅")
+                            st.rerun()
+                        else:
+                            st.error(cd.get("error", "Could not submit."))
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  PROMOTER EARNINGS DASHBOARD  (?ref=USERNAME tracking)
+# ═══════════════════════════════════════════════════════════════════
+
+def earnings_page():
+    """Promoter + seller earnings dashboard."""
+    st.markdown("""
+    <style>
+    .earn-hero{background:linear-gradient(135deg,#064e3b,#059669);border-radius:14px;
+      padding:22px 20px;margin-bottom:16px;color:#fff;}
+    .earn-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;
+      padding:14px 16px;margin-bottom:10px;}
+    .earn-num{font-size:1.3rem;font-weight:900;color:#059669;}
+    .earn-label{font-size:.78rem;color:#64748b;text-transform:uppercase;letter-spacing:.5px;}
+    </style>
+    <div class="earn-hero">
+      <div style="font-size:22px;font-weight:900;margin-bottom:4px;">💵 My Earnings</div>
+      <div style="opacity:.85;font-size:14px;">
+        Track all your income — freelance tasks, affiliate sales, and promotion commissions.<br>
+        Payments processed every Friday via M-Pesa.
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if not signed_in():
+        st.info("Sign in to view your earnings.")
+        if st.button("Sign in →", key="earn_si", type="primary"):
+            go_account()
+        return
+
+    ecode, edata = api("POST", "/earnings/my")
+    if ecode != 200:
+        st.error("Could not load earnings data.")
+        return
+
+    pending_total = edata.get("pending_seller", 0) + edata.get("pending_promoter", 0)
+    paid_total    = edata.get("paid_seller",   0)   + edata.get("paid_promoter",   0)
+
+    c1, c2, c3 = st.columns(3)
+    c1.markdown(f"""<div class="earn-card"><div class="earn-num">KES {pending_total:,}</div>
+      <div class="earn-label">Pending (next Friday)</div></div>""", unsafe_allow_html=True)
+    c2.markdown(f"""<div class="earn-card"><div class="earn-num">KES {paid_total:,}</div>
+      <div class="earn-label">Total paid out</div></div>""", unsafe_allow_html=True)
+    c3.markdown(f"""<div class="earn-card"><div class="earn-num">KES {pending_total + paid_total:,}</div>
+      <div class="earn-label">All-time earnings</div></div>""", unsafe_allow_html=True)
+
+    tab_promo, tab_freelance, tab_links = st.tabs(["📣 Promotion Sales", "💼 Freelance Tasks", "🔗 My Ref Links"])
+
+    with tab_promo:
+        sales = edata.get("as_promoter", [])
+        if not sales:
+            st.caption("No promotion sales yet. Go to the Affiliate Marketplace and get your unique link!")
+            if st.button("→ Go to Marketplace", key="earn_go_market"):
+                go("affiliate")
+        else:
+            for s in sales:
+                status_color = "#10b981" if s["status"] == "paid" else "#f59e0b"
+                st.markdown(f"""
+                <div class="earn-card">
+                  <div style="font-weight:700">{html.escape(s.get('product_title',''))}</div>
+                  <div style="font-size:13px;color:#64748b">Ref: <code>?ref={html.escape(s.get('ref_username',''))}</code></div>
+                  <div style="display:flex;justify-content:space-between;margin-top:6px">
+                    <span style="font-weight:700;color:#059669">Your cut: KES {int(s.get('promoter_cut',0)):,}</span>
+                    <span style="font-size:12px;font-weight:700;color:{status_color}">{s['status'].upper()}</span>
+                  </div>
+                  <div style="font-size:11px;color:#94a3b8">Week: {s.get('payout_week','')}</div>
+                </div>
+                """, unsafe_allow_html=True)
+
+    with tab_freelance:
+        tasks = edata.get("as_seller", [])
+        filtered = [t for t in tasks if t.get("sale_type") == "freelance"]
+        if not filtered:
+            st.caption("No completed freelance tasks yet. Browse the task board to find work!")
+            if st.button("→ Browse Tasks", key="earn_go_tasks"):
+                go("tasks")
+        else:
+            for s in filtered:
+                status_color = "#10b981" if s["status"] == "paid" else "#f59e0b"
+                st.markdown(f"""
+                <div class="earn-card">
+                  <div style="font-weight:700">{html.escape(s.get('product_title',''))}</div>
+                  <div style="display:flex;justify-content:space-between;margin-top:6px">
+                    <span style="font-weight:700;color:#059669">Your cut: KES {int(s.get('seller_cut',0)):,}</span>
+                    <span style="font-size:12px;font-weight:700;color:{status_color}">{s['status'].upper()}</span>
+                  </div>
+                  <div style="font-size:11px;color:#94a3b8">Week: {s.get('payout_week','')}</div>
+                </div>
+                """, unsafe_allow_html=True)
+
+    with tab_links:
+        lcode, ldata = api("POST", "/affiliate/ref/my_links")
+        links = ldata.get("links", []) if lcode == 200 else []
+        if not links:
+            st.caption("No affiliate links yet. Go to the Marketplace, pick a product, and get your unique link.")
+            if st.button("→ Get your link", key="earn_get_link"):
+                go("affiliate")
+        else:
+            app_base = ss.get("app_url", "")
+            for lnk in links:
+                ref = lnk.get("ref_username", "")
+                prod_id = lnk.get("product_id", "")
+                share_url = f"{app_base}?page=affiliate&ref={ref}&pid={prod_id}" if app_base else f"?page=affiliate&ref={ref}&pid={prod_id}"
+                st.markdown(f"""
+                <div class="earn-card" style="border-left:4px solid #6366f1">
+                  <div style="font-weight:700">{html.escape(lnk.get('product_title',''))}</div>
+                  <div style="font-size:12px;color:#6366f1;margin:4px 0">
+                    Your link: <code>?ref={ref}</code>
+                  </div>
+                  <div style="display:flex;gap:16px;font-size:13px;margin-top:6px;">
+                    <span>👆 {lnk.get('clicks',0)} clicks</span>
+                    <span>🛒 {lnk.get('sales_count',0)} sales</span>
+                    <span style="color:#059669;font-weight:700">KES {int(lnk.get('total_earned',0)):,} earned</span>
+                    <span style="color:#f59e0b;font-weight:700">KES {int(lnk.get('pending_payout',0)):,} pending</span>
+                  </div>
+                </div>
+                """, unsafe_allow_html=True)
+                st.code(share_url, language=None)
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  ADMIN — VERIFICATION QUEUE + PAYOUTS
+# ═══════════════════════════════════════════════════════════════════
+
+def admin_verify_queue():
+    """Admin sub-tab: review pending ID verifications."""
+    st.markdown("### 🪪 ID Verification Queue")
+    status_filter = st.radio("Show", ["pending", "approved", "rejected"], horizontal=True, key="avq_filter")
+    vcode, vdata = api("POST", "/admin/verify/list", {"status": status_filter})
+    items = vdata.get("verifications", []) if vcode == 200 else []
+    if not items:
+        st.caption(f"No {status_filter} verifications.")
+        return
+    for v in items:
+        with st.expander(f"{v.get('full_name','')} — {v.get('email','')} ({v.get('role','')})"):
+            st.write(f"**ID number:** {v.get('id_number','')}")
+            st.write(f"**Phone:** {v.get('phone','')}")
+            st.write(f"**ID front path:** `{v.get('id_front_path','')}`")
+            st.write(f"**ID back path:**  `{v.get('id_back_path','')}`")
+            st.write(f"**Selfie path:**   `{v.get('selfie_path','')}`")
+            st.write(f"**Status:** {v.get('status','')}")
+            if v.get("admin_note"):
+                st.caption(f"Note: {v['admin_note']}")
+            if v["status"] == "pending":
+                note = st.text_input("Note (optional)", key=f"vnote_{v['id']}")
+                c1v, c2v = st.columns(2)
+                if c1v.button("✅ Approve", key=f"vapp_{v['id']}", type="primary"):
+                    rc, _ = api("POST", "/admin/verify/review", {"id": v["id"], "action": "approve", "note": note})
+                    if rc == 200:
+                        st.success("Approved!")
+                        st.rerun()
+                if c2v.button("❌ Reject", key=f"vrej_{v['id']}"):
+                    rc, rd = api("POST", "/admin/verify/review", {"id": v["id"], "action": "reject", "note": note})
+                    if rc == 200:
+                        st.warning("Rejected.")
+                        st.rerun()
+                    else:
+                        st.error(rd.get("error", "Failed"))
+
+
+def admin_payouts():
+    """Admin sub-tab: Friday payout queue."""
+    st.markdown("### 💸 Friday Payout Queue")
+    import datetime
+    week_num = datetime.datetime.utcnow().strftime("%Y-%W")
+    st.caption(f"Current payout week: **{week_num}**")
+    ec, ed = api("POST", "/admin/earnings/summary", {"week": week_num})
+    if ec != 200:
+        st.error("Could not load earnings.")
+        return
+    c1p, c2p, c3p = st.columns(3)
+    c1p.metric("Platform cut", f"KES {ed.get('total_platform',0):,}")
+    c2p.metric("Seller payouts", f"KES {ed.get('total_sellers',0):,}")
+    c3p.metric("Promoter payouts", f"KES {ed.get('total_promoters',0):,}")
+
+    pending = ed.get("pending_payout", [])
+    if not pending:
+        st.info("No verified sales pending payout this week.")
+        return
+
+    st.markdown(f"**{len(pending)} transactions ready to pay out:**")
+    to_pay_ids = []
+    for s in pending:
+        col = "#059669" if s["sale_type"] == "freelance" else "#6366f1"
+        payout_to   = s.get("seller_email") if s["sale_type"] == "freelance" else s.get("promoter_email")
+        payout_amt  = s.get("seller_cut")   if s["sale_type"] == "freelance" else s.get("promoter_cut")
+        st.markdown(f"""
+        <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;margin-bottom:8px;
+          border-left:4px solid {col}">
+          <strong>{html.escape(s.get('product_title',''))}</strong>
+          &nbsp;·&nbsp; <span style="font-size:12px;color:{col};font-weight:700">{s['sale_type'].upper()}</span><br>
+          Pay to: <code>{html.escape(payout_to or '')}</code>
+          &nbsp;·&nbsp; <strong>KES {int(payout_amt or 0):,}</strong>
+        </div>
+        """, unsafe_allow_html=True)
+        to_pay_ids.append(s["id"])
+
+    if to_pay_ids:
+        if st.button(f"✅ Mark all {len(to_pay_ids)} as PAID (after M-Pesa disbursement)", type="primary", key="admin_mark_paid"):
+            pc, pd = api("POST", "/admin/earnings/mark_paid", {"ids": to_pay_ids})
+            if pc == 200:
+                st.success(f"Marked {pd.get('marked',0)} transactions as paid. ✅")
+                st.rerun()
+            else:
+                st.error(pd.get("error", "Could not update."))
+
 
 # ---------- Page frame ----------
 st.markdown(
@@ -4484,17 +4703,15 @@ hr {
 
 # Unauthenticated visitors are directed to sign-in before accessing app content.
 if signed_in():
-    nav = [("jobs", "Freelance Jobs"), ("my_work", "My Work"), ("community", "DGS Connect"),
-           ("learning", "Skills Academy"), ("my_learning", "My Learning"),
-           ("affiliate", "Affiliate Marketplace"), ("store", "Digital Store"),
-           ("account", "Account")]
+    nav = [("community", "Community"), ("learning", "Learning"),
+           ("jobs", "Jobs"), ("affiliate", "Marketplace"),
+           ("account", "My Account")]
     if ss.me.get("is_admin"):
         nav.append(("admin", "⚙ Admin"))
 else:
-    nav = [("jobs", "Freelance Jobs"), ("my_work", "My Work"), ("community", "DGS Connect"),
-           ("learning", "Skills Academy"), ("my_learning", "My Learning"),
-           ("affiliate", "Affiliate Marketplace"), ("store", "Digital Store"),
-           ("account", "Account")]
+    nav = [("community", "Community"), ("learning", "Learning"),
+           ("jobs", "Jobs"), ("affiliate", "Marketplace"),
+           ("account", "My Account")]
 for col, (pg, label) in zip(st.columns(len(nav)), nav):
     if col.button(label, key=f"nav_{pg}", use_container_width=True,
                   type="primary" if ss.page == pg else "secondary"):
@@ -4883,14 +5100,18 @@ elif page == "my_learning":
     my_learning_page()
 elif page == "store":
     store_page()
-elif page == "my_work":
-    freelance_workspace_page()
 elif page == "jobs":
     jobs_page()
 elif page == "community":
     community_page()
 elif page == "affiliate":
     affiliate_page()
+elif page == "tasks":
+    tasks_page()
+elif page == "earnings":
+    earnings_page()
+elif page == "verify":
+    id_verify_page()
 elif page == "account":
     account_page()
 elif page == "admin":
