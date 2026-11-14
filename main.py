@@ -3554,6 +3554,267 @@ def community_calls_signal_poll(email, b):
     return jsonify(signals=signals)
 
 
+
+
+# ---------------- Third-party commodity marketplace ----------------
+MARKETPLACE_PROMOTER_RATE = 2.5
+MARKETPLACE_LISTING_FEE_RATE = 5.0
+MARKETPLACE_PROMOTION_FEE_RATE = 5.0
+
+
+@app.post("/marketplace/listings")
+@need_app
+def marketplace_listings():
+    rows = db_select("marketplace_listings", {
+        "status": "eq.active", "select": "id,seller_name,title,description,price_kes,payment_method,payment_instructions,external_url,created_at",
+        "order": "created_at.desc", "limit": 200
+    }) or []
+    return jsonify(listings=rows)
+
+
+@app.post("/marketplace/listing/create")
+@need_user
+def marketplace_listing_create(email, b):
+    title = (b.get("title") or "").strip()[:140]
+    description = (b.get("description") or "").strip()[:2000]
+    payment_method = (b.get("payment_method") or "").strip()[:40]
+    payment_instructions = (b.get("payment_instructions") or "").strip()[:1200]
+    external_url = (b.get("external_url") or "").strip()[:500]
+    try:
+        price = round(float(b.get("price_kes") or 0), 2)
+    except (TypeError, ValueError):
+        price = 0
+    allowed_methods = {"mpesa_paybill", "mpesa_till", "mpesa_phone", "bank_transfer", "website_checkout", "whatsapp", "other"}
+    if not title or len(description) < 10 or price < 1:
+        return jsonify(error="Enter a product name, a useful description and a valid KES price."), 400
+    if payment_method not in allowed_methods or not payment_instructions:
+        return jsonify(error="Choose a payment method and provide the seller's payment instructions."), 400
+    if payment_method == "website_checkout" and not external_url:
+        return jsonify(error="Add the seller's checkout URL."), 400
+    if external_url and not re.match(r"^https://", external_url, re.I):
+        return jsonify(error="External links must use HTTPS."), 400
+    users = db_select("users", {"email": f"eq.{email}", "select": "name", "limit": 1}) or []
+    seller_name = (users[0].get("name") if users else "") or email.split("@")[0]
+    listing_id = str(uuid.uuid4())
+    fee_total = round(price * 0.10, 2)
+    db_insert("marketplace_listings", {
+        "id": listing_id, "seller_email": email, "seller_name": seller_name,
+        "title": title, "description": description, "price_kes": price,
+        "payment_method": payment_method, "payment_instructions": payment_instructions,
+        "external_url": external_url, "listing_fee_amount": fee_total,
+        "listing_fee_listing_component": round(price * 0.05, 2),
+        "listing_fee_promotion_component": round(price * 0.05, 2),
+        "listing_fee_status": "pending", "status": "fee_pending"
+    })
+    return jsonify(ok=True, listing_id=listing_id, listing_fee_kes=fee_total,
+                   listing_fee_listing_component=round(price * 0.05, 2),
+                   listing_fee_promotion_component=round(price * 0.05, 2)), 201
+
+
+@app.post("/marketplace/promote")
+@need_user
+def marketplace_promote(email, b):
+    listing_id = (b.get("listing_id") or "").strip()
+    listings = db_select("marketplace_listings", {
+        "id": f"eq.{listing_id}", "status": "eq.active",
+        "select": "id,title,price_kes", "limit": 1
+    }) if listing_id else []
+    if not listings:
+        return jsonify(error="This commodity is not currently available for promotion."), 404
+    existing = db_select("marketplace_referral_links", {
+        "listing_id": f"eq.{listing_id}", "promoter_email": f"eq.{email}",
+        "select": "referral_code", "limit": 1
+    }) or []
+    if existing:
+        return jsonify(ok=True, referral_code=existing[0]["referral_code"])
+    code = secrets.token_urlsafe(9).replace("-", "").replace("_", "")[:12].upper()
+    db_insert("marketplace_referral_links", {
+        "listing_id": listing_id, "promoter_email": email,
+        "referral_code": code, "click_count": 0, "status": "active"
+    })
+    return jsonify(ok=True, referral_code=code)
+
+
+@app.post("/marketplace/click")
+@need_app
+def marketplace_click():
+    b = body()
+    code = (b.get("referral_code") or "").strip().upper()
+    rows = db_select("marketplace_referral_links", {
+        "referral_code": f"eq.{code}", "status": "eq.active",
+        "select": "id,click_count", "limit": 1
+    }) if code else []
+    if rows:
+        db_update("marketplace_referral_links", {"id": rows[0]["id"]},
+                  {"click_count": int(rows[0].get("click_count") or 0) + 1})
+    return jsonify(ok=True)
+
+
+@app.post("/marketplace/order/create")
+@need_user
+def marketplace_order_create(email, b):
+    listing_id = (b.get("listing_id") or "").strip()
+    buyer_phone = (b.get("buyer_phone") or "").strip()[:40]
+    referral_code = (b.get("referral_code") or "").strip().upper()
+    listings = db_select("marketplace_listings", {
+        "id": f"eq.{listing_id}", "status": "eq.active",
+        "select": "id,seller_email,title,price_kes", "limit": 1
+    }) if listing_id else []
+    if not listings:
+        return jsonify(error="This commodity is not available."), 404
+    listing = listings[0]
+    promoter_email = None
+    if referral_code:
+        refs = db_select("marketplace_referral_links", {
+            "listing_id": f"eq.{listing_id}", "referral_code": f"eq.{referral_code}",
+            "status": "eq.active", "select": "promoter_email", "limit": 1
+        }) or []
+        if refs:
+            promoter_email = refs[0]["promoter_email"]
+    order_reference = "MKT-" + secrets.token_hex(6).upper()
+    order_id = str(uuid.uuid4())
+    db_insert("marketplace_orders", {
+        "id": order_id, "order_reference": order_reference,
+        "listing_id": listing_id, "seller_email": listing["seller_email"],
+        "customer_email": email, "buyer_phone": buyer_phone,
+        "promoter_email": promoter_email, "referral_code": referral_code if promoter_email else None,
+        "amount_kes": listing["price_kes"], "status": "awaiting_payment"
+    })
+    return jsonify(ok=True, order_reference=order_reference, amount_kes=listing["price_kes"],
+                   seller_email=listing["seller_email"], promoter_attributed=bool(promoter_email)), 201
+
+
+@app.post("/marketplace/orders/mine")
+@need_user
+def marketplace_orders_mine(email, b):
+    params = {"select": "id,order_reference,listing_id,customer_email,buyer_phone,promoter_email,referral_code,amount_kes,status,seller_transaction_reference,created_at,seller_confirmed_at",
+              "order": "created_at.desc", "limit": 200}
+    params["seller_email"] = f"eq.{email}"
+    rows = db_select("marketplace_orders", params) or []
+    return jsonify(orders=rows)
+
+
+@app.post("/marketplace/order/seller-confirm")
+@need_user
+def marketplace_order_seller_confirm(email, b):
+    order_id = (b.get("order_id") or "").strip()
+    transaction_reference = (b.get("transaction_reference") or "").strip()[:120]
+    rows = db_select("marketplace_orders", {
+        "id": f"eq.{order_id}", "seller_email": f"eq.{email}",
+        "select": "id,status,amount_kes", "limit": 1
+    }) if order_id else []
+    if not rows:
+        return jsonify(error="Order not found or you are not its seller."), 404
+    if rows[0]["status"] != "awaiting_payment":
+        return jsonify(error="This order is not awaiting seller confirmation."), 409
+    if len(transaction_reference) < 4:
+        return jsonify(error="Enter the payment transaction reference."), 400
+    db_update("marketplace_orders", {"id": order_id, "seller_email": email}, {
+        "status": "seller_confirmed", "seller_transaction_reference": transaction_reference,
+        "seller_confirmed_at": datetime.now(timezone.utc).isoformat()
+    })
+    return jsonify(ok=True, message="Seller confirmation recorded. The sale is awaiting DGS verification.")
+
+
+@app.post("/admin/marketplace/overview")
+@need_admin
+def admin_marketplace_overview(email, b):
+    listings = db_select("marketplace_listings", {
+        "select": "*", "order": "created_at.desc", "limit": 200
+    }) or []
+    orders = db_select("marketplace_orders", {
+        "select": "*", "order": "created_at.desc", "limit": 300
+    }) or []
+    commissions = db_select("marketplace_commissions", {
+        "select": "*", "order": "created_at.desc", "limit": 500
+    }) or []
+    return jsonify(listings=listings, orders=orders, commissions=commissions)
+
+
+@app.post("/admin/marketplace/listing/activate")
+@need_admin
+def admin_marketplace_listing_activate(email, b):
+    listing_id = (b.get("listing_id") or "").strip()
+    fee_reference = (b.get("fee_reference") or "").strip()[:120]
+    rows = db_select("marketplace_listings", {
+        "id": f"eq.{listing_id}", "listing_fee_status": "eq.pending",
+        "select": "id", "limit": 1
+    }) if listing_id else []
+    if not rows:
+        return jsonify(error="Pending listing fee not found."), 404
+    if len(fee_reference) < 4:
+        return jsonify(error="Enter the DGS fee payment reference before activating."), 400
+    db_update("marketplace_listings", {"id": listing_id}, {
+        "listing_fee_status": "paid", "listing_fee_reference": fee_reference,
+        "listing_fee_paid_at": datetime.now(timezone.utc).isoformat(),
+        "status": "active"
+    })
+    return jsonify(ok=True)
+
+
+@app.post("/admin/marketplace/order/verify")
+@need_admin
+def admin_marketplace_order_verify(email, b):
+    order_id = (b.get("order_id") or "").strip()
+    rows = db_select("marketplace_orders", {
+        "id": f"eq.{order_id}", "status": "eq.seller_confirmed",
+        "select": "*", "limit": 1
+    }) if order_id else []
+    if not rows:
+        return jsonify(error="Seller-confirmed order not found."), 404
+    order = rows[0]
+    if order.get("promoter_email"):
+        existing = db_select("marketplace_commissions", {
+            "order_id": f"eq.{order_id}", "select": "id", "limit": 1
+        }) or []
+        if not existing:
+            commission_amount = round(float(order["amount_kes"]) * MARKETPLACE_PROMOTER_RATE / 100, 2)
+            db_insert("marketplace_commissions", {
+                "order_id": order_id, "listing_id": order["listing_id"],
+                "promoter_email": order["promoter_email"], "sale_amount_kes": order["amount_kes"],
+                "commission_rate": MARKETPLACE_PROMOTER_RATE,
+                "commission_amount_kes": commission_amount, "status": "pending"
+            })
+    db_update("marketplace_orders", {"id": order_id, "status": "seller_confirmed"}, {
+        "status": "verified", "verified_by": email,
+        "verified_at": datetime.now(timezone.utc).isoformat()
+    })
+    return jsonify(ok=True, commission_created=bool(order.get("promoter_email")))
+
+
+@app.post("/marketplace/wallet")
+@need_user
+def marketplace_wallet(email, b):
+    rows = db_select("marketplace_commissions", {
+        "promoter_email": f"eq.{email}", "select": "*",
+        "order": "created_at.desc", "limit": 300
+    }) or []
+    pending = round(sum(float(r.get("commission_amount_kes") or 0) for r in rows if r.get("status") == "pending"), 2)
+    paid = round(sum(float(r.get("commission_amount_kes") or 0) for r in rows if r.get("status") == "paid"), 2)
+    return jsonify(commissions=rows, pending_kes=pending, paid_kes=paid)
+
+
+@app.post("/admin/marketplace/commission/settle")
+@need_admin
+def admin_marketplace_commission_settle(email, b):
+    commission_id = (b.get("commission_id") or "").strip()
+    payment_reference = (b.get("payment_reference") or "").strip()[:120]
+    rows = db_select("marketplace_commissions", {
+        "id": f"eq.{commission_id}", "status": "eq.pending",
+        "select": "id", "limit": 1
+    }) if commission_id else []
+    if not rows:
+        return jsonify(error="Pending commission not found."), 404
+    if len(payment_reference) < 4:
+        return jsonify(error="Enter the manual payment reference."), 400
+    db_update("marketplace_commissions", {"id": commission_id, "status": "pending"}, {
+        "status": "paid", "payment_reference": payment_reference,
+        "paid_by": email, "paid_at": datetime.now(timezone.utc).isoformat()
+    })
+    return jsonify(ok=True)
+
+
+
 # ═══════════════════════════════════════════════════════════════════
 #  AFFILIATE MARKETPLACE
 # ═══════════════════════════════════════════════════════════════════
