@@ -1797,32 +1797,23 @@ def jobs_list(email, b):
     # can request a larger page; owner archive management keeps its history.
     include_archived = bool(b.get("include_archived") and is_admin(email))
     try:
-        requested = int(b.get("limit", 50))
+        requested = int(b.get("limit", 60))
     except (TypeError, ValueError):
-        requested = 50
-    try:
-        offset = int(b.get("offset", 0))
-    except (TypeError, ValueError):
-        offset = 0
-    # Paginate instead of imposing a total board-size ceiling. The frontend
-    # requests the next page only when the user asks to see more listings.
-    limit = min(max(requested, 1), 250)
-    offset = max(offset, 0)
-    params = {"select": "*", "order": "posted_ts.desc", "limit": limit + 1, "offset": offset}
+        requested = 60
+    limit = min(max(requested, 1), 60)
+    params = {"select": "*", "order": "posted_ts.desc", "limit": limit}
     if not include_archived:
         params["tags"] = "not.ilike.*Status: Archived by admin*"
     rows = db_select("jobs", params)
     # Auto-seed static jobs if the board is empty
-    if not rows and offset == 0:
+    if not rows:
         try:
             new_jobs = fetch_rss_jobs()
             if new_jobs:
                 rows = db_select("jobs", params)
         except Exception as _e:
             app.logger.warning(f"Auto-seed jobs failed: {_e}")
-    has_more = len(rows) > limit
-    rows = rows[:limit]
-    return jsonify(jobs=rows, has_more=has_more, offset=offset, next_offset=offset + len(rows))
+    return jsonify(jobs=rows)
 
 
 RSS_FEEDS = [
@@ -2945,10 +2936,14 @@ def community_calls_token(email, b):
         call_type=row["call_type"],
         is_caller=is_caller,
         room=row["room_name"],
-        # Free public STUN servers — no account needed
+        # Free public STUN servers — several fallbacks for reliability
         ice_servers=[
             {"urls": "stun:stun.l.google.com:19302"},
             {"urls": "stun:stun1.l.google.com:19302"},
+            {"urls": "stun:stun2.l.google.com:19302"},
+            {"urls": "stun:stun3.l.google.com:19302"},
+            {"urls": "stun:stun4.l.google.com:19302"},
+            {"urls": "stun:stun.cloudflare.com:3478"},
         ]
     )
 
@@ -3338,21 +3333,22 @@ def affiliate_ref_sale():
         })
         if ref_row:
             rr = ref_row[0]
-            is_own = (rr["promoter_email"] == p["owner_email"])
-            if is_own:
-                # Platform's own product promoted by a promoter
-                # Promoter: 5%, Platform: 30%, Owner: 65%
-                promoter_cut = int(amount_kes * 0.05)
-                platform_cut = int(amount_kes * 0.30)
-                seller_cut   = amount_kes - promoter_cut - platform_cut
+            # is_platform_product = product is owned by the site admin (Joseph's own digital products)
+            is_platform_product = (p["owner_email"] == ADMIN_EMAIL)
+            if is_platform_product:
+                # Platform's OWN digital product sold by a promoter
+                # Promoter: 35%, Platform (owner): 65%
+                promoter_cut = int(amount_kes * 0.35)
+                platform_cut = 0   # owner IS the platform; recorded as seller_cut
+                seller_cut   = amount_kes - promoter_cut
             else:
                 # Third-party product via promoter link
-                # Buyer pays owner directly; platform records 10% fee (5% listing + 5% promo)
-                # Of the 5% promo fee: 50% to promoter, 50% to platform
-                promo_fee    = int(amount_kes * 0.05)   # 5% promo fee
-                listing_fee  = int(amount_kes * 0.05)   # 5% listing fee (already paid at posting, but recorded here)
-                promoter_cut = promo_fee // 2            # 2.5% of sale → promoter
-                platform_cut = listing_fee + (promo_fee - promoter_cut)  # 5% listing + 2.5% promo → platform
+                # Owner pays 10% total: 5% listing fee + 5% promotion fee
+                # Of the 5% promo fee: 50% → promoter, 50% → platform
+                promo_fee    = int(amount_kes * 0.05)   # 5% promo fee (split 50/50)
+                listing_fee  = int(amount_kes * 0.05)   # 5% listing fee → platform
+                promoter_cut = promo_fee // 2            # 2.5% → promoter
+                platform_cut = listing_fee + (promo_fee - promoter_cut)  # 5% + 2.5% = 7.5% → platform
                 seller_cut   = amount_kes - listing_fee - promo_fee      # 90% → seller
             # Sale starts as 'pending' — both sides must confirm before verified
             db_insert("task_sales", {
