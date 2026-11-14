@@ -734,8 +734,10 @@ if not ss.get("restored"):
         else:
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
+    ss.setdefault("market_referral", _qp("market_ref"))
+    ss.setdefault("market_listing", _qp("market_listing"))
     if _pg in ("community", "skills", "learning", "store", "jobs", "account", "admin", "affiliate") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
-        if not ss.me and _pg not in ("community", "account"):
+        if not ss.me and _pg not in ("community", "account", "affiliate"):
             _pg = None
         if _pg:
             ss.page, ss.track, ss.bundle = _pg, (_sk if _pg == "skill" else None), (_bd if _pg == "bundle" else None)
@@ -3495,8 +3497,8 @@ def affiliate_page():
         "Browse commodities", "List a commodity", "Seller orders", "Promoter links", "My commissions"
     ])
 
-    query_listing = _qp("market_listing")
-    query_ref = (_qp("market_ref") or "").strip().upper()
+    query_listing = ss.get("market_listing") or _qp("market_listing")
+    query_ref = (ss.get("market_referral") or _qp("market_ref") or "").strip().upper()
     if query_ref and query_ref not in ss.get("market_clicked_refs", set()):
         api("POST", "/marketplace/click", {"referral_code": query_ref})
         ss.market_clicked_refs = set(ss.get("market_clicked_refs", set())) | {query_ref}
@@ -3564,8 +3566,12 @@ def affiliate_page():
 
     with tab_orders:
         if not signed_in():
-            st.info("Sign in to view your seller orders.")
+            st.info("Sign in to view your seller listings and orders.")
         else:
+            lc, ld = api("POST", "/marketplace/listings/mine", {})
+            st.markdown("### My commodity listings")
+            for listing in (ld.get("listings", []) if lc == 200 else []):
+                st.write(f"{listing.get('title')} · KES {float(listing.get('price_kes') or 0):,.2f} · {listing.get('status')} · Listing fee: {listing.get('listing_fee_status')}")
             c, d = api("POST", "/marketplace/orders/mine", {})
             orders = d.get("orders", []) if c == 200 else []
             if not orders:
