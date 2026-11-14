@@ -217,26 +217,66 @@ def devremotely_items(payload):
 
 
 def curated_opportunities():
-    """Manually reviewed platform listing with explicit age and country eligibility."""
-    return [dict(
-        title="Computer Activity Data Contributor (18+ only)",
-        description=(
-            "Loggy3 is a computer-activity data contribution platform. Its official page "
-            "states that participation is limited to people over 18 in Kenya, the "
-            "Philippines, India and Pakistan. It supports Windows 10/11 and macOS. "
-            "The app records screen activity, computer inputs and metadata; review its "
-            "privacy notice carefully before any adult decides whether to participate. "
-            "Earnings vary by activity and tier and are not guaranteed."
+    """Manually reviewed opportunities with source, location and eligibility labels."""
+    return [
+        dict(
+            title="Multilingual Audio Quality Rater — Fuzu Atlas",
+            description=(
+                "Remote freelance audio-quality rating project listed on Fuzu for Kenya. "
+                "Applicants need English plus at least one of German, French, Arabic or Spanish, "
+                "a computer, reliable internet and suitable audio equipment. The listing includes "
+                "a short unpaid qualification task. Pay and payout method are not stated in the "
+                "listing; confirm both with Fuzu before accepting work. Deadline: 21 November 2026. "
+                "Review the original listing for full requirements and eligibility."
+            ),
+            link="https://www.fuzu.com/kenya/jobs/multilingual-audio-quality-raters-freelance-fuzu-atlas",
+            platform="Fuzu Atlas",
+            tags=(
+                "Freelance, Remote, Kenya, AI Jobs, Audio Quality, "
+                "Languages: English + German/French/Arabic/Spanish, "
+                "Age eligibility: 18+ per platform terms, Deadline: 21 Nov 2026"
+            ),
+            pay="Not disclosed",
         ),
-        link="https://loggy3.com/",
-        platform="Loggy3 (official platform listing)",
-        tags=(
-            "AI Jobs, Data Contribution, Remote, 18+ ONLY, "
-            "Eligible countries: Kenya; Philippines; India; Pakistan, "
-            "Age eligibility: Over 18 required, Status: Official platform information"
+        dict(
+            title="Photo Collection Contributor — Fuzu Atlas",
+            description=(
+                "Remote photo-collection contribution project listed on Fuzu for Kenya. "
+                "Requires a smartphone and submission of 24 personal photos; payment depends "
+                "on accepted submissions, with at least 11 photos required for payment. "
+                "The listing advertises up to approximately KSh 900. Confirm the current "
+                "submission rules and payout method on the original listing. "
+                "Deadline: 24 November 2026."
+            ),
+            link="https://www.fuzu.com/kenya/jobs/photo-collection-contributor-paid-ai-project-fuzu-atlas",
+            platform="Fuzu Atlas",
+            tags=(
+                "Freelance, Remote, Kenya, AI Jobs, Photo Collection, "
+                "Smartphone Required, Age eligibility: 18+ per platform terms, "
+                "Deadline: 24 Nov 2026"
+            ),
+            pay="Up to approx. KSh 900; acceptance-based",
         ),
-        pay="Variable; not guaranteed",
-    )]
+        dict(
+            title="Computer Activity Data Contributor — Loggy3 (18+)",
+            description=(
+                "Loggy3 is a computer-activity data contribution platform. Its official page "
+                "states that participation is limited to people over 18 in Kenya, the "
+                "Philippines, India and Pakistan. It supports Windows 10/11 and macOS. "
+                "The app records screen activity, computer inputs and metadata; review its "
+                "privacy notice carefully before deciding whether to participate. "
+                "Earnings vary by activity and tier and are not guaranteed."
+            ),
+            link="https://loggy3.com/",
+            platform="Loggy3 (official platform listing)",
+            tags=(
+                "Freelance, AI Jobs, Data Contribution, Remote, 18+ ONLY, "
+                "Eligible countries: Kenya; Philippines; India; Pakistan, "
+                "Age eligibility: Over 18 required"
+            ),
+            pay="Variable; not guaranteed",
+        ),
+    ]
 
 
 def _download_source(source, url, kind, tags=""):
