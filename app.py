@@ -3634,6 +3634,238 @@ def affiliate_page():
                         st.error(rdata.get("error", "Could not list. Try again."))
 
 
+
+def freelance_workspace_page():
+    st.markdown("## 🧰 My Work")
+    st.caption("Register as a client or freelancer, manage applications, confirm agreements, submit work and review agreement records.")
+    if not signed_in():
+        st.info("Sign in to access My Work.")
+        return
+
+    pc, pd = api("POST", "/freelance/profile/get")
+    profile = pd.get("profile") if pc == 200 else None
+    if pc not in (200,):
+        st.error(pd.get("error", "Freelance workspace is not available. Apply the database migration and try again."))
+        return
+
+    tab_profile, tab_jobs, tab_apps, tab_agreements, tab_ledger = st.tabs(
+        ["Profile", "Find / Post Jobs", "Applications", "Agreements & Delivery", "Earnings Records"]
+    )
+    with tab_profile:
+        st.markdown("### Work profile")
+        st.caption("You can select both roles. Registration is free.")
+        with st.form("freelance_profile_form"):
+            display_name = st.text_input("Display name", value=(profile or {}).get("display_name") or ss.me.get("name", ""))
+            headline = st.text_input("Professional headline", value=(profile or {}).get("headline") or "", max_chars=140)
+            bio = st.text_area("About your work", value=(profile or {}).get("bio") or "", height=110)
+            skill_options = ["Writing", "Copywriting", "Data entry", "Digital marketing", "Graphic design",
+                             "Video editing", "Web development", "Python", "JavaScript", "AI data annotation",
+                             "Virtual assistance", "Social media management", "Other"]
+            selected_skills = st.multiselect("Skills", skill_options, default=[x for x in ((profile or {}).get("skills") or []) if x in skill_options])
+            current_roles = (profile or {}).get("roles") or []
+            selected_roles = st.multiselect("I want to work as", ["freelancer", "client"],
+                                            default=[x for x in current_roles if x in ("freelancer", "client")])
+            portfolio_url = st.text_input("Portfolio link (optional)", value=(profile or {}).get("portfolio_url") or "")
+            country = st.text_input("Country", value=(profile or {}).get("country") or "Kenya")
+            save_profile = st.form_submit_button("Save work profile", type="primary")
+        if save_profile:
+            sc, sd = api("POST", "/freelance/profile/save", {
+                "display_name": display_name, "headline": headline, "bio": bio,
+                "skills": selected_skills, "roles": selected_roles,
+                "portfolio_url": portfolio_url, "country": country
+            })
+            if sc == 200:
+                st.success("Work profile saved.")
+                st.rerun()
+            else:
+                st.error(sd.get("error", "Could not save profile."))
+
+    with tab_jobs:
+        st.markdown("### Post a client job")
+        if "client" not in ((profile or {}).get("roles") or []):
+            st.info("Select the Client role in your work profile to post a job.")
+        else:
+            with st.form("freelance_post_job_form"):
+                job_title = st.text_input("Job title")
+                job_description = st.text_area("Describe the work, requirements and deliverables", height=130)
+                job_category = st.selectbox("Category", ["Website development", "Design", "Writing", "Marketing", "Data entry", "Video", "Other"])
+                job_skills = st.text_input("Required skills (comma-separated)")
+                b1, b2 = st.columns(2)
+                budget = b1.number_input("Agreed budget range / proposed budget", min_value=1.0, value=5000.0, step=500.0)
+                currency = b2.selectbox("Currency", ["KES", "USD"])
+                work_type = st.selectbox("Work arrangement", ["remote", "hybrid", "onsite"])
+                location = st.text_input("Location", value="Remote")
+                deadline = st.date_input("Target deadline")
+                post_job = st.form_submit_button("Publish job", type="primary")
+            if post_job:
+                payload = {"title": job_title, "description": job_description, "category": job_category,
+                           "skills": [x.strip() for x in job_skills.split(",") if x.strip()],
+                           "budget_amount": budget, "budget_currency": currency,
+                           "work_type": work_type, "location": location}
+                jc, jd = api("POST", "/freelance/jobs/create", payload)
+                if jc == 201:
+                    st.success("Job published.")
+                    st.rerun()
+                else:
+                    st.error(jd.get("error", "Could not publish job."))
+
+        st.divider()
+        st.markdown("### Available client-posted jobs")
+        jc, jd = api("POST", "/freelance/jobs/list", {"status": "open"})
+        jobs = jd.get("jobs", []) if jc == 200 else []
+        if not jobs:
+            st.caption("No client-posted jobs are currently available.")
+        for job in jobs:
+            if job.get("client_email") == ss.me.get("email"):
+                continue
+            with st.container(border=True):
+                st.markdown(f"**{job.get('title','Untitled')}**")
+                st.caption(f"{job.get('category','Other')} · {job.get('work_type','remote')} · Budget: {job.get('budget_currency','KES')} {job.get('budget_amount',0):,.2f}")
+                st.write((job.get("description") or "")[:700])
+                if job.get("skills"):
+                    st.caption("Skills: " + ", ".join(job["skills"]))
+                if "freelancer" in ((profile or {}).get("roles") or []):
+                    with st.form(f"apply_{job['id']}"):
+                        proposal = st.text_area("Your proposal", key=f"proposal_{job['id']}", height=90)
+                        proposed = st.number_input("Your proposed amount (optional)", min_value=0.0, value=0.0, key=f"amount_{job['id']}")
+                        days = st.number_input("Estimated days", min_value=1, max_value=365, value=7, key=f"days_{job['id']}")
+                        apply_now = st.form_submit_button("Apply")
+                    if apply_now:
+                        ac, ad = api("POST", "/freelance/applications/create", {
+                            "job_id": job["id"], "proposal": proposal,
+                            "proposed_amount": proposed or None, "estimated_days": int(days)
+                        })
+                        if ac == 201:
+                            st.success("Application submitted.")
+                        else:
+                            st.error(ad.get("error", "Could not submit application."))
+
+        st.divider()
+        st.markdown("### Jobs you posted")
+        mc, md = api("POST", "/freelance/jobs/mine")
+        for job in (md.get("jobs", []) if mc == 200 else []):
+            with st.expander(f"{job.get('title')} · {job.get('status')}"):
+                ac, ad = api("POST", "/freelance/applications/for-job", {"job_id": job["id"]})
+                applications = ad.get("applications", []) if ac == 200 else []
+                if not applications:
+                    st.caption("No applications yet.")
+                for application in applications:
+                    st.markdown(f"**{application.get('freelancer_email')}** · {application.get('status')}")
+                    st.write(application.get("proposal", ""))
+                    if application.get("status") in ("submitted", "shortlisted"):
+                        c1, c2 = st.columns(2)
+                        if c1.button("Shortlist", key=f"short_{application['id']}"):
+                            api("POST", "/freelance/applications/decision", {"application_id": application["id"], "decision": "shortlisted"})
+                            st.rerun()
+                        if c2.button("Accept", key=f"accept_{application['id']}"):
+                            rc, rd = api("POST", "/freelance/applications/decision", {"application_id": application["id"], "decision": "accepted"})
+                            if rc == 200:
+                                st.success("Application accepted. Create an agreement in the Agreements tab.")
+                            else:
+                                st.error(rd.get("error", "Could not accept application."))
+                            st.rerun()
+
+    with tab_apps:
+        st.markdown("### My applications")
+        ac, ad = api("POST", "/freelance/applications/mine")
+        applications = ad.get("applications", []) if ac == 200 else []
+        if not applications:
+            st.caption("You have not submitted any applications yet.")
+        for item in applications:
+            job = item.get("job") or {}
+            with st.container(border=True):
+                st.markdown(f"**{job.get('title','Job')}** · {item.get('status')}")
+                st.caption(f"Submitted {str(item.get('created_at',''))[:10]}")
+                st.write(item.get("proposal", ""))
+
+    with tab_agreements:
+        st.markdown("### Agreements")
+        agc, agd = api("POST", "/freelance/agreements/list")
+        agreements = agd.get("agreements", []) if agc == 200 else []
+        mc, md = api("POST", "/freelance/jobs/mine")
+        my_jobs = md.get("jobs", []) if mc == 200 else []
+        for job in my_jobs:
+            ac, ad = api("POST", "/freelance/applications/for-job", {"job_id": job["id"]})
+            for item in (ad.get("applications", []) if ac == 200 else []):
+                if item.get("status") == "accepted" and not any(x.get("job_id") == job["id"] for x in agreements):
+                    with st.expander(f"Create agreement · {job.get('title')}"):
+                        amount = st.number_input("Agreed project amount", min_value=1.0, value=float(job.get("budget_amount") or 1), key=f"agree_amt_{item['id']}")
+                        scope = st.text_area("Agreed scope, deliverables and revision expectations", key=f"agree_scope_{item['id']}")
+                        if st.button("Create agreement", key=f"create_agree_{item['id']}"):
+                            cc, cd = api("POST", "/freelance/agreements/create", {
+                                "application_id": item["id"], "agreed_amount": amount, "scope_summary": scope
+                            })
+                            if cc == 201:
+                                st.success("Agreement created. Both parties must confirm it.")
+                                st.rerun()
+                            else:
+                                st.error(cd.get("error", "Could not create agreement."))
+
+        if not agreements:
+            st.caption("No agreements yet.")
+        for agreement in agreements:
+            with st.container(border=True):
+                st.markdown(f"**Agreement · {agreement.get('status')}**")
+                st.caption(f"{agreement.get('currency')} {agreement.get('agreed_amount'):,.2f} · Client: {agreement.get('client_email')} · Freelancer: {agreement.get('freelancer_email')}")
+                st.write(agreement.get("scope_summary", ""))
+                st.info("The platform records the agreement only. The client pays the freelancer directly; no funds are held or transferred here.")
+                if agreement.get("status") == "awaiting_confirmation":
+                    if st.button("Confirm agreement", key=f"confirm_agreement_{agreement['id']}"):
+                        cc, cd = api("POST", "/freelance/agreements/confirm", {"agreement_id": agreement["id"]})
+                        if cc == 200:
+                            st.success("Your confirmation was recorded.")
+                            st.rerun()
+                        else:
+                            st.error(cd.get("error", "Could not confirm agreement."))
+                if agreement.get("status") == "active" and agreement.get("freelancer_email") == ss.me.get("email"):
+                    with st.form(f"submit_work_{agreement['id']}"):
+                        note = st.text_area("Describe the completed work")
+                        link = st.text_input("Deliverable link (optional)")
+                        submit_work = st.form_submit_button("Submit work")
+                    if submit_work:
+                        sc, sd = api("POST", "/freelance/submissions/create", {
+                            "agreement_id": agreement["id"], "submission_note": note, "deliverable_url": link
+                        })
+                        if sc == 201:
+                            st.success("Work submitted to the client.")
+                            st.rerun()
+                        else:
+                            st.error(sd.get("error", "Could not submit work."))
+                sc, sd = api("POST", "/freelance/submissions/list", {"agreement_id": agreement["id"]})
+                for submission in (sd.get("submissions", []) if sc == 200 else []):
+                    st.markdown(f"**Submission · {submission.get('status')}**")
+                    st.write(submission.get("submission_note", ""))
+                    if submission.get("deliverable_url"):
+                        st.markdown(f"[Open deliverable]({submission['deliverable_url']})")
+                    if agreement.get("client_email") == ss.me.get("email") and submission.get("status") == "submitted":
+                        feedback = st.text_input("Client feedback", key=f"feedback_{submission['id']}")
+                        r1, r2 = st.columns(2)
+                        if r1.button("Request revision", key=f"rev_{submission['id']}"):
+                            api("POST", "/freelance/submissions/review", {"submission_id": submission["id"], "decision": "revision_requested", "feedback": feedback})
+                            st.rerun()
+                        if r2.button("Approve work", key=f"approve_{submission['id']}"):
+                            rc, rd = api("POST", "/freelance/submissions/review", {"submission_id": submission["id"], "decision": "approved", "feedback": feedback})
+                            if rc == 200:
+                                st.success("Work approved and agreement marked complete.")
+                            else:
+                                st.error(rd.get("error", "Could not approve work."))
+                            st.rerun()
+
+    with tab_ledger:
+        st.markdown("### Earnings and agreement records")
+        lc, ld = api("POST", "/freelance/ledger/mine")
+        st.info(ld.get("notice", "Agreement records only; no withdrawable cash balance."))
+        entries = ld.get("entries", []) if lc == 200 else []
+        if entries:
+            st.dataframe([{
+                "Date": str(x.get("recorded_at", ""))[:10],
+                "Type": x.get("entry_type", "").replace("_", " ").title(),
+                "Amount": f"{x.get('currency','KES')} {float(x.get('amount') or 0):,.2f}",
+                "Description": x.get("description", "")
+            } for x in entries], use_container_width=True, hide_index=True)
+        else:
+            st.caption("No agreement records yet.")
+
 def jobs_page():
     st.markdown("""
     <div style="background:linear-gradient(135deg,#1e3a5f,#0f172a);border-radius:14px;padding:28px 24px 20px;margin-bottom:20px;">
@@ -4138,14 +4370,14 @@ hr {
 
 # Unauthenticated visitors are directed to sign-in before accessing app content.
 if signed_in():
-    nav = [("jobs", "Freelance Jobs"), ("community", "DGS Connect"),
+    nav = [("jobs", "Freelance Jobs"), ("my_work", "My Work"), ("community", "DGS Connect"),
            ("learning", "Skills Academy"), ("my_learning", "My Learning"),
            ("affiliate", "Affiliate Marketplace"), ("store", "Digital Store"),
            ("account", "Account")]
     if ss.me.get("is_admin"):
         nav.append(("admin", "⚙ Admin"))
 else:
-    nav = [("jobs", "Freelance Jobs"), ("community", "DGS Connect"),
+    nav = [("jobs", "Freelance Jobs"), ("my_work", "My Work"), ("community", "DGS Connect"),
            ("learning", "Skills Academy"), ("my_learning", "My Learning"),
            ("affiliate", "Affiliate Marketplace"), ("store", "Digital Store"),
            ("account", "Account")]
@@ -4537,6 +4769,8 @@ elif page == "my_learning":
     my_learning_page()
 elif page == "store":
     store_page()
+elif page == "my_work":
+    freelance_workspace_page()
 elif page == "jobs":
     jobs_page()
 elif page == "community":
