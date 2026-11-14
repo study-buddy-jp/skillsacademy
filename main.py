@@ -1797,10 +1797,12 @@ def jobs_list(email, b):
     # can request a larger page; owner archive management keeps its history.
     include_archived = bool(b.get("include_archived") and is_admin(email))
     try:
-        requested = int(b.get("limit", 60))
+        requested = int(b.get("limit", 250))
     except (TypeError, ValueError):
-        requested = 60
-    limit = min(max(requested, 1), 60)
+        requested = 250
+    # Keep the full accumulated board visible; discovery appends new rows and
+    # older listings must not disappear merely because the page was capped at 60.
+    limit = min(max(requested, 1), 250)
     params = {"select": "*", "order": "posted_ts.desc", "limit": limit}
     if not include_archived:
         params["tags"] = "not.ilike.*Status: Archived by admin*"
