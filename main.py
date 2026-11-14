@@ -65,6 +65,7 @@ APP_URL = env("APP_URL")                    # your Streamlit address, used in em
 VAPID_PUBLIC_KEY = env("VAPID_PUBLIC_KEY")
 VAPID_PRIVATE_KEY = env("VAPID_PRIVATE_KEY")
 VAPID_CLAIMS_EMAIL = env("VAPID_CLAIMS_EMAIL", "mailto:notifications@skillsacademy.app")
+FREELANCE_JOB_PROMOTION_FEE_KES = int(env("FREELANCE_JOB_PROMOTION_FEE_KES", "0") or 0)
 
 # ---- Skills and prices (must match app.py; the server decides every price) ----
 MONEY = ["Affiliate marketing", "Digital marketing", "Data entry"]
@@ -1268,8 +1269,9 @@ def paystack_webhook():
     if ev.get("event") == "charge.success" and ref:
         try:
             settle_card(ref)
+            settle_freelance_service_payment(ref)
         except Exception:
-            app.logger.exception("Could not record card payment")
+            app.logger.exception("Could not record Paystack payment")
     return "", 200
 
 
@@ -1819,6 +1821,228 @@ def jobs_list(email, b):
 
 # ---------------- Agreement-based freelance marketplace ----------------
 FREELANCE_COMMISSION_RATE = 10.0
+
+def _service_paystack_checkout(email, payment_type, amount, currency="KES", related_job_id=None, related_order_id=None):
+    """Create a hosted Paystack checkout. Prices and references are generated server-side."""
+    if not PAYSTACK_SECRET:
+        return None, (jsonify(error="Paystack payments are not configured on the service."), 503)
+    try:
+        amount = round(float(amount), 2)
+    except (TypeError, ValueError):
+        return None, (jsonify(error="Invalid payment amount."), 400)
+    currency = (currency or "KES").upper()
+    if amount <= 0 or currency not in ("KES", "USD"):
+        return None, (jsonify(error="A valid KES or USD amount is required."), 400)
+    reference = "FSA" + uid()[:18].upper()
+    payload = {
+        "email": email, "amount": int(round(amount * 100)), "currency": currency,
+        "reference": reference,
+        "callback_url": f"{PUBLIC_URL}/paid",
+        "metadata": {"payment_type": payment_type, "related_job_id": related_job_id,
+                     "related_order_id": related_order_id, "custom_fields": [
+                         {"display_name": "Payment purpose", "variable_name": "payment_purpose",
+                          "value": payment_type.replace("_", " ").title()}]},
+    }
+    try:
+        data = paystack_call("POST", "/transaction/initialize", payload)
+    except Exception:
+        app.logger.exception("Could not initialize freelance service payment")
+        return None, (jsonify(error="Could not reach Paystack. Please try again."), 502)
+    info = data.get("data") or {}
+    if not data.get("status") or not info.get("authorization_url"):
+        app.logger.error("Paystack service checkout rejected: %s", data)
+        return None, (jsonify(error="Paystack could not start this payment."), 502)
+    db_insert("freelance_service_payments", {
+        "payer_email": email, "payment_type": payment_type,
+        "related_job_id": related_job_id, "related_order_id": related_order_id,
+        "amount": amount, "currency": currency, "provider": "paystack",
+        "provider_reference": reference, "status": "pending",
+        "metadata": {"purpose": payment_type}
+    })
+    return {"reference": reference, "url": info["authorization_url"], "amount": amount, "currency": currency}, None
+
+
+def settle_freelance_service_payment(reference):
+    """Verify the transaction directly with Paystack; webhook payloads alone never settle payments."""
+    rows = db_select("freelance_service_payments", {
+        "provider_reference": f"eq.{reference}", "select": "*", "limit": 1
+    })
+    if not rows or rows[0].get("status") == "paid":
+        return
+    row = rows[0]
+    data = paystack_call("GET", f"/transaction/verify/{reference}")
+    transaction = data.get("data") or {}
+    if not data.get("status"):
+        return
+    state = transaction.get("status")
+    if state == "success":
+        expected_amount = int(round(float(row["amount"]) * 100))
+        if transaction.get("currency") != row["currency"] or int(transaction.get("amount") or 0) < expected_amount:
+            db_update("freelance_service_payments", {"provider_reference": reference}, {"status": "failed"})
+            app.logger.error("Paystack service payment amount/currency mismatch for %s", reference)
+            return
+        db_update("freelance_service_payments", {"provider_reference": reference}, {
+            "status": "paid", "paid_at": datetime.now(timezone.utc).isoformat()
+        })
+        if row["payment_type"] == "job_promotion" and row.get("related_job_id"):
+            expires = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+            db_update("freelance_jobs", {"id": row["related_job_id"]}, {
+                "promotion_status": "promoted", "promotion_expires_at": expires,
+                "updated_at": datetime.now(timezone.utc).isoformat()
+            })
+        elif row["payment_type"] == "dgs_website_service" and row.get("related_order_id"):
+            db_update("dgs_website_orders", {"id": row["related_order_id"]}, {
+                "status": "paid", "paid_at": datetime.now(timezone.utc).isoformat(),
+                "updated_at": datetime.now(timezone.utc).isoformat()
+            })
+    elif state in ("failed", "reversed"):
+        db_update("freelance_service_payments", {"provider_reference": reference}, {"status": "failed"})
+
+
+@app.post("/freelance/payments/config")
+@need_user
+def freelance_payments_config(email, b):
+    return jsonify(paystack_ready=bool(PAYSTACK_SECRET),
+                   job_promotion_fee_kes=FREELANCE_JOB_PROMOTION_FEE_KES,
+                   job_promotion_enabled=bool(PAYSTACK_SECRET and FREELANCE_JOB_PROMOTION_FEE_KES > 0))
+
+
+@app.post("/freelance/jobs/promotion/initialize")
+@need_user
+def freelance_job_promotion_initialize(email, b):
+    job = _freelance_job(b.get("job_id")) if b.get("job_id") else None
+    if not job or job.get("client_email") != email:
+        return jsonify(error="Job not found or access denied."), 404
+    if job.get("status") not in ("open", "in_progress"):
+        return jsonify(error="Only an active job can be promoted."), 409
+    if job.get("promotion_status") == "promoted" and job.get("promotion_expires_at"):
+        try:
+            if datetime.fromisoformat(job["promotion_expires_at"].replace("Z", "+00:00")) > datetime.now(timezone.utc):
+                return jsonify(error="This job is already promoted."), 409
+        except ValueError:
+            pass
+    if FREELANCE_JOB_PROMOTION_FEE_KES <= 0:
+        return jsonify(error="Job promotion is not enabled yet. The administrator must set FREELANCE_JOB_PROMOTION_FEE_KES in Render."), 503
+    recent = db_select("freelance_service_payments", {
+        "payer_email": f"eq.{email}", "related_job_id": f"eq.{job['id']}",
+        "payment_type": "eq.job_promotion", "status": "eq.pending", "select": "id", "limit": 1
+    })
+    if recent:
+        return jsonify(error="A promotion payment is already pending. Complete it or wait for it to expire."), 409
+    checkout, error = _service_paystack_checkout(email, "job_promotion", FREELANCE_JOB_PROMOTION_FEE_KES,
+                                                  "KES", related_job_id=job["id"])
+    if error:
+        return error
+    db_update("freelance_jobs", {"id": job["id"]}, {"promotion_status": "pending_payment"})
+    return jsonify(ok=True, **checkout)
+
+
+@app.post("/dgs/website/orders/create")
+@need_user
+def dgs_website_order_create(email, b):
+    service = (b.get("service_type") or "").strip()[:80]
+    brief = (b.get("brief") or "").strip()[:5000]
+    if service not in ("Business website", "Portfolio website", "E-commerce website",
+                       "Website redesign", "Landing page", "Custom web application", "Other"):
+        return jsonify(error="Choose a valid DGS website service."), 400
+    if len(brief) < 30:
+        return jsonify(error="Describe the website you need in at least 30 characters."), 400
+    db_insert("dgs_website_orders", {
+        "customer_email": email, "service_type": service, "brief": brief,
+        "currency": "KES", "status": "quote_requested"
+    })
+    rows = db_select("dgs_website_orders", {
+        "customer_email": f"eq.{email}", "service_type": f"eq.{service}",
+        "order": "created_at.desc", "limit": 1, "select": "*"
+    })
+    return jsonify(ok=True, order=rows[0] if rows else None), 201
+
+
+@app.post("/dgs/website/orders/list")
+@need_user
+def dgs_website_orders_list(email, b):
+    params = {"select": "*", "order": "created_at.desc", "limit": 100}
+    if not is_admin(email):
+        params["customer_email"] = f"eq.{email}"
+    rows = db_select("dgs_website_orders", params)
+    return jsonify(orders=rows, is_admin=is_admin(email))
+
+
+@app.post("/admin/dgs/website/orders/quote")
+@need_admin
+def admin_dgs_website_order_quote(email, b):
+    order_id = b.get("order_id")
+    rows = db_select("dgs_website_orders", {"id": f"eq.{order_id}", "select": "*", "limit": 1}) if order_id else []
+    if not rows:
+        return jsonify(error="Website order not found."), 404
+    order = rows[0]
+    if order.get("status") not in ("quote_requested", "quoted"):
+        return jsonify(error="This order can no longer be quoted."), 409
+    try:
+        amount = round(float(b.get("quote_amount")), 2)
+    except (TypeError, ValueError):
+        amount = 0
+    currency = (b.get("currency") or "KES").upper()
+    if amount <= 0 or currency not in ("KES", "USD"):
+        return jsonify(error="Enter a valid quote in KES or USD."), 400
+    db_update("dgs_website_orders", {"id": order_id}, {
+        "quote_amount": amount, "currency": currency, "status": "quoted",
+        "quoted_by": email, "quoted_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat()
+    })
+    return jsonify(ok=True)
+
+
+@app.post("/dgs/website/orders/pay")
+@need_user
+def dgs_website_order_pay(email, b):
+    order_id = b.get("order_id")
+    rows = db_select("dgs_website_orders", {
+        "id": f"eq.{order_id}", "customer_email": f"eq.{email}", "select": "*", "limit": 1
+    }) if order_id else []
+    if not rows:
+        return jsonify(error="Website order not found or access denied."), 404
+    order = rows[0]
+    if order.get("status") != "quoted" or not order.get("quote_amount"):
+        return jsonify(error="DGS has not issued a payable quote for this order yet."), 409
+    pending = db_select("freelance_service_payments", {
+        "related_order_id": f"eq.{order_id}", "payment_type": "eq.dgs_website_service",
+        "status": "eq.pending", "select": "provider_reference", "limit": 1
+    })
+    if pending:
+        return jsonify(error="A payment is already pending for this order."), 409
+    checkout, error = _service_paystack_checkout(email, "dgs_website_service", order["quote_amount"],
+                                                  order["currency"], related_order_id=order_id)
+    if error:
+        return error
+    db_update("dgs_website_orders", {"id": order_id}, {
+        "status": "payment_pending", "updated_at": datetime.now(timezone.utc).isoformat()
+    })
+    return jsonify(ok=True, **checkout)
+
+
+@app.post("/freelance/payments/status")
+@need_user
+def freelance_service_payment_status(email, b):
+    reference = (b.get("reference") or "").strip()
+    rows = db_select("freelance_service_payments", {
+        "provider_reference": f"eq.{reference}", "payer_email": f"eq.{email}",
+        "select": "provider_reference,status,payment_type,amount,currency", "limit": 1
+    }) if reference else []
+    if not rows:
+        return jsonify(error="Payment not found."), 404
+    if rows[0]["status"] == "pending":
+        try:
+            settle_freelance_service_payment(reference)
+        except Exception:
+            app.logger.exception("Could not verify service payment status")
+    refreshed = db_select("freelance_service_payments", {
+        "provider_reference": f"eq.{reference}", "payer_email": f"eq.{email}",
+        "select": "provider_reference,status,payment_type,amount,currency", "limit": 1
+    })
+    return jsonify(payment=refreshed[0] if refreshed else rows[0])
+
+
 
 
 def _freelance_profile(email):
