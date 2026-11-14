@@ -3611,6 +3611,17 @@ def marketplace_listing_create(email, b):
                    listing_fee_promotion_component=round(price * 0.05, 2)), 201
 
 
+
+
+@app.post("/marketplace/listings/mine")
+@need_user
+def marketplace_listings_mine(email, b):
+    rows = db_select("marketplace_listings", {
+        "seller_email": f"eq.{email}", "select": "*",
+        "order": "created_at.desc", "limit": 100
+    }) or []
+    return jsonify(listings=rows)
+
 @app.post("/marketplace/promote")
 @need_user
 def marketplace_promote(email, b):
