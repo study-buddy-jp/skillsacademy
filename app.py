@@ -3723,9 +3723,38 @@ def jobs_page():
     )
     cats = ["All categories", "AI Jobs", "Writing", "Marketing", "Design", "Tech", "Data Entry", "Remote"]
     cat = c2.selectbox("Category", cats, key="jobs_cat", label_visibility="collapsed")
+    # Load the board in pages so it can grow without a fixed total-job cap.
+    JOBS_PAGE_SIZE = 50
+    if "jobs_offset" not in ss:
+        ss.jobs_offset = 0
+    if "jobs_has_more" not in ss:
+        ss.jobs_has_more = True
+
+    def load_job_page(reset=False):
+        if reset:
+            ss.jobs = []
+            ss.jobs_offset = 0
+            ss.jobs_has_more = True
+        if not ss.jobs_has_more:
+            return
+        code, data = api("POST", "/jobs/list", {
+            "limit": JOBS_PAGE_SIZE,
+            "offset": int(ss.jobs_offset),
+        })
+        if code == 200:
+            existing = {str(item.get("id")) for item in (ss.jobs or [])}
+            incoming = data.get("jobs", [])
+            ss.jobs = (ss.jobs or []) + [
+                item for item in incoming if str(item.get("id")) not in existing
+            ]
+            ss.jobs_offset += len(incoming)
+            ss.jobs_has_more = bool(data.get("has_more", len(incoming) == JOBS_PAGE_SIZE))
+        elif reset:
+            ss.jobs = []
+            ss.jobs_has_more = False
+
     if c3.button("🔄 Refresh", key="jobs_refresh") or ss.jobs is None:
-        code, d = api("POST", "/jobs/list")
-        ss.jobs = d.get("jobs", []) if code == 200 else []
+        load_job_page(reset=True)
 
     jobs = ss.jobs or []
 
@@ -3835,6 +3864,13 @@ def jobs_page():
             if matched_skill:
                 if btn_cols[1].button(f"📚 Learn {matched_skill[:20]}", key=f"learn_{j['id']}", use_container_width=True):
                     go("skill", matched_skill)
+
+    if ss.jobs_has_more:
+        if st.button("⬇️ Load more jobs", key="jobs_load_more", use_container_width=True):
+            load_job_page()
+            st.rerun()
+    else:
+        st.caption("You’re viewing all currently loaded job listings.")
 
     st.markdown('<div style="color:#475569;font-size:12px;margin-top:16px;">⚠️ Always verify a job is genuine. Never pay anyone to get a job.</div>', unsafe_allow_html=True)
 
