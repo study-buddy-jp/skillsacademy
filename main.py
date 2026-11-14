@@ -1881,9 +1881,6 @@ def settle_freelance_service_payment(reference):
             db_update("freelance_service_payments", {"provider_reference": reference}, {"status": "failed"})
             app.logger.error("Paystack service payment amount/currency mismatch for %s", reference)
             return
-        db_update("freelance_service_payments", {"provider_reference": reference}, {
-            "status": "paid", "paid_at": datetime.now(timezone.utc).isoformat()
-        })
         if row["payment_type"] == "job_promotion" and row.get("related_job_id"):
             expires = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
             db_update("freelance_jobs", {"id": row["related_job_id"]}, {
@@ -1895,6 +1892,9 @@ def settle_freelance_service_payment(reference):
                 "status": "paid", "paid_at": datetime.now(timezone.utc).isoformat(),
                 "updated_at": datetime.now(timezone.utc).isoformat()
             })
+        db_update("freelance_service_payments", {"provider_reference": reference}, {
+            "status": "paid", "paid_at": datetime.now(timezone.utc).isoformat()
+        })
     elif state in ("failed", "reversed"):
         db_update("freelance_service_payments", {"provider_reference": reference}, {"status": "failed"})
 
@@ -1925,7 +1925,9 @@ def freelance_job_promotion_initialize(email, b):
         return jsonify(error="Job promotion is not enabled yet. The administrator must set FREELANCE_JOB_PROMOTION_FEE_KES in Render."), 503
     recent = db_select("freelance_service_payments", {
         "payer_email": f"eq.{email}", "related_job_id": f"eq.{job['id']}",
-        "payment_type": "eq.job_promotion", "status": "eq.pending", "select": "id", "limit": 1
+        "payment_type": "eq.job_promotion", "status": "eq.pending",
+        "created_at": f"gte.{(datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()}",
+        "select": "id", "limit": 1
     })
     if recent:
         return jsonify(error="A promotion payment is already pending. Complete it or wait for it to expire."), 409
