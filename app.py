@@ -3715,7 +3715,12 @@ def jobs_page():
 
     # --- controls row ---
     c1, c2, c3 = st.columns([3, 2, 1])
-    search = c1.text_input("🔍 Search jobs", placeholder="e.g. data entry, writing, AI…", key="jobs_search", label_visibility="collapsed")
+    search = c1.text_input(
+        "🔍 Search by job or platform name",
+        placeholder="Search a job title or name, e.g. Fuzu, Photo Collection, Loggy3…",
+        key="jobs_search",
+        label_visibility="collapsed",
+    )
     cats = ["All categories", "AI Jobs", "Writing", "Marketing", "Design", "Tech", "Data Entry", "Remote"]
     cat = c2.selectbox("Category", cats, key="jobs_cat", label_visibility="collapsed")
     if c3.button("🔄 Refresh", key="jobs_refresh") or ss.jobs is None:
@@ -3773,10 +3778,12 @@ def jobs_page():
         return found or ["Remote"]
 
     if search:
-        # AND matching makes multi-word searches predictable; the whole listing
-        # is searched, not just its title. Case-insensitive platform searches
-        # such as "loggy3", "outlier", and "appen" are supported.
-        query_terms = [part for part in re.split(r"\s+", search.casefold().strip()) if part]
+        # Search by the actual job title, employer/platform or source name,
+        # while still allowing keywords from the description and tags.
+        # Common spelling variant "fuzo" is normalized to the platform name Fuzu.
+        query = search.casefold().strip()
+        query = re.sub(r"\bfuzo\b", "fuzu", query)
+        query_terms = [part for part in re.split(r"\s+", query) if part]
         jobs = [j for j in jobs if all(term in job_search_text(j) for term in query_terms)]
     if cat != "All categories":
         jobs = [j for j in jobs if cat in categories_for_job(j)]
