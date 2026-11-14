@@ -3566,7 +3566,7 @@ def affiliate_page():
         st.markdown("#### 🌟 Featured Templates & Digital Products")
         st.caption("Curated digital products from the Skills Academy team — pay once, download instantly.")
         for pp in PRESET_PRODUCTS:
-            payout = int(pp["price_kes"] * 0.5)
+            payout = int(pp["price_kes"] * 0.35)   # promoter gets 35% on platform products
             st.markdown(f"""
             <div class="aff-card" style="border-left:4px solid #6366f1;">
               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
@@ -3578,7 +3578,7 @@ def affiliate_page():
                 </div>
               </div>
               <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
-                <div class="aff-payout">💰 Promote &amp; Earn KES {payout:,} per sale</div>
+                <div class="aff-payout">💰 Promote &amp; Earn KES {payout:,} per sale (35%)</div>
                 <span style="font-size:12px;color:#94a3b8;">Price: KES {pp['price_kes']:,}</span>
               </div>
             </div>""", unsafe_allow_html=True)
@@ -3590,7 +3590,7 @@ def affiliate_page():
                         "price_kes": pp["price_kes"], "link": ""
                     })
                     if pcode_p == 200:
-                        st.success(f"Listed! Earn KES {payout:,} per sale. 🎉")
+                        st.success(f"Listed! Earn KES {payout:,} per sale (35%). 🎉")
                     else:
                         st.info("Already listed — get your unique link →")
                 if pc2.button(f"🔗 Get my link", key=f"aff_pref_{pp['id']}", use_container_width=True):
@@ -3609,7 +3609,7 @@ def affiliate_page():
                             st.success("Your unique affiliate link (copy and share this):")
                             st.code(share_link2, language=None)
                         else:
-                            st.error("Could not generate link.")
+                            st.error(rfd2.get("error", "Could not generate link."))
                     else:
                         st.info("List the product first, then get your link.")
             else:
@@ -3635,14 +3635,14 @@ def affiliate_page():
             for prod in products:
                 pid = prod.get("id", "")
                 price = prod.get("price_kes", 0)
-                payout = int(price * 0.5) if price else 0
+                payout = int(price * 0.025) if price else 0  # promoter gets 2.5% of sale (half of 5% promo fee)
                 st.markdown(f"""
                 <div class="aff-card">
-                  <div class="aff-badge">50% payout · KES {payout:,} per sale</div>
+                  <div class="aff-badge">2.5% promo commission · KES {payout:,} per sale</div>
                   <div class="aff-title">{html.escape(prod.get('title',''))}</div>
                   <div class="aff-desc">{html.escape(prod.get('description','')[:200])}</div>
                   <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <div class="aff-payout">💰 Earn KES {payout:,} per sale</div>
+                    <div class="aff-payout">💰 Earn KES {payout:,} per sale promoted</div>
                     <span style="font-size:12px;color:#94a3b8;">Product price: KES {price:,}</span>
                   </div>
                 </div>
@@ -3652,7 +3652,7 @@ def affiliate_page():
                     if col_a.button(f"📣 Promote this product", key=f"aff_pick_{pid}", use_container_width=True):
                         pcode2, pdata2 = api("POST", "/affiliate/apply", {"product_id": pid})
                         if pcode2 == 200:
-                            st.success(f"You are now an affiliate! You earn KES {payout:,} per sale. 🎉")
+                            st.success(f"You are now a promoter! You earn KES {payout:,} per sale promoted. 🎉")
                         else:
                             st.error(pdata2.get("error", "Could not apply. Try again."))
                     if col_b.button(f"🔗 Get my unique link", key=f"aff_ref_{pid}", use_container_width=True):
@@ -3665,7 +3665,7 @@ def affiliate_page():
                             st.code(share_link, language=None)
                             st.caption(f"Clicks: {rfd.get('clicks',0)} · Sales: {rfd.get('sales_count',0)} · Earned: KES {rfd.get('total_earned',0):,}")
                         else:
-                            st.error(rfd.get("error", "Could not generate link."))
+                            st.error(rfd.get("error", f"Could not generate link (HTTP {rfc})."))
 
     with tab_post:
         if not signed_in():
