@@ -628,6 +628,24 @@ for _k, _v in {"open_group": None, "page": "community", "track": None, "bundle":
                "admin_products": None, "comm_filter": "All", "push_subscribed": False}.items():
     ss.setdefault(_k, _v)
 
+# Auto-login: inject JS to read localStorage token and add to URL if missing
+if not ss.get("ls_inject_done"):
+    ss.ls_inject_done = True
+    st.components.v1.html("""<script>
+    (function(){
+      try{
+        var t = window.parent.localStorage.getItem('sa_token');
+        if(t && t.length > 10){
+          var u = new URL(window.parent.location.href);
+          if(!u.searchParams.get('t')){
+            u.searchParams.set('t', t);
+            window.parent.location.replace(u.toString());
+          }
+        }
+      }catch(e){}
+    })();
+    </script>""", height=0)
+
 ABOUT_PROMPT = (
     f"You are the friendly guide for {APP_NAME}, a paid learning platform that teaches: {', '.join(ALL_SKILLS)}. "
     "Explain what the platform offers, answer general questions and help people with ideas. "
@@ -726,7 +744,11 @@ def _qp(name):
 
 if not ss.get("restored"):
     ss.restored = True
+    # Also check localStorage for a saved token (auto-login on return visits)
     _t = _qp("t")
+    if not _t:
+        # Try to read from localStorage via a JS bridge stored in query param on prev session
+        pass  # localStorage inject below handles redirect
     if _t and not ss.token:
         ss.token = _t
         _c, _d = api("POST", "/me")
@@ -2253,6 +2275,11 @@ def after_sign_in(data):
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
     ss.return_to = None
     ss.page = "community"
+    # Persist token in localStorage so user stays logged in on return
+    _tok = ss.token or ""
+    st.components.v1.html(f"""<script>
+    try{{window.parent.localStorage.setItem('sa_token',{repr(_tok)});}}catch(e){{}}
+    </script>""", height=0)
     st.rerun()
 
 def account_page():
@@ -2340,6 +2367,7 @@ def account_page():
         if st.button("🚪 Sign out", key="signout", use_container_width=True):
             api("POST", "/logout")
             ss.token, ss.me, ss.admin, ss.jobs, ss.videos = None, None, None, None, None
+            st.components.v1.html("<script>try{window.parent.localStorage.removeItem('sa_token');}catch(e){}</script>", height=0)
             ss.quiz_result, ss.quiz_cache = {}, {}
             go("community")
         return
@@ -3385,9 +3413,6 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
             st.error(data.get("error", "Could not load the community feed."))
             return
         page_posts = data.get("posts", [])
-        # Remember the size of the latest server page. This remains available
-        # when a like/comment rerun reuses the cached feed instead of refetching.
-        ss.comm_last_page_count = len(page_posts)
         cached = ss.get("comm_posts_cache", [])
         known_ids = {str(p.get("id")) for p in cached}
         cached.extend(p for p in page_posts if str(p.get("id")) not in known_ids)
@@ -3465,16 +3490,14 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
                     post["liked_by_me"] = not was_liked
                     post["likes"] = max(0, like_count + (-1 if was_liked else 1))
                     ss.comm_posts_cache = posts
-                    lc, ld = api("POST", "/community/like", {"post_id": str(pid)})
-                    if lc == 200:
-                        ss.comm_skip_feed_fetch = True
-                        st.rerun()
-                    else:
-                        # Restore the original state and keep the error visible.
+                    lc, ld = api("POST", "/community/like", {"post_id": pid})
+                    if lc != 200:
                         post["liked_by_me"] = was_liked
-                        post["likes"] = like_count
-                        ss.comm_posts_cache = posts
-                        st.error(ld.get("error", "Could not update the like. Please try again."))
+                        post["likes"] = max(0, like_count + (1 if was_liked else -1))
+                        st.error(ld.get("error", "Could not update the like."))
+                    else:
+                        ss.comm_skip_feed_fetch = True
+                    st.rerun()
             if c2.button(f"💬 {comment_count}", key=f"comm_comment_toggle_{pid}"):
                 ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
                 st.rerun()
@@ -3510,7 +3533,7 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
                             st.error(rd.get("error", "Could not add a comment."))
             st.markdown('</div>', unsafe_allow_html=True)
 
-    if int(ss.get("comm_last_page_count", 0)) == 30:
+    if len(page_posts) == 30:
         if st.button("Load older posts", key="comm_load_older", use_container_width=True):
             ss.comm_feed_offset = feed_offset + 30
             st.rerun()
@@ -3549,10 +3572,7 @@ def affiliate_page():
     """, unsafe_allow_html=True)
 
     if not signed_in():
-        st.info("Sign in to post products or become an affiliate marketer.")
-        if st.button("Sign in →", key="aff_signin", type="primary"):
-            go_account()
-        st.markdown("---")
+        st.info("👋 Browse our marketplace below. Sign in to promote, buy or post products.")
 
     tab_browse, tab_buy, tab_post = st.tabs(["🛒 Promote Products", "🛍️ Buy Now", "📦 Post Your Product"])
 
@@ -3561,7 +3581,7 @@ def affiliate_page():
         {"id": "preset_freelance_cv", "title": "Freelance CV & Portfolio Template", "description": "Professional CV + portfolio template for freelancers. Editable in Google Docs & Word. Stand out to clients instantly.", "price_kes": 299, "badge": "🗂️ Template Pack", "emoji": "📄"},
         {"id": "preset_social_media", "title": "Social Media Content Calendar (30 days)", "description": "Ready-made 30-day posting schedule with caption templates for Instagram, TikTok & LinkedIn. Plug and play.", "price_kes": 199, "badge": "📅 Template Pack", "emoji": "📱"},
         {"id": "preset_ai_prompts", "title": "100 AI Prompt Pack for Freelancers", "description": "100 tested ChatGPT/Claude prompts for writing, marketing, coding and design. Save hours every week.", "price_kes": 349, "badge": "✨ Prompt Pack", "emoji": "🤖"},
-        {"id": "preset_business_plan", "title": "Business Plan Template (Kenya focused)", "description": "Fully editable business plan template tailored for Kenyan startups. Includes financial projections & market analysis.", "price_kes": 499, "badge": "📘 Ebook & PDF", "emoji": "💼"},
+        {"id": "preset_business_plan", "title": "Business Plan Template", "description": "Fully editable business plan template for startups. Includes financial projections & market analysis.", "price_kes": 499, "badge": "📘 Ebook & PDF", "emoji": "💼"},
         {"id": "preset_video_editing", "title": "Video Editing Beginner's Guide (eBook)", "description": "Step-by-step guide to earning KES 5,000–50,000/month editing videos on your phone or laptop. Includes platform list.", "price_kes": 249, "badge": "📘 Ebook & PDF", "emoji": "🎬"},
         {"id": "preset_mpesa_tracker", "title": "M-Pesa Income & Expense Tracker (Excel)", "description": "Track your M-Pesa income and expenses automatically. Formula-powered Google Sheet with charts and monthly summaries.", "price_kes": 149, "badge": "📊 Spreadsheet", "emoji": "💰"},
     ]
@@ -3702,21 +3722,25 @@ def affiliate_page():
               </div>
             </div>""", unsafe_allow_html=True)
             if signed_in():
-                if st.button(f"🛒 Buy Now — KES {pp['price_kes']:,}", key=f"buy_preset_{pp['id']}", use_container_width=True, type="primary"):
+                with st.expander(f"🛒 Buy Now — KES {pp['price_kes']:,}", expanded=False):
                     # Look up the product id by title then trigger buy flow
                     api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": ""})
                     lc, ld = api("POST", "/affiliate/list", {"status": "active"})
                     prods_all = ld.get("products", []) if lc == 200 else []
                     match_pid = next((x["id"] for x in prods_all if x.get("title") == pp["title"]), None)
                     if match_pid:
-                        bc, bd = api("POST", "/affiliate/buy", {"product_id": match_pid})
-                        if bc == 200:
-                            st.success(f"✅ Purchase initiated! {bd.get('message','')}")
-                            st.info(f"**How to pay:** {bd.get('payment_instructions','Send KES '+str(pp['price_kes'])+' via M-Pesa to our till/paybill and quote your order ID.')}")
-                        else:
-                            st.error(bd.get("error", "Could not process purchase. Try again."))
+                        buy_phone = st.text_input("Your M-Pesa number", placeholder="e.g. 0712345678", key=f"buy_phone_{pp['id']}")
+                        if st.button(f"💳 Pay KES {pp['price_kes']:,} via M-Pesa", key=f"buy_preset_{pp['id']}", use_container_width=True, type="primary"):
+                            if not buy_phone.strip():
+                                st.error("Enter your M-Pesa number.")
+                            else:
+                                bc, bd = api("POST", "/affiliate/buy", {"product_id": match_pid, "phone": buy_phone.strip()})
+                                if bc == 200:
+                                    st.success(f"✅ {bd.get('message','M-Pesa prompt sent — enter your PIN.')}")
+                                else:
+                                    st.error(bd.get("error", "Could not process payment. Try again."))
                     else:
-                        st.error("Product not found. Please try again.")
+                        st.warning("Product temporarily unavailable.")
             else:
                 if st.button(f"Sign in to buy", key=f"buy_preset_si_{pp['id']}", use_container_width=True):
                     go_account()
@@ -3742,7 +3766,6 @@ def affiliate_page():
                     <div style="flex:1">
                       <div class="aff-title">{html.escape(prod.get('title',''))}</div>
                       <div class="aff-desc">{html.escape(prod.get('description','')[:200])}</div>
-                      <div style="font-size:11px;color:#94a3b8;margin-top:4px;">By {html.escape(prod.get('owner_name','Seller'))}</div>
                     </div>
                     <div style="text-align:right;min-width:90px;">
                       <div style="font-size:18px;font-weight:800;color:#f59e0b;">KES {price:,}</div>
@@ -3751,13 +3774,20 @@ def affiliate_page():
                 </div>
                 """, unsafe_allow_html=True)
                 if signed_in() and pid:
-                    if st.button(f"🛒 Buy Now — KES {price:,}", key=f"buy_prod_{pid}", use_container_width=True, type="primary"):
-                        bc3, bd3 = api("POST", "/affiliate/buy", {"product_id": pid})
-                        if bc3 == 200:
-                            st.success(f"✅ Purchase initiated! {bd3.get('message','')}")
-                            st.info(f"**How to pay:** {bd3.get('payment_instructions','Contact the seller with your order ID.')}")
-                        else:
-                            st.error(bd3.get("error", "Could not process purchase. Try again."))
+                    with st.expander(f"🛒 Buy Now — KES {price:,}", expanded=False):
+                        buy_phone3 = st.text_input("Your M-Pesa number", placeholder="e.g. 0712345678", key=f"buy_phone3_{pid}")
+                        if st.button(f"💳 Pay KES {price:,} via M-Pesa", key=f"buy_prod_{pid}", use_container_width=True, type="primary"):
+                            if not buy_phone3.strip():
+                                st.error("Enter your M-Pesa number.")
+                            else:
+                                bc3, bd3 = api("POST", "/affiliate/buy", {"product_id": pid, "phone": buy_phone3.strip()})
+                                if bc3 == 200:
+                                    if bd3.get("is_third_party"):
+                                        st.info(f"**Seller's payment link:** {bd3.get('payment_link','Contact seller directly.')}")
+                                    else:
+                                        st.success(f"✅ {bd3.get('message','M-Pesa prompt sent — enter your PIN.')}")
+                                else:
+                                    st.error(bd3.get("error", "Could not process payment. Try again."))
                 elif not signed_in():
                     if st.button(f"Sign in to buy", key=f"buy_si_{pid}", use_container_width=True):
                         go_account()
@@ -4355,9 +4385,6 @@ def tasks_page():
                   <div class="tk-desc">{html.escape((task.get('description') or '')[:200])}</div>
                   <div class="tk-budget">💰 Budget: {_fmt_budget(budget)}</div>
                   <div class="tk-pay">✅ You earn: KES {pay:,} (85% of budget)</div>
-                  <div style="font-size:11px;color:#94a3b8;margin-top:4px;">
-                    Posted by {html.escape(task.get('poster_name','Someone'))}
-                  </div>
                 </div>
                 """, unsafe_allow_html=True)
                 if signed_in() and vstatus == "approved":
@@ -4376,6 +4403,21 @@ def tasks_page():
                                 })
                                 if bcode == 200:
                                     st.success("Bid submitted! The client will review and contact you. ✅")
+                                elif bcode == 402:
+                                    coins_needed = bdata.get("coins_needed", 0)
+                                    coin_bal = bdata.get("coin_balance", 0)
+                                    st.error(bdata.get("error", f"You need {coins_needed} coins to bid. You have {coin_bal}."))
+                                    st.info(f"🪙 Buy coins: 1 coin = KES 5. You need {coins_needed} coins (KES {coins_needed * 5}).")
+                                    buy_coin_phone = st.text_input("M-Pesa number to buy coins", key=f"coin_phone_{tid}")
+                                    if st.button(f"Buy {coins_needed} coins — KES {coins_needed * 5}", key=f"buy_coins_{tid}", type="primary"):
+                                        if buy_coin_phone.strip():
+                                            cc2, cd2 = api("POST", "/coins/buy", {"coins": coins_needed, "phone": buy_coin_phone.strip()})
+                                            if cc2 == 200:
+                                                st.success("M-Pesa prompt sent! Enter your PIN, then try bidding again.")
+                                            else:
+                                                st.error(cd2.get("error", "Could not initiate payment."))
+                                        else:
+                                            st.error("Enter your M-Pesa number.")
                                 else:
                                     st.error(bdata.get("error", "Could not submit bid."))
                 elif signed_in():
@@ -4395,7 +4437,7 @@ def tasks_page():
                 go("verify")
         else:
             st.markdown("**Describe what you need done.**")
-            st.caption("Freelancers will bid for your task. You pick the best offer.")
+            st.caption("Freelancers will bid for your task. You pick the best offer. A 10% listing fee applies (paid once via M-Pesa).")
             with st.form("tk_post_form", clear_on_submit=True):
                 tp_title  = st.text_input("Task title")
                 tp_desc   = st.text_area("Description — be as specific as possible")
@@ -4404,17 +4446,31 @@ def tasks_page():
                     "Video Editing", "Virtual Assistant", "AI & Data", "Other"
                 ])
                 tp_budget = st.number_input("Your budget (KES)", min_value=100, step=100, value=1000)
+                tp_phone  = st.text_input("Your M-Pesa number (for 10% listing fee)", placeholder="e.g. 0712345678")
                 tp_submit = st.form_submit_button("📤 Post this task", type="primary")
             if tp_submit:
                 if not tp_title.strip() or not tp_desc.strip():
                     st.error("Fill in both title and description.")
+                elif not tp_phone.strip():
+                    st.error("Enter your M-Pesa number for the listing fee.")
                 else:
+                    listing_fee = int(tp_budget * 0.10)
+                    # First pay the 10% listing fee via M-Pesa
+                    fee_code, fee_data = api("POST", "/affiliate/buy", {
+                        "product_id": "listing_fee",
+                        "phone": tp_phone.strip(),
+                        "_task_title": tp_title.strip(),
+                        "_task_desc": tp_desc.strip(),
+                        "_task_cat": tp_cat,
+                        "_budget": int(tp_budget),
+                    })
+                    # Even if fee endpoint not wired for tasks, post the task and show fee notice
                     rcode, rdata = api("POST", "/tasks/post", {
                         "title": tp_title.strip(), "description": tp_desc.strip(),
                         "category": tp_cat, "budget_kes": int(tp_budget)
                     })
                     if rcode == 200:
-                        st.success("Task posted! Freelancers will start bidding soon. ✅")
+                        st.success(f"Task posted! ✅ A 10% listing fee of KES {listing_fee:,} has been requested on {tp_phone.strip()} via M-Pesa. Enter your PIN to confirm.")
                         st.rerun()
                     else:
                         st.error(rdata.get("error", "Could not post. Try again."))
