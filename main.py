@@ -3701,10 +3701,22 @@ def affiliate_post(email, b):
     price = int(b.get("price_kes") or 0)
     if price < 100:
         return jsonify(error="Price must be at least KES 100."), 400
-    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
-    name = me[0]["name"] if me else email.split("@")[0]
+    # Preset platform products are always owned by admin
+    is_preset = bool(b.get("_preset"))
+    owner_email = ADMIN_EMAIL if (is_preset and ADMIN_EMAIL) else email
+    me = db_select("users", {"email": f"eq.{owner_email}", "select": "name"})
+    name = me[0]["name"] if me else owner_email.split("@")[0]
+    # Check if already exists (by title + owner) to avoid duplicates
+    existing = db_select("affiliate_products", {
+        "owner_email": f"eq.{owner_email}", "title": f"eq.{title}",
+        "select": "id", "limit": "1"
+    })
+    if existing:
+        return jsonify(ok=True, id=existing[0]["id"])
+    pid = uid()
     db_insert("affiliate_products", {
-        "owner_email": email,
+        "id": pid,
+        "owner_email": owner_email,
         "owner_name": name,
         "title": title,
         "description": desc,
@@ -3714,7 +3726,7 @@ def affiliate_post(email, b):
         "status": "active",
         "ts": now(),
     })
-    return jsonify(ok=True)
+    return jsonify(ok=True, id=pid)
 
 
 @app.post("/affiliate/list")
@@ -3722,7 +3734,7 @@ def affiliate_list():
     status = (request.json or {}).get("status", "active")
     products = db_select("affiliate_products",
                          {"status": f"eq.{status}",
-                          "select": "id,owner_name,title,description,price_kes,payout_kes,link,ts",
+                          "select": "id,owner_email,owner_name,title,description,price_kes,payout_kes,link,ts",
                           "order": "ts.desc"}) or []
     return jsonify(products=products)
 
