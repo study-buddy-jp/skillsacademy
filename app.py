@@ -3465,14 +3465,16 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
                     post["liked_by_me"] = not was_liked
                     post["likes"] = max(0, like_count + (-1 if was_liked else 1))
                     ss.comm_posts_cache = posts
-                    lc, ld = api("POST", "/community/like", {"post_id": pid})
-                    if lc != 200:
-                        post["liked_by_me"] = was_liked
-                        post["likes"] = max(0, like_count + (1 if was_liked else -1))
-                        st.error(ld.get("error", "Could not update the like."))
-                    else:
+                    lc, ld = api("POST", "/community/like", {"post_id": str(pid)})
+                    if lc == 200:
                         ss.comm_skip_feed_fetch = True
-                    st.rerun()
+                        st.rerun()
+                    else:
+                        # Restore the original state and keep the error visible.
+                        post["liked_by_me"] = was_liked
+                        post["likes"] = like_count
+                        ss.comm_posts_cache = posts
+                        st.error(ld.get("error", "Could not update the like. Please try again."))
             if c2.button(f"💬 {comment_count}", key=f"comm_comment_toggle_{pid}"):
                 ss[f"comm_comments_{pid}"] = not ss.get(f"comm_comments_{pid}", False)
                 st.rerun()
