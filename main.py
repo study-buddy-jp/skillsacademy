@@ -58,7 +58,7 @@ MAIL_FROM_NAME = env("MAIL_FROM_NAME", "Skills Academy")
 CRON_KEY = env("CRON_KEY")                  # secret for the daily reminder link (optional)
 GEMINI_API_KEY = env("GEMINI_API_KEY")        # lets the phone app write lessons and quizzes
 GEMINI_MODEL = env("GEMINI_MODEL", "gemini-flash-latest")
-PAYSTACK_SECRET = env("PAYSTACK_SECRET_KEY").replace(" ", "").replace("\n", "").replace("\r", "")   # sk_live_...
+PAYSTACK_SECRET = "".join(c for c in env("PAYSTACK_SECRET_KEY") if c.isprintable() and not c.isspace())  # sk_live_...
 CARD_CURRENCY = env("CARD_CURRENCY", "KES").upper()   # KES (default) or USD, if USD is switched on in Paystack
 PAYSTACK = "https://api.paystack.co"
 APP_URL = env("APP_URL")                    # your Streamlit address, used in emails
@@ -139,8 +139,23 @@ def _url(table):
     return f"{SUPABASE_URL}/rest/v1/{table}"
 
 
+def _build_qs(params):
+    from urllib.parse import quote_plus
+    parts = []
+    for k, v in (params or {}).items():
+        if k in ("select", "order"):
+            parts.append(f"{k}={v}")
+        else:
+            parts.append(f"{k}={quote_plus(str(v))}")
+    return "&".join(parts)
+
+
 def db_select(table, params=None):
-    r = requests.get(_url(table), headers=db_headers(), params=params or {}, timeout=15)
+    # Build query string manually — commas in `select`/`order` must NOT be percent-encoded.
+    # requests.get(params=...) encodes commas → Supabase PostgREST returns 400.
+    qs = _build_qs(params or {})
+    url = _url(table) + (f"?{qs}" if qs else "")
+    r = requests.get(url, headers=db_headers(), timeout=15)
     r.raise_for_status()
     return r.json()
 
@@ -165,14 +180,16 @@ def db_insert(table, row):
 
 
 def db_update(table, match, fields):
-    params = {k: f"eq.{v}" for k, v in match.items()}
-    r = requests.patch(_url(table), headers=db_headers(), params=params, json=fields, timeout=15)
+    qs = _build_qs({k: f"eq.{v}" for k, v in match.items()})
+    url = _url(table) + (f"?{qs}" if qs else "")
+    r = requests.patch(url, headers=db_headers(), json=fields, timeout=15)
     r.raise_for_status()
 
 
 def db_delete(table, match):
-    params = {k: f"eq.{v}" for k, v in match.items()}
-    r = requests.delete(_url(table), headers=db_headers(), params=params, timeout=15)
+    qs = _build_qs({k: f"eq.{v}" for k, v in match.items()})
+    url = _url(table) + (f"?{qs}" if qs else "")
+    r = requests.delete(url, headers=db_headers(), timeout=15)
     r.raise_for_status()
 
 
@@ -229,6 +246,27 @@ def clean_email(raw):
 
 def is_admin(email):
     return bool(ADMIN_EMAIL) and email == ADMIN_EMAIL
+
+
+# ── Coin helpers (1 coin = KES 5) ─────────────────────────────────
+COIN_VALUE_KES = 5
+
+def get_coin_balance(email):
+    rows = db_select("users", {"email": f"eq.{email}", "select": "coin_balance"})
+    return int((rows[0].get("coin_balance") or 0)) if rows else 0
+
+def deduct_coins(email, coins):
+    """Deduct coins. Returns (ok, new_balance, error_msg)."""
+    bal = get_coin_balance(email)
+    if bal < coins:
+        return False, bal, f"Not enough coins. You need {coins} coins but have {bal}. Buy coins first."
+    db_update("users", {"email": email}, {"coin_balance": bal - coins})
+    return True, bal - coins, None
+
+def coins_for_kes(kes):
+    """How many coins = this KES amount (5% of price, rounded up to nearest coin)."""
+    import math
+    return max(1, math.ceil((kes * 0.05) / COIN_VALUE_KES))
 
 
 def count_attempts(kind, key, window):
@@ -402,6 +440,7 @@ def build_me(email):
         "reminders": user.get("reminders") is not False,
         "last": ({"skill": user["last_skill"], "lesson": user.get("last_lesson") or ""}
                  if user.get("last_skill") in owned else None),
+        "coin_balance": get_coin_balance(email),
     }
 
 
@@ -706,6 +745,30 @@ def logout():
 @need_user
 def me(email, b):
     return jsonify(build_me(email))
+
+
+@app.post("/coins/balance")
+@need_user
+def coins_balance(email, b):
+    return jsonify(coins=get_coin_balance(email), kes_per_coin=COIN_VALUE_KES)
+
+
+@app.post("/coins/buy")
+@need_user
+def coins_buy(email, b):
+    """Top up coins via M-Pesa STK Push. Amount in KES → credited as coins after payment."""
+    kes = int(b.get("kes") or 0)
+    if kes < 5:
+        return jsonify(error="Minimum top-up is KES 5 (1 coin)."), 400
+    coins = kes // COIN_VALUE_KES
+    phone = (b.get("phone") or "").strip()
+    if not phone:
+        return jsonify(error="Phone number required for M-Pesa."), 400
+    # Trigger STK Push for the coin top-up amount
+    result = initiate_stk(phone, kes, f"coin_topup:{coins}", email)
+    if result.get("error"):
+        return jsonify(error=result["error"]), 400
+    return jsonify(ok=True, coins_to_receive=coins, checkout_id=result.get("checkout_id"))
 
 
 @app.post("/alerts")
@@ -3155,12 +3218,13 @@ def tasks_bid(email, b):
     bid_amt  = int(b.get("bid_amount_kes") or 0)
     if not task_id or not proposal:
         return jsonify(error="task_id and proposal required."), 400
-    task = db_select("freelance_tasks", {"id": f"eq.{task_id}", "select": "id,poster_email,status"})
+    task = db_select("freelance_tasks", {"id": f"eq.{task_id}", "select": "id,poster_email,status,budget_kes"})
     if not task:
         return jsonify(error="Task not found."), 404
-    if task[0]["poster_email"] == email:
+    t = task[0]
+    if t["poster_email"] == email:
         return jsonify(error="Cannot bid on your own task."), 400
-    if task[0]["status"] != "open":
+    if t["status"] != "open":
         return jsonify(error="Task is no longer open."), 400
     ver = db_select("id_verifications", {"email": f"eq.{email}", "select": "status"})
     if not ver or ver[0].get("status") != "approved":
@@ -3170,6 +3234,11 @@ def tasks_bid(email, b):
     existing = db_select("task_bids", {"task_id": f"eq.{task_id}", "bidder_email": f"eq.{email}", "select": "id"})
     if existing:
         return jsonify(ok=True, already=True)
+    # Deduct coins: 5% of budget ÷ KES 5 per coin
+    coins_needed = coins_for_kes(t["budget_kes"])
+    ok, new_bal, err = deduct_coins(email, coins_needed)
+    if not ok:
+        return jsonify(error=err, coins_needed=coins_needed, coin_balance=new_bal), 402
     db_insert("task_bids", {
         "id": uid(), "task_id": task_id, "bidder_email": email,
         "bidder_name": name, "proposal": proposal,
@@ -3250,6 +3319,36 @@ def tasks_approve_completion(email, b):
     db_update("freelance_tasks", {"id": task_id}, {"status": "completed"})
     db_update("task_sales", {"task_id": f"eq.{task_id}"}, {"status": "verified"})
     return jsonify(ok=True)
+
+
+@app.post("/affiliate/buy")
+@need_user
+def affiliate_buy(email, b):
+    """Record a direct purchase intent. Returns payment instructions for the product.
+    For platform products (admin-owned): buyer pays via M-Pesa to the site.
+    For third-party products: buyer is directed to the seller's payment link."""
+    pid        = (b.get("product_id") or "").strip()
+    ref        = (b.get("ref") or "").strip().lower()   # optional promoter ref
+    if not pid:
+        return jsonify(error="product_id required."), 400
+    prod = db_select("affiliate_products", {"id": f"eq.{pid}", "select": "*"})
+    if not prod:
+        return jsonify(error="Product not found."), 404
+    p = prod[0]
+    if p.get("status") != "active":
+        return jsonify(error="Product is not available."), 404
+    is_platform = (p["owner_email"] == ADMIN_EMAIL)
+    return jsonify(
+        ok=True,
+        product_id=pid,
+        title=p["title"],
+        description=p.get("description", ""),
+        price_kes=p["price_kes"],
+        is_platform=is_platform,
+        payment_link=p.get("link") or "",
+        ref=ref,
+        # Caller should next POST /affiliate/ref/sale once payment is confirmed
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -3597,7 +3696,7 @@ def affiliate_apply(email, b):
     pid = b.get("product_id")
     if not pid:
         return jsonify(error="Missing product_id"), 400
-    prod = db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id,owner_email,title,payout_kes"})
+    prod = db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id,owner_email,title,payout_kes,price_kes"})
     if not prod:
         return jsonify(error="Product not found"), 404
     p = prod[0]
@@ -3607,6 +3706,11 @@ def affiliate_apply(email, b):
                          {"product_id": f"eq.{pid}", "affiliate_email": f"eq.{email}", "select": "id"})
     if existing:
         return jsonify(ok=True, payout_kes=p["payout_kes"], already=True)
+    # Deduct coins: 5% of product price ÷ KES 5 per coin
+    coins_needed = coins_for_kes(int(p.get("price_kes") or 0))
+    ok, new_bal, err = deduct_coins(email, coins_needed)
+    if not ok:
+        return jsonify(error=err, coins_needed=coins_needed, coin_balance=new_bal), 402
     me = db_select("users", {"email": f"eq.{email}", "select": "name"})
     name = me[0]["name"] if me else email.split("@")[0]
     db_insert("affiliate_applications", {
