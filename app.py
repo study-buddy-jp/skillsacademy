@@ -3385,6 +3385,9 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
             st.error(data.get("error", "Could not load the community feed."))
             return
         page_posts = data.get("posts", [])
+        # Remember the size of the latest server page. This remains available
+        # when a like/comment rerun reuses the cached feed instead of refetching.
+        ss.comm_last_page_count = len(page_posts)
         cached = ss.get("comm_posts_cache", [])
         known_ids = {str(p.get("id")) for p in cached}
         cached.extend(p for p in page_posts if str(p.get("id")) not in known_ids)
@@ -3505,7 +3508,7 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
                             st.error(rd.get("error", "Could not add a comment."))
             st.markdown('</div>', unsafe_allow_html=True)
 
-    if len(page_posts) == 30:
+    if int(ss.get("comm_last_page_count", 0)) == 30:
         if st.button("Load older posts", key="comm_load_older", use_container_width=True):
             ss.comm_feed_offset = feed_offset + 30
             st.rerun()
