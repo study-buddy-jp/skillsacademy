@@ -3324,11 +3324,11 @@ def tasks_approve_completion(email, b):
 @app.post("/affiliate/buy")
 @need_user
 def affiliate_buy(email, b):
-    """Record a direct purchase intent. Returns payment instructions for the product.
-    For platform products (admin-owned): buyer pays via M-Pesa to the site.
-    For third-party products: buyer is directed to the seller's payment link."""
-    pid        = (b.get("product_id") or "").strip()
-    ref        = (b.get("ref") or "").strip().lower()   # optional promoter ref
+    """Direct purchase — trigger M-Pesa STK Push for platform products.
+    Third-party products return seller's payment link."""
+    pid   = (b.get("product_id") or "").strip()
+    phone = normalize_phone(b.get("phone") or "")
+    ref   = (b.get("ref") or "").strip().lower()
     if not pid:
         return jsonify(error="product_id required."), 400
     prod = db_select("affiliate_products", {"id": f"eq.{pid}", "select": "*"})
@@ -3338,17 +3338,54 @@ def affiliate_buy(email, b):
     if p.get("status") != "active":
         return jsonify(error="Product is not available."), 404
     is_platform = (p["owner_email"] == ADMIN_EMAIL)
-    return jsonify(
-        ok=True,
-        product_id=pid,
-        title=p["title"],
-        description=p.get("description", ""),
-        price_kes=p["price_kes"],
-        is_platform=is_platform,
-        payment_link=p.get("link") or "",
-        ref=ref,
-        # Caller should next POST /affiliate/ref/sale once payment is confirmed
-    )
+    amount = int(p["price_kes"])
+
+    if is_platform:
+        # Trigger real M-Pesa STK Push
+        if not phone:
+            return jsonify(
+                ok=True, needs_phone=True,
+                product_id=pid, title=p["title"], price_kes=amount,
+                message="Enter your M-Pesa number to pay."
+            )
+        try:
+            ts, pw = stamp_and_password()
+            payload = {
+                "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+                "TransactionType": "CustomerBuyGoodsOnline", "Amount": amount,
+                "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
+                "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
+                "AccountReference": "AffBuy", "TransactionDesc": p["title"][:20],
+            }
+            r = requests.post(
+                f"{DARAJA}/mpesa/stkpush/v1/processrequest",
+                json=payload, headers={"Authorization": f"Bearer {get_token()}"}, timeout=30,
+            )
+            data = r.json()
+        except Exception:
+            app.logger.exception("STK push failed for affiliate buy")
+            return jsonify(error="Could not reach M-Pesa. Try again."), 502
+        if str(data.get("ResponseCode")) != "0":
+            return jsonify(error="M-Pesa rejected the payment. Try again."), 502
+        checkout_id = data["CheckoutRequestID"]
+        db_insert("payments", {
+            "checkout_id": checkout_id, "phone": phone,
+            "skill": f"affilbuy:{pid}", "amount": amount,
+            "status": "pending", "created_ts": now(), "email": email,
+        })
+        return jsonify(
+            ok=True, checkout_id=checkout_id,
+            message=f"M-Pesa prompt sent to {phone}. Enter your PIN to complete purchase.",
+            title=p["title"], price_kes=amount,
+        )
+    else:
+        # Third-party — return seller link
+        return jsonify(
+            ok=True, is_third_party=True,
+            product_id=pid, title=p["title"], price_kes=amount,
+            payment_link=p.get("link") or "",
+            message="Contact seller to complete purchase.",
+        )
 
 
 # ═══════════════════════════════════════════════════════════════════
