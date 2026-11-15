@@ -2725,38 +2725,37 @@ async function createPC(){{
 }}
 
 async function pollSignals(){{
-  const data=await post(cfg.pollUrl,{{call_id:cfg.callId,since}});
-  const signals=data.signals||[];
-  for(const sig of signals){{
-    since=Math.max(since,(sig.ts||0)+1);
-    if(sig.type==="offer" && !cfg.isCaller){{
-      // Receiver: got the offer — set remote, create answer
-      if(pc.signalingState!=="stable") continue;
-      await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
-      remoteDescSet=true;
-      await flushPendingIce();
-      const answer=await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      await post(cfg.signalUrl,{{call_id:cfg.callId,type:"answer",payload:answer}});
-      statusEl.textContent="Answered — connecting…";
-    }} else if(sig.type==="answer" && cfg.isCaller){{
-      // Caller: got the answer
-      if(pc.signalingState==="have-local-offer"){{
+  try{{
+    const data=await post(cfg.pollUrl,{{call_id:cfg.callId,since}});
+    const signals=data.signals||[];
+    for(const sig of signals){{
+      since=Math.max(since,(sig.ts||0)+1);
+      if(sig.type==="offer" && !cfg.isCaller){{
+        if(pc.signalingState!=="stable") continue;
         await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
         remoteDescSet=true;
         await flushPendingIce();
-        statusEl.textContent="Connected — establishing audio…";
-      }}
-    }} else if(sig.type==="ice"){{
-      // Buffer ICE if remote description not set yet
-      if(remoteDescSet){{
-        try{{await pc.addIceCandidate(new RTCIceCandidate(sig.payload));}}catch(e){{console.warn("ICE",e);}}
-      }} else {{
-        pendingIce.push(sig.payload);
+        const answer=await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await post(cfg.signalUrl,{{call_id:cfg.callId,type:"answer",payload:answer}});
+        statusEl.textContent="Answered — connecting…";
+      }} else if(sig.type==="answer" && cfg.isCaller){{
+        if(pc.signalingState==="have-local-offer"){{
+          await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+          remoteDescSet=true;
+          await flushPendingIce();
+          statusEl.textContent="Connected — establishing audio…";
+        }}
+      }} else if(sig.type==="ice"){{
+        if(remoteDescSet){{
+          try{{await pc.addIceCandidate(new RTCIceCandidate(sig.payload));}}catch(e){{console.warn("ICE",e);}}
+        }} else {{
+          pendingIce.push(sig.payload);
+        }}
       }}
     }}
-  }}
-  if(pc && pc.connectionState!=="closed") setTimeout(pollSignals,1200);
+  }}catch(e){{console.warn("poll error",e);}}
+  if(pc && pc.connectionState!=="closed") setTimeout(pollSignals,800);
 }}
 
 async function startCall(){{
@@ -3612,23 +3611,30 @@ def affiliate_page():
             if signed_in():
                 pc1, pc2 = st.columns(2)
                 if pc1.button(f"📣 Promote this product", key=f"aff_preset_{pp['id']}", use_container_width=True):
-                    pcode_p, pdata_p = api("POST", "/affiliate/post", {
-                        "title": pp["title"], "description": pp["description"],
-                        "price_kes": pp["price_kes"], "link": ""
-                    })
-                    if pcode_p == 200:
-                        st.success(f"Listed! Earn KES {payout:,} per sale (25%). 🎉")
-                    elif pdata_p.get("coins_needed"):
-                        st.error(pdata_p.get("error", "Not enough coins."))
+                    # Ensure preset exists under admin first
+                    api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": "", "_preset": True})
+                    # Apply as promoter
+                    lc2, ld2 = api("POST", "/affiliate/list", {"status": "active"})
+                    prods_all2 = ld2.get("products", []) if lc2 == 200 else []
+                    mpid2 = next((x["id"] for x in prods_all2 if x.get("title") == pp["title"]), None)
+                    if mpid2:
+                        pcode_p, pdata_p = api("POST", "/affiliate/apply", {"product_id": mpid2})
+                        if pcode_p == 200:
+                            st.success(f"You're now a promoter! Earn KES {payout:,} per sale (25%). 🎉")
+                        elif pdata_p.get("coins_needed"):
+                            st.error(pdata_p.get("error", "Not enough coins."))
+                        else:
+                            st.info("Already a promoter — get your unique link →")
                     else:
-                        st.info("Already listed — get your unique link →")
+                        st.error("Could not find product. Try again.")
                 if pc2.button(f"🔗 Get my link", key=f"aff_pref_{pp['id']}", use_container_width=True):
-                    # First ensure listed in affiliate_products, then register ref link
-                    api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": ""})
-                    # Find the product id by title
-                    lc, ld = api("POST", "/affiliate/list", {"status": "active"})
-                    prods_all = ld.get("products", []) if lc == 200 else []
-                    match_pid = next((x["id"] for x in prods_all if x.get("title") == pp["title"]), None)
+                    # Ensure preset product is listed under admin, then register ref link
+                    pc_r, pc_d = api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": "", "_preset": True})
+                    match_pid = pc_d.get("id") if pc_r == 200 else None
+                    if not match_pid:
+                        lc, ld = api("POST", "/affiliate/list", {"status": "active"})
+                        prods_all = ld.get("products", []) if lc == 200 else []
+                        match_pid = next((x["id"] for x in prods_all if x.get("title") == pp["title"]), None)
                     if match_pid:
                         rfc2, rfd2 = api("POST", "/affiliate/ref/register", {"product_id": match_pid})
                         if rfc2 == 200:
@@ -3723,11 +3729,13 @@ def affiliate_page():
             </div>""", unsafe_allow_html=True)
             if signed_in():
                 with st.expander(f"🛒 Buy Now — KES {pp['price_kes']:,}", expanded=False):
-                    # Look up the product id by title then trigger buy flow
-                    api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": ""})
-                    lc, ld = api("POST", "/affiliate/list", {"status": "active"})
-                    prods_all = ld.get("products", []) if lc == 200 else []
-                    match_pid = next((x["id"] for x in prods_all if x.get("title") == pp["title"]), None)
+                    # Ensure preset product exists under admin then trigger buy
+                    _br, _bd = api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": "", "_preset": True})
+                    match_pid = _bd.get("id") if _br == 200 else None
+                    if not match_pid:
+                        lc, ld = api("POST", "/affiliate/list", {"status": "active"})
+                        prods_all = ld.get("products", []) if lc == 200 else []
+                        match_pid = next((x["id"] for x in prods_all if x.get("title") == pp["title"]), None)
                     if match_pid:
                         buy_phone = st.text_input("Your M-Pesa number", placeholder="e.g. 0712345678", key=f"buy_phone_{pp['id']}")
                         if st.button(f"💳 Pay KES {pp['price_kes']:,} via M-Pesa", key=f"buy_preset_{pp['id']}", use_container_width=True, type="primary"):
