@@ -3835,28 +3835,36 @@ def affiliate_page():
             st.info("Sign in to post a product.")
         else:
             st.markdown("**List a product for affiliates to promote.**")
-            st.caption("You earn 90% of each sale (direct) or 90% when promoted. We handle payment collection and pay you every Friday.")
+            st.caption("Listing fee: 10% of your sale price, paid once via M-Pesa. You keep 90% of every sale.")
             with st.form("aff_post_form", clear_on_submit=True):
                 ap_title = st.text_input("Product name")
                 ap_desc = st.text_area("Description (what is it, who needs it?)")
                 ap_price = st.number_input("Sale price (KES)", min_value=100, step=100, value=1000)
                 ap_link = st.text_input("Product link / delivery info (optional)")
+                ap_phone = st.text_input("M-Pesa number to pay listing fee")
                 ap_submit = st.form_submit_button("📦 List my product", type="primary")
             if ap_submit:
                 if not ap_title.strip() or not ap_desc.strip():
                     st.error("Please fill in the product name and description.")
+                elif not ap_phone.strip():
+                    st.error("Enter your M-Pesa number to pay the listing fee.")
                 else:
-                    rcode, rdata = api("POST", "/affiliate/post", {
+                    listing_fee = max(10, int(ap_price * 0.10))
+                    st.info(f"Listing fee: KES {listing_fee:,} (10% of KES {int(ap_price):,}). Sending M-Pesa prompt…")
+                    fc, fd = api("POST", "/affiliate/list_fee", {
                         "title": ap_title.strip(),
                         "description": ap_desc.strip(),
                         "price_kes": int(ap_price),
                         "link": ap_link.strip(),
+                        "phone": ap_phone.strip(),
                     })
-                    if rcode == 200:
+                    if fc == 200 and fd.get("checkout_id"):
+                        st.success(f"✅ M-Pesa prompt sent to {ap_phone.strip()}! Enter your PIN to complete listing.")
+                    elif fc == 200:
                         st.success("Product listed! Affiliates can now find and promote it. ✅")
                         st.rerun()
                     else:
-                        st.error(rdata.get("error", "Could not list. Try again."))
+                        st.error(fd.get("error", "Could not list. Try again."))
 
 
 def jobs_page():
