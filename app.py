@@ -3622,20 +3622,24 @@ def affiliate_page():
                         if pcode_p == 200:
                             st.success(f"You're now a promoter! Earn KES {payout:,} per sale (25%). 🎉")
                         elif pdata_p.get("coins_needed"):
-                            coins_needed_pp = pdata_p.get("coins_needed", 0)
-                            st.error(pdata_p.get("error", f"You need {coins_needed_pp} coins to promote."))
-                            buy_pp_phone = st.text_input("M-Pesa number to buy coins", key=f"pp_phone_{pp['id']}")
-                            if st.button(f"Buy {coins_needed_pp} coins — KES {coins_needed_pp * 5}", key=f"pp_buybtn_{pp['id']}", type="primary"):
-                                if buy_pp_phone.strip():
-                                    ppc, ppd = api("POST", "/coins/buy", {"coins": coins_needed_pp, "phone": buy_pp_phone.strip()})
-                                    if ppc == 200:
-                                        st.success("M-Pesa prompt sent! Enter your PIN, then try promoting again.")
-                                    else:
-                                        st.error(ppd.get("error", "Could not initiate payment."))
-                                else:
-                                    st.warning("Enter your M-Pesa number.")
+                            st.session_state[f"pp_coins_{pp['id']}"] = pdata_p.get("coins_needed", 0)
+                            st.error(pdata_p.get("error", "Not enough coins."))
                         else:
                             st.info("Already a promoter — get your unique link →")
+                    if st.session_state.get(f"pp_coins_{pp['id']}"):
+                        coins_needed_pp = st.session_state[f"pp_coins_{pp['id']}"]
+                        st.info(f"🪙 You need {coins_needed_pp} coins (KES {coins_needed_pp * 5}) to promote.")
+                        buy_pp_phone = st.text_input("M-Pesa number to buy coins", key=f"pp_phone_{pp['id']}")
+                        if st.button(f"Buy {coins_needed_pp} coins — KES {coins_needed_pp * 5}", key=f"pp_buybtn_{pp['id']}", type="primary"):
+                            if buy_pp_phone.strip():
+                                ppc, ppd = api("POST", "/coins/buy", {"coins": coins_needed_pp, "phone": buy_pp_phone.strip()})
+                                if ppc == 200:
+                                    st.session_state.pop(f"pp_coins_{pp['id']}", None)
+                                    st.success("✅ M-Pesa prompt sent to your phone! Enter your PIN to complete.")
+                                else:
+                                    st.error(ppd.get("error", "Could not initiate payment."))
+                            else:
+                                st.warning("Enter your M-Pesa number.")
                     else:
                         st.error("Could not find product. Try again.")
                 if pc2.button(f"🔗 Get my link", key=f"aff_pref_{pp['id']}", use_container_width=True):
@@ -3704,20 +3708,24 @@ def affiliate_page():
                         if pcode2 == 200:
                             st.success(f"You are now a promoter! You earn KES {payout:,} per sale promoted. 🎉")
                         elif pdata2.get("coins_needed"):
-                            coins_needed_p = pdata2.get("coins_needed", 0)
-                            st.error(pdata2.get("error", f"You need {coins_needed_p} coins to promote."))
-                            buy_cp_phone = st.text_input("M-Pesa number to buy coins", key=f"cp_phone_{pid}")
-                            if st.button(f"Buy {coins_needed_p} coins — KES {coins_needed_p * 5}", key=f"cp_buybtn_{pid}", type="primary"):
-                                if buy_cp_phone.strip():
-                                    cpc, cpd = api("POST", "/coins/buy", {"coins": coins_needed_p, "phone": buy_cp_phone.strip()})
-                                    if cpc == 200:
-                                        st.success("M-Pesa prompt sent! Enter your PIN, then try promoting again.")
-                                    else:
-                                        st.error(cpd.get("error", "Could not initiate payment."))
-                                else:
-                                    st.warning("Enter your M-Pesa number.")
+                            st.session_state[f"cp_coins_{pid}"] = pdata2.get("coins_needed", 0)
+                            st.error(pdata2.get("error", "Not enough coins."))
                         else:
                             st.error(pdata2.get("error", "Could not apply. Try again."))
+                    if st.session_state.get(f"cp_coins_{pid}"):
+                        coins_needed_p = st.session_state[f"cp_coins_{pid}"]
+                        st.info(f"🪙 You need {coins_needed_p} coins (KES {coins_needed_p * 5}) to promote.")
+                        buy_cp_phone = st.text_input("M-Pesa number to buy coins", key=f"cp_phone_{pid}")
+                        if st.button(f"Buy {coins_needed_p} coins — KES {coins_needed_p * 5}", key=f"cp_buybtn_{pid}", type="primary"):
+                            if buy_cp_phone.strip():
+                                cpc, cpd = api("POST", "/coins/buy", {"coins": coins_needed_p, "phone": buy_cp_phone.strip()})
+                                if cpc == 200:
+                                    st.session_state.pop(f"cp_coins_{pid}", None)
+                                    st.success("✅ M-Pesa prompt sent to your phone! Enter your PIN to complete.")
+                                else:
+                                    st.error(cpd.get("error", "Could not initiate payment."))
+                            else:
+                                st.warning("Enter your M-Pesa number.")
                     if col_b.button(f"🔗 Get my unique link", key=f"aff_ref_{pid}", use_container_width=True):
                         rfc, rfd = api("POST", "/affiliate/ref/register", {"product_id": pid})
                         if rfc == 200:
@@ -4438,14 +4446,18 @@ def tasks_page():
                                 elif bcode == 402:
                                     coins_needed = bdata.get("coins_needed", 0)
                                     coin_bal = bdata.get("coin_balance", 0)
+                                    st.session_state[f"coins_needed_{tid}"] = coins_needed
                                     st.error(bdata.get("error", f"You need {coins_needed} coins to bid. You have {coin_bal}."))
+                                if st.session_state.get(f"coins_needed_{tid}"):
+                                    coins_needed = st.session_state[f"coins_needed_{tid}"]
                                     st.info(f"🪙 Buy coins: 1 coin = KES 5. You need {coins_needed} coins (KES {coins_needed * 5}).")
                                     buy_coin_phone = st.text_input("M-Pesa number to buy coins", key=f"coin_phone_{tid}")
                                     if st.button(f"Buy {coins_needed} coins — KES {coins_needed * 5}", key=f"buy_coins_{tid}", type="primary"):
                                         if buy_coin_phone.strip():
                                             cc2, cd2 = api("POST", "/coins/buy", {"coins": coins_needed, "phone": buy_coin_phone.strip()})
                                             if cc2 == 200:
-                                                st.success("M-Pesa prompt sent! Enter your PIN, then try bidding again.")
+                                                st.session_state.pop(f"coins_needed_{tid}", None)
+                                                st.success("✅ M-Pesa prompt sent to your phone! Enter your PIN to complete.")
                                             else:
                                                 st.error(cd2.get("error", "Could not initiate payment."))
                                         else:
