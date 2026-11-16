@@ -3626,22 +3626,22 @@ def affiliate_page():
                             st.error(pdata_p.get("error", "Not enough coins."))
                         else:
                             st.info("Already a promoter — get your unique link →")
-                    if st.session_state.get(f"pp_coins_{pp['id']}"):
-                        coins_needed_pp = st.session_state[f"pp_coins_{pp['id']}"]
-                        st.info(f"🪙 You need {coins_needed_pp} coins (KES {coins_needed_pp * 5}) to promote.")
-                        buy_pp_phone = st.text_input("M-Pesa number to buy coins", key=f"pp_phone_{pp['id']}")
-                        if st.button(f"Buy {coins_needed_pp} coins — KES {coins_needed_pp * 5}", key=f"pp_buybtn_{pp['id']}", type="primary"):
-                            if buy_pp_phone.strip():
-                                ppc, ppd = api("POST", "/coins/buy", {"coins": coins_needed_pp, "phone": buy_pp_phone.strip()})
-                                if ppc == 200:
-                                    st.session_state.pop(f"pp_coins_{pp['id']}", None)
-                                    st.success("✅ M-Pesa prompt sent to your phone! Enter your PIN to complete.")
-                                else:
-                                    st.error(ppd.get("error", "Could not initiate payment."))
-                            else:
-                                st.warning("Enter your M-Pesa number.")
                     else:
                         st.error("Could not find product. Try again.")
+                if st.session_state.get(f"pp_coins_{pp['id']}"):
+                    coins_needed_pp = st.session_state[f"pp_coins_{pp['id']}"]
+                    st.info(f"🪙 You need {coins_needed_pp} coins (KES {coins_needed_pp * 5}) to promote.")
+                    buy_pp_phone = st.text_input("M-Pesa number to buy coins", key=f"pp_phone_{pp['id']}")
+                    if st.button(f"Buy {coins_needed_pp} coins — KES {coins_needed_pp * 5}", key=f"pp_buybtn_{pp['id']}", type="primary"):
+                        if buy_pp_phone.strip():
+                            ppc, ppd = api("POST", "/coins/buy", {"coins": coins_needed_pp, "phone": buy_pp_phone.strip()})
+                            if ppc == 200:
+                                st.session_state.pop(f"pp_coins_{pp['id']}", None)
+                                st.success("✅ M-Pesa prompt sent to your phone! Enter your PIN to complete.")
+                            else:
+                                st.error(ppd.get("error", "Could not initiate payment."))
+                        else:
+                            st.warning("Enter your M-Pesa number.")
                 if pc2.button(f"🔗 Get my link", key=f"aff_pref_{pp['id']}", use_container_width=True):
                     # Ensure preset product is listed under admin, then register ref link
                     pc_r, pc_d = api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": "", "_preset": True})
@@ -4425,8 +4425,8 @@ def tasks_page():
                   <div class="tk-pay">✅ You earn: KES {pay:,} (85% of budget)</div>
                 </div>
                 """, unsafe_allow_html=True)
-                if signed_in() and vstatus == "approved":
-                    # Check if already unlocked
+                if signed_in():
+                    # --- Open task (8 coins) ---
                     is_unlocked = st.session_state.get(f"task_unlocked_{tid}", False)
                     if not is_unlocked:
                         col_open, _ = st.columns([1, 2])
@@ -4442,7 +4442,7 @@ def tasks_page():
                                 st.error(od.get("error", "Could not open task."))
                     if st.session_state.get(f"task_open_coins_{tid}"):
                         coins_to_buy = st.session_state[f"task_open_coins_{tid}"]
-                        st.info(f"🪙 Buy {coins_to_buy} coins (KES {coins_to_buy * 5}) to unlock this task.")
+                        st.info(f"🪙 You need {coins_to_buy} coins (KES {coins_to_buy * 5}) to open this task.")
                         open_phone = st.text_input("M-Pesa number", key=f"tk_open_phone_{tid}")
                         if st.button(f"Pay KES {coins_to_buy * 5} via M-Pesa", key=f"tk_open_pay_{tid}", type="primary"):
                             if open_phone.strip():
@@ -4454,45 +4454,47 @@ def tasks_page():
                                     st.error(od2.get("error", "Could not initiate payment."))
                             else:
                                 st.warning("Enter your M-Pesa number.")
+                    # --- Bid form (only after unlock, only verified) ---
                     if st.session_state.get(f"task_unlocked_{tid}"):
-                        with st.expander(f"💬 Place a bid — {task.get('title','')}", expanded=True):
-                            with st.form(f"bid_form_{tid}", clear_on_submit=True):
-                                b_proposal = st.text_area("Your proposal (why are you the best fit?)")
-                                b_amount   = st.number_input("Your bid (KES)", min_value=100, value=int(budget * 0.85), step=100)
-                                b_submit   = st.form_submit_button("📤 Submit bid", type="primary")
-                            if b_submit:
-                                if not b_proposal.strip():
-                                    st.error("Add a proposal before submitting.")
-                                else:
-                                    bcode, bdata = api("POST", "/tasks/bid", {
-                                        "task_id": tid, "proposal": b_proposal.strip(),
-                                        "bid_amount_kes": int(b_amount)
-                                    })
-                                    if bcode == 200:
-                                        st.success("Bid submitted! The client will review and contact you. ✅")
-                                    elif bcode == 402:
-                                        coins_needed = bdata.get("coins_needed", 0)
-                                        coin_bal = bdata.get("coin_balance", 0)
-                                        st.session_state[f"coins_needed_{tid}"] = coins_needed
-                                        st.error(bdata.get("error", f"You need {coins_needed} coins to bid. You have {coin_bal}."))
+                        if vstatus == "approved":
+                            with st.expander(f"💬 Place a bid — {task.get('title','')}", expanded=True):
+                                with st.form(f"bid_form_{tid}", clear_on_submit=True):
+                                    b_proposal = st.text_area("Your proposal (why are you the best fit?)")
+                                    b_amount   = st.number_input("Your bid (KES)", min_value=100, value=int(budget * 0.85), step=100)
+                                    b_submit   = st.form_submit_button("📤 Submit bid", type="primary")
+                                if b_submit:
+                                    if not b_proposal.strip():
+                                        st.error("Add a proposal before submitting.")
                                     else:
-                                        st.error(bdata.get("error", "Could not submit bid."))
-                            if st.session_state.get(f"coins_needed_{tid}"):
-                                coins_needed = st.session_state[f"coins_needed_{tid}"]
-                                st.info(f"🪙 Buy coins: 1 coin = KES 5. You need {coins_needed} coins (KES {coins_needed * 5}).")
-                                buy_coin_phone = st.text_input("M-Pesa number to buy coins", key=f"coin_phone_{tid}")
-                                if st.button(f"Buy {coins_needed} coins — KES {coins_needed * 5}", key=f"buy_coins_{tid}", type="primary"):
-                                    if buy_coin_phone.strip():
-                                        cc2, cd2 = api("POST", "/coins/buy", {"coins": coins_needed, "phone": buy_coin_phone.strip()})
-                                        if cc2 == 200:
-                                            st.session_state.pop(f"coins_needed_{tid}", None)
-                                            st.success("✅ M-Pesa prompt sent to your phone! Enter your PIN to complete.")
+                                        bcode, bdata = api("POST", "/tasks/bid", {
+                                            "task_id": tid, "proposal": b_proposal.strip(),
+                                            "bid_amount_kes": int(b_amount)
+                                        })
+                                        if bcode == 200:
+                                            st.success("Bid submitted! The client will review and contact you. ✅")
+                                        elif bcode == 402:
+                                            coins_needed = bdata.get("coins_needed", 0)
+                                            coin_bal = bdata.get("coin_balance", 0)
+                                            st.session_state[f"coins_needed_{tid}"] = coins_needed
+                                            st.error(bdata.get("error", f"You need {coins_needed} coins to bid. You have {coin_bal}."))
                                         else:
-                                            st.error(cd2.get("error", "Could not initiate payment."))
-                                    else:
-                                        st.error("Enter your M-Pesa number.")
-                elif signed_in():
-                    st.caption("Verify your identity to place bids.")
+                                            st.error(bdata.get("error", "Could not submit bid."))
+                                if st.session_state.get(f"coins_needed_{tid}"):
+                                    coins_needed = st.session_state[f"coins_needed_{tid}"]
+                                    st.info(f"🪙 Buy coins: 1 coin = KES 5. You need {coins_needed} coins (KES {coins_needed * 5}).")
+                                    buy_coin_phone = st.text_input("M-Pesa number to buy coins", key=f"coin_phone_{tid}")
+                                    if st.button(f"Buy {coins_needed} coins — KES {coins_needed * 5}", key=f"buy_coins_{tid}", type="primary"):
+                                        if buy_coin_phone.strip():
+                                            cc2, cd2 = api("POST", "/coins/buy", {"coins": coins_needed, "phone": buy_coin_phone.strip()})
+                                            if cc2 == 200:
+                                                st.session_state.pop(f"coins_needed_{tid}", None)
+                                                st.success("✅ M-Pesa prompt sent to your phone! Enter your PIN to complete.")
+                                            else:
+                                                st.error(cd2.get("error", "Could not initiate payment."))
+                                        else:
+                                            st.error("Enter your M-Pesa number.")
+                        else:
+                            st.caption("⚠️ Verify your identity to place bids.")
                 else:
                     if st.button("Sign in to bid", key=f"tk_si_{tid}"):
                         go_account()
