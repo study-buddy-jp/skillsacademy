@@ -618,7 +618,7 @@ def record_result(checkout_id, code, desc, metadata):
     if items.get("MpesaReceiptNumber"):
         fields["receipt"] = str(items["MpesaReceiptNumber"]).upper()
     db_update("payments", {"checkout_id": checkout_id}, fields)
-    # Credit coins if this was a coin top-up
+    # Post-payment actions based on skill type
     skill = row.get("skill", "")
     if skill.startswith("coin_topup:"):
         try:
@@ -628,6 +628,15 @@ def record_result(checkout_id, code, desc, metadata):
             app.logger.info("Credited %d coins to %s", coins_to_credit, row["email"])
         except Exception:
             app.logger.exception("Failed to credit coins for %s", checkout_id)
+    elif skill.startswith("task_open:"):
+        try:
+            task_id = skill.split(":")[1]
+            already = db_select("task_unlocks", {"task_id": f"eq.{task_id}", "email": f"eq.{row['email']}", "select": "id"})
+            if not already:
+                db_insert("task_unlocks", {"id": uid(), "task_id": task_id, "email": row["email"], "unlocked_ts": now()})
+            app.logger.info("Task %s unlocked for %s", task_id, row["email"])
+        except Exception:
+            app.logger.exception("Failed to unlock task for %s", checkout_id)
 
 
 # ---------------- Routes: health ----------------
@@ -3234,6 +3243,64 @@ def tasks_list():
         params["category"] = f"eq.{cat}"
     rows = db_select("freelance_tasks", params) or []
     return jsonify(tasks=rows)
+
+
+TASK_OPEN_COINS = 8  # fixed cost to unlock full task details
+
+@app.post("/tasks/open")
+@need_user
+def tasks_open(email, b):
+    """Pay 8 coins to unlock a task's full details. STK push if not enough coins."""
+    task_id = (b.get("task_id") or "").strip()
+    phone   = normalize_phone(b.get("phone") or "")
+    if not task_id:
+        return jsonify(error="task_id required."), 400
+    task = db_select("freelance_tasks", {"id": f"eq.{task_id}", "select": "id,title,status"})
+    if not task:
+        return jsonify(error="Task not found."), 404
+    # Check already unlocked
+    already = db_select("task_unlocks", {"task_id": f"eq.{task_id}", "email": f"eq.{email}", "select": "id"})
+    if already:
+        return jsonify(ok=True, already=True)
+    # Try to deduct coins
+    bal = get_coin_balance(email)
+    if bal >= TASK_OPEN_COINS:
+        db_update("users", {"email": email}, {"coin_balance": bal - TASK_OPEN_COINS})
+        db_insert("task_unlocks", {"id": uid(), "task_id": task_id, "email": email, "unlocked_ts": now()})
+        return jsonify(ok=True, coins_spent=TASK_OPEN_COINS)
+    # Not enough coins — trigger STK push to buy exactly 8 coins
+    if not phone:
+        return jsonify(error=f"You need {TASK_OPEN_COINS} coins (KES {TASK_OPEN_COINS * COIN_VALUE_KES}) to open this task. Enter your M-Pesa number to buy coins.",
+                       coins_needed=TASK_OPEN_COINS, coin_balance=bal), 402
+    kes = TASK_OPEN_COINS * COIN_VALUE_KES
+    try:
+        ts, pw = stamp_and_password()
+        payload = {
+            "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+            "TransactionType": "CustomerBuyGoodsOnline", "Amount": kes,
+            "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
+            "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
+            "AccountReference": "Academy", "TransactionDesc": "Course",
+        }
+        r = requests.post(
+            f"{DARAJA}/mpesa/stkpush/v1/processrequest",
+            json=payload, headers={"Authorization": f"Bearer {get_token()}"}, timeout=30,
+        )
+        data = r.json()
+    except Exception:
+        app.logger.exception("STK push failed for task open")
+        return jsonify(error="Could not reach M-Pesa. Please try again."), 502
+    if str(data.get("ResponseCode")) != "0":
+        app.logger.error("STK push rejected (task open): %s", data)
+        return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
+    checkout_id = data["CheckoutRequestID"]
+    db_insert("payments", {
+        "checkout_id": checkout_id, "phone": phone,
+        "skill": f"task_open:{task_id}", "amount": kes,
+        "status": "pending", "created_ts": now(), "email": email,
+    })
+    return jsonify(ok=True, pending=True, checkout_id=checkout_id,
+                   message=f"M-Pesa prompt sent! Enter your PIN to unlock this task.")
 
 
 @app.post("/tasks/my")
