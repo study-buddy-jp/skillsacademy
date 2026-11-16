@@ -618,6 +618,16 @@ def record_result(checkout_id, code, desc, metadata):
     if items.get("MpesaReceiptNumber"):
         fields["receipt"] = str(items["MpesaReceiptNumber"]).upper()
     db_update("payments", {"checkout_id": checkout_id}, fields)
+    # Credit coins if this was a coin top-up
+    skill = row.get("skill", "")
+    if skill.startswith("coin_topup:"):
+        try:
+            coins_to_credit = int(skill.split(":")[1])
+            bal = get_coin_balance(row["email"])
+            db_update("users", {"email": row["email"]}, {"coin_balance": bal + coins_to_credit})
+            app.logger.info("Credited %d coins to %s", coins_to_credit, row["email"])
+        except Exception:
+            app.logger.exception("Failed to credit coins for %s", checkout_id)
 
 
 # ---------------- Routes: health ----------------
