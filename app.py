@@ -3622,7 +3622,18 @@ def affiliate_page():
                         if pcode_p == 200:
                             st.success(f"You're now a promoter! Earn KES {payout:,} per sale (25%). 🎉")
                         elif pdata_p.get("coins_needed"):
-                            st.error(pdata_p.get("error", "Not enough coins."))
+                            coins_needed_pp = pdata_p.get("coins_needed", 0)
+                            st.error(pdata_p.get("error", f"You need {coins_needed_pp} coins to promote."))
+                            buy_pp_phone = st.text_input("M-Pesa number to buy coins", key=f"pp_phone_{pp['id']}")
+                            if st.button(f"Buy {coins_needed_pp} coins — KES {coins_needed_pp * 5}", key=f"pp_buybtn_{pp['id']}", type="primary"):
+                                if buy_pp_phone.strip():
+                                    ppc, ppd = api("POST", "/coins/buy", {"coins": coins_needed_pp, "phone": buy_pp_phone.strip()})
+                                    if ppc == 200:
+                                        st.success("M-Pesa prompt sent! Enter your PIN, then try promoting again.")
+                                    else:
+                                        st.error(ppd.get("error", "Could not initiate payment."))
+                                else:
+                                    st.warning("Enter your M-Pesa number.")
                         else:
                             st.info("Already a promoter — get your unique link →")
                     else:
@@ -3670,12 +3681,14 @@ def affiliate_page():
             for prod in products:
                 pid = prod.get("id", "")
                 price = prod.get("price_kes", 0)
-                payout = int(price * 0.025) if price else 0  # promoter gets 2.5% of sale (half of 5% promo fee)
+                is_platform_p = prod.get("owner_email") == st.secrets.get("ADMIN_EMAIL", "")
+                payout = int(price * 0.25) if is_platform_p else int(price * 0.025) if price else 0
                 import math
                 coins_cost_p = max(1, math.ceil((price * 0.05) / 5)) if price else 1
+                pct_label = "25%" if is_platform_p else "2.5%"
                 st.markdown(f"""
                 <div class="aff-card">
-                  <div class="aff-badge">2.5% promo commission · KES {payout:,} per sale</div>
+                  <div class="aff-badge">{pct_label} promo commission · KES {payout:,} per sale</div>
                   <div class="aff-title">{html.escape(prod.get('title',''))}</div>
                   <div class="aff-desc">{html.escape(prod.get('description','')[:200])}</div>
                   <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -3691,7 +3704,18 @@ def affiliate_page():
                         if pcode2 == 200:
                             st.success(f"You are now a promoter! You earn KES {payout:,} per sale promoted. 🎉")
                         elif pdata2.get("coins_needed"):
-                            st.error(pdata2.get("error", "Not enough coins."))
+                            coins_needed_p = pdata2.get("coins_needed", 0)
+                            st.error(pdata2.get("error", f"You need {coins_needed_p} coins to promote."))
+                            buy_cp_phone = st.text_input("M-Pesa number to buy coins", key=f"cp_phone_{pid}")
+                            if st.button(f"Buy {coins_needed_p} coins — KES {coins_needed_p * 5}", key=f"cp_buybtn_{pid}", type="primary"):
+                                if buy_cp_phone.strip():
+                                    cpc, cpd = api("POST", "/coins/buy", {"coins": coins_needed_p, "phone": buy_cp_phone.strip()})
+                                    if cpc == 200:
+                                        st.success("M-Pesa prompt sent! Enter your PIN, then try promoting again.")
+                                    else:
+                                        st.error(cpd.get("error", "Could not initiate payment."))
+                                else:
+                                    st.warning("Enter your M-Pesa number.")
                         else:
                             st.error(pdata2.get("error", "Could not apply. Try again."))
                     if col_b.button(f"🔗 Get my unique link", key=f"aff_ref_{pid}", use_container_width=True):
