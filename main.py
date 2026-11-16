@@ -756,19 +756,47 @@ def coins_balance(email, b):
 @app.post("/coins/buy")
 @need_user
 def coins_buy(email, b):
-    """Top up coins via M-Pesa STK Push. Amount in KES → credited as coins after payment."""
-    kes = int(b.get("kes") or 0)
-    if kes < 5:
+    """Top up coins via M-Pesa STK Push. Accepts 'coins' (count) or 'kes' (amount)."""
+    coins_req = int(b.get("coins") or 0)
+    kes_req   = int(b.get("kes") or 0)
+    if coins_req > 0:
+        kes = coins_req * COIN_VALUE_KES
+        coins = coins_req
+    elif kes_req >= 5:
+        kes = kes_req
+        coins = kes // COIN_VALUE_KES
+    else:
         return jsonify(error="Minimum top-up is KES 5 (1 coin)."), 400
-    coins = kes // COIN_VALUE_KES
-    phone = (b.get("phone") or "").strip()
+    phone = normalize_phone(b.get("phone") or "")
     if not phone:
         return jsonify(error="Phone number required for M-Pesa."), 400
-    # Trigger STK Push for the coin top-up amount
-    result = initiate_stk(phone, kes, f"coin_topup:{coins}", email)
-    if result.get("error"):
-        return jsonify(error=result["error"]), 400
-    return jsonify(ok=True, coins_to_receive=coins, checkout_id=result.get("checkout_id"))
+    try:
+        ts, pw = stamp_and_password()
+        payload = {
+            "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+            "TransactionType": "CustomerBuyGoodsOnline", "Amount": kes,
+            "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
+            "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
+            "AccountReference": "Academy", "TransactionDesc": "Course",
+        }
+        r = requests.post(
+            f"{DARAJA}/mpesa/stkpush/v1/processrequest",
+            json=payload, headers={"Authorization": f"Bearer {get_token()}"}, timeout=30,
+        )
+        data = r.json()
+    except Exception:
+        app.logger.exception("STK push failed for coins_buy")
+        return jsonify(error="Could not reach M-Pesa. Please try again."), 502
+    if str(data.get("ResponseCode")) != "0":
+        app.logger.error("STK push rejected (coins): %s", data)
+        return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
+    checkout_id = data["CheckoutRequestID"]
+    db_insert("payments", {
+        "checkout_id": checkout_id, "phone": phone,
+        "skill": f"coin_topup:{coins}", "amount": kes,
+        "status": "pending", "created_ts": now(), "email": email,
+    })
+    return jsonify(ok=True, coins_to_receive=coins, checkout_id=checkout_id)
 
 
 @app.post("/alerts")
@@ -3355,7 +3383,7 @@ def affiliate_buy(email, b):
                 "TransactionType": "CustomerBuyGoodsOnline", "Amount": amount,
                 "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
                 "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
-                "AccountReference": "AffBuy", "TransactionDesc": p["title"][:20],
+                "AccountReference": "Academy", "TransactionDesc": "Course",
             }
             r = requests.post(
                 f"{DARAJA}/mpesa/stkpush/v1/processrequest",
