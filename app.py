@@ -3735,6 +3735,14 @@ def affiliate_page():
                             st.caption(f"Clicks: {rfd.get('clicks',0)} · Sales: {rfd.get('sales_count',0)} · Earned: KES {rfd.get('total_earned',0):,}")
                         else:
                             st.error(rfd.get("error", f"Could not generate link (HTTP {rfc})."))
+                    # Owner or admin can unlist
+                    is_owner = signed_in() and (ss.me.get("email") == prod.get("owner_email") or ss.me.get("is_admin"))
+                    if is_owner:
+                        if st.button(f"🚫 Unlist this product", key=f"unlist_browse_{pid}"):
+                            uc, _ = api("POST", "/affiliate/unlist", {"product_id": pid})
+                            if uc == 200:
+                                st.success("Product unlisted.")
+                                st.rerun()
 
     with tab_buy:
         st.markdown("#### 🛍️ Buy Products Directly")
@@ -3866,6 +3874,32 @@ def affiliate_page():
                     else:
                         st.error(fd.get("error", "Could not list. Try again."))
 
+            # --- My listed products ---
+            st.markdown("---")
+            st.markdown("#### 📦 My Listed Products")
+            mlc, mld = api("POST", "/affiliate/my_products", {})
+            my_prods = mld.get("products", []) if mlc == 200 else []
+            if not my_prods:
+                st.caption("You have no listed products yet.")
+            for mp in my_prods:
+                mpid = mp.get("id", "")
+                mstatus = mp.get("status", "active")
+                status_color = "#10b981" if mstatus == "active" else "#ef4444"
+                c1, c2 = st.columns([4, 1])
+                c1.markdown(
+                    f"**{html.escape(mp.get('title',''))}** — KES {int(mp.get('price_kes',0)):,} "
+                    f"<span style='color:{status_color};font-size:12px;font-weight:700'>{mstatus.upper()}</span>",
+                    unsafe_allow_html=True
+                )
+                if mstatus == "active":
+                    if c2.button("🚫 Unlist", key=f"unlist_{mpid}"):
+                        uc, _ = api("POST", "/affiliate/unlist", {"product_id": mpid})
+                        if uc == 200:
+                            st.success("Product unlisted.")
+                            st.rerun()
+                else:
+                    c2.caption("Inactive")
+
 
 def jobs_page():
     st.markdown("""
@@ -3996,11 +4030,47 @@ def jobs_page():
               {('<div style="color:#cbd5e1;font-size:14px;margin-bottom:10px;line-height:1.5;">' + j['description'][:220] + ("…" if len(j.get('description',''))>220 else '') + '</div>') if j.get('description') else ''}
               <div style="margin-bottom:12px;">{tag_html}</div>
             </div>""", unsafe_allow_html=True)
-            btn_cols = st.columns([2, 2, 4])
-            btn_cols[0].link_button("🔗 Open job", j["link"], use_container_width=True)
-            if matched_skill:
-                if btn_cols[1].button(f"📚 Learn {matched_skill[:20]}", key=f"learn_{j['id']}", use_container_width=True):
-                    go("skill", matched_skill)
+            jid = str(j.get("id", ""))
+            is_job_unlocked = st.session_state.get(f"job_unlocked_{jid}", False)
+            is_admin = signed_in() and ss.me.get("is_admin")
+            btn_cols = st.columns([2, 2, 2, 2]) if is_admin else st.columns([2, 2, 4])
+            if is_job_unlocked:
+                btn_cols[0].link_button("🔗 Open job", j["link"], use_container_width=True)
+                if matched_skill:
+                    if btn_cols[1].button(f"📚 Learn {matched_skill[:20]}", key=f"learn_{jid}", use_container_width=True):
+                        go("skill", matched_skill)
+            else:
+                if btn_cols[0].button("🔓 Open — 8 coins (KES 40)", key=f"job_open_{jid}", use_container_width=True, type="primary"):
+                    oc, od = api("POST", "/tasks/open", {"task_id": jid})
+                    if oc == 200:
+                        st.session_state[f"job_unlocked_{jid}"] = True
+                        st.rerun()
+                    elif oc == 402:
+                        st.session_state[f"job_coins_{jid}"] = od.get("coins_needed", 8)
+                        st.error(od.get("error", "Not enough coins."))
+                    else:
+                        st.error(od.get("error", "Could not open."))
+            if st.session_state.get(f"job_coins_{jid}"):
+                coins_j = st.session_state[f"job_coins_{jid}"]
+                st.info(f"🪙 You need {coins_j} coins (KES {coins_j * 5}) to open this job.")
+                job_phone = st.text_input("M-Pesa number", key=f"job_phone_{jid}")
+                if st.button(f"Pay KES {coins_j * 5} via M-Pesa", key=f"job_pay_{jid}", type="primary"):
+                    if job_phone.strip():
+                        pc, pd = api("POST", "/coins/buy", {"coins": coins_j, "phone": job_phone.strip()})
+                        if pc == 200:
+                            st.session_state.pop(f"job_coins_{jid}", None)
+                            st.success("✅ M-Pesa prompt sent! Enter your PIN, then press Open again.")
+                        else:
+                            st.error(pd.get("error", "Could not initiate payment."))
+                    else:
+                        st.warning("Enter your M-Pesa number.")
+            if is_admin:
+                del_col = btn_cols[3] if len(btn_cols) > 3 else st.columns([1, 3])[0]
+                if del_col.button("🗑️ Delete", key=f"job_del_{jid}", use_container_width=True):
+                    dc, _ = api("POST", "/admin/job/delete", {"id": jid})
+                    if dc == 200:
+                        ss.jobs = None
+                        st.rerun()
 
     st.markdown('<div style="color:#475569;font-size:12px;margin-top:16px;">⚠️ Always verify a job is genuine. Never pay anyone to get a job.</div>', unsafe_allow_html=True)
 
@@ -4584,6 +4654,12 @@ def tasks_page():
             </div>
             """, unsafe_allow_html=True)
             if status == "open":
+                del_col, _ = st.columns([1, 3])
+                if del_col.button("🗑️ Delete task", key=f"del_task_{tid}"):
+                    dc, _ = api("POST", "/tasks/delete", {"task_id": tid})
+                    if dc == 200:
+                        st.success("Task deleted.")
+                        st.rerun()
                 with st.expander(f"📋 View bids — {task.get('title','')}"):
                     bcode, bdata = api("POST", "/tasks/bids", {"task_id": tid})
                     bids = bdata.get("bids", []) if bcode == 200 else []
