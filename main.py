@@ -1942,6 +1942,62 @@ def jobs_list(email, b):
     return jsonify(jobs=rows)
 
 
+JOB_OPEN_COINS = 8  # fixed cost to unlock a single job listing
+
+@app.post("/jobs/open")
+@need_user
+def jobs_open(email, b):
+    """Pay 8 coins to unlock a single job's link. STK push if not enough coins."""
+    job_id = (b.get("job_id") or "").strip()
+    phone  = normalize_phone(b.get("phone") or "")
+    if not job_id:
+        return jsonify(error="job_id required."), 400
+    job = db_select("jobs", {"id": f"eq.{job_id}", "select": "id,title"})
+    if not job:
+        return jsonify(error="Job not found."), 404
+    # Already unlocked?
+    already = db_select("task_unlocks", {"task_id": f"eq.{job_id}", "email": f"eq.{email}", "select": "id"})
+    if already:
+        return jsonify(ok=True, already=True)
+    # Try coin deduction
+    bal = get_coin_balance(email)
+    if bal >= JOB_OPEN_COINS:
+        db_update("users", {"email": email}, {"coin_balance": bal - JOB_OPEN_COINS})
+        db_insert("task_unlocks", {"id": uid(), "task_id": job_id, "email": email, "unlocked_ts": now()})
+        return jsonify(ok=True, coins_spent=JOB_OPEN_COINS)
+    # Not enough coins — STK push
+    if not phone:
+        return jsonify(error=f"You need {JOB_OPEN_COINS} coins (KES {JOB_OPEN_COINS * COIN_VALUE_KES}) to open this job. Enter your M-Pesa number to pay.",
+                       coins_needed=JOB_OPEN_COINS, coin_balance=bal), 402
+    kes = JOB_OPEN_COINS * COIN_VALUE_KES
+    try:
+        ts, pw = stamp_and_password()
+        payload = {
+            "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+            "TransactionType": "CustomerBuyGoodsOnline", "Amount": kes,
+            "PartyA": phone, "PartyB": TILL_NUMBER,
+            "PhoneNumber": phone, "CallBackURL": f"{PUBLIC_URL}/mpesa/callback/{CALLBACK_TOKEN}",
+            "AccountReference": "Academy", "TransactionDesc": "Course",
+        }
+        tok = mpesa_token()
+        r = requests.post(f"{DARAJA}/mpesa/stkpush/v1/processrequest",
+                          json=payload, headers={"Authorization": f"Bearer {tok}"}, timeout=15)
+        data = r.json()
+    except Exception as exc:
+        app.logger.error("STK push error (jobs/open): %s", exc)
+        return jsonify(error="Could not reach M-Pesa. Please try again."), 502
+    if data.get("ResponseCode") != "0":
+        return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
+    checkout_id = data["CheckoutRequestID"]
+    db_insert("payments", {
+        "checkout_id": checkout_id, "phone": phone,
+        "skill": f"task_open:{job_id}", "amount": kes,
+        "status": "pending", "created_ts": now(), "email": email,
+    })
+    return jsonify(ok=True, pending=True, checkout_id=checkout_id,
+                   message="M-Pesa prompt sent! Enter your PIN to unlock this job.")
+
+
 RSS_FEEDS = [
     {"platform": "Remotasks",   "url": "https://www.remotasks.com/en/jobs.rss",                    "tags": "AI Jobs,Data Entry"},
     {"platform": "Outlier",     "url": "https://app.outlier.ai/en/experts/opportunities.rss",       "tags": "AI Jobs,Writing"},
