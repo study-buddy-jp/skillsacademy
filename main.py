@@ -628,6 +628,21 @@ def record_result(checkout_id, code, desc, metadata):
             app.logger.info("Credited %d coins to %s", coins_to_credit, row["email"])
         except Exception:
             app.logger.exception("Failed to credit coins for %s", checkout_id)
+    elif skill.startswith("list_fee:"):
+        try:
+            import json as _json
+            meta = _json.loads(skill[len("list_fee:"):])
+            pid = uid()
+            db_insert("affiliate_products", {
+                "id": pid, "owner_email": meta["email"],
+                "title": meta["title"], "description": meta["desc"],
+                "price_kes": meta["price"], "link": meta.get("link", ""),
+                "payout_kes": int(meta["price"] * 0.025),
+                "status": "active", "created_ts": now(),
+            })
+            app.logger.info("Product listed after fee payment: %s", pid)
+        except Exception:
+            app.logger.exception("Failed to list product after fee for %s", checkout_id)
     elif skill.startswith("task_open:"):
         try:
             task_id = skill.split(":")[1]
@@ -3426,6 +3441,48 @@ def tasks_approve_completion(email, b):
     return jsonify(ok=True)
 
 
+@app.post("/tasks/delete")
+@need_user
+def tasks_delete(email, b):
+    """Poster deletes their own open task."""
+    task_id = (b.get("task_id") or "").strip()
+    task = db_select("freelance_tasks", {"id": f"eq.{task_id}", "select": "id,poster_email,status"})
+    if not task:
+        return jsonify(error="Task not found."), 404
+    if task[0]["poster_email"] != email and email != ADMIN_EMAIL:
+        return jsonify(error="Not your task."), 403
+    db_delete("freelance_tasks", {"id": task_id})
+    return jsonify(ok=True)
+
+
+@app.post("/affiliate/my_products")
+@need_user
+def affiliate_my_products(email, b):
+    """List products owned by the signed-in user (or all if admin)."""
+    is_admin = (email == ADMIN_EMAIL)
+    params = {"select": "id,owner_email,title,description,price_kes,payout_kes,link,status,ts", "order": "ts.desc"}
+    if not is_admin:
+        params["owner_email"] = f"eq.{email}"
+    products = db_select("affiliate_products", params) or []
+    return jsonify(products=products)
+
+
+@app.post("/affiliate/unlist")
+@need_user
+def affiliate_unlist(email, b):
+    """Owner or admin sets product status to inactive (unlisted)."""
+    pid = (b.get("product_id") or "").strip()
+    if not pid:
+        return jsonify(error="product_id required."), 400
+    prod = db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id,owner_email"})
+    if not prod:
+        return jsonify(error="Product not found."), 404
+    if prod[0]["owner_email"] != email and email != ADMIN_EMAIL:
+        return jsonify(error="Not your product."), 403
+    db_update("affiliate_products", {"id": pid}, {"status": "inactive"})
+    return jsonify(ok=True)
+
+
 @app.post("/affiliate/buy")
 @need_user
 def affiliate_buy(email, b):
@@ -3794,6 +3851,52 @@ def admin_mark_paid(email, b):
 
 # ═══════════════════════════════════════════════════════════════════
 #  AFFILIATE MARKETPLACE
+@app.post("/affiliate/list_fee")
+@need_user
+def affiliate_list_fee(email, b):
+    """Charge 10% listing fee via STK push, then store the product after callback."""
+    title = (b.get("title") or "").strip()
+    desc  = (b.get("description") or "").strip()
+    price = int(b.get("price_kes") or 0)
+    link  = (b.get("link") or "").strip()
+    phone = normalize_phone(b.get("phone") or "")
+    if not title or not desc or price < 100:
+        return jsonify(error="Title, description and price (min KES 100) required."), 400
+    if not phone:
+        return jsonify(error="M-Pesa number required."), 400
+    fee = max(10, int(price * 0.10))
+    try:
+        ts, pw = stamp_and_password()
+        payload = {
+            "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+            "TransactionType": "CustomerBuyGoodsOnline", "Amount": fee,
+            "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
+            "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
+            "AccountReference": "Academy", "TransactionDesc": "Course",
+        }
+        r = requests.post(
+            f"{DARAJA}/mpesa/stkpush/v1/processrequest",
+            json=payload, headers={"Authorization": f"Bearer {get_token()}"}, timeout=30,
+        )
+        data = r.json()
+    except Exception:
+        app.logger.exception("STK push failed for affiliate list_fee")
+        return jsonify(error="Could not reach M-Pesa. Please try again."), 502
+    if str(data.get("ResponseCode")) != "0":
+        app.logger.error("STK push rejected (list_fee): %s", data)
+        return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
+    checkout_id = data["CheckoutRequestID"]
+    # Store pending product details in payments skill field as JSON
+    import json as _json
+    product_meta = _json.dumps({"title": title, "desc": desc, "price": price, "link": link, "email": email})
+    db_insert("payments", {
+        "checkout_id": checkout_id, "phone": phone,
+        "skill": f"list_fee:{product_meta}", "amount": fee,
+        "status": "pending", "created_ts": now(), "email": email,
+    })
+    return jsonify(ok=True, checkout_id=checkout_id)
+
+
 # ═══════════════════════════════════════════════════════════════════
 
 @app.post("/affiliate/post")
