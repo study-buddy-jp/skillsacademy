@@ -3735,9 +3735,8 @@ def affiliate_page():
                             st.caption(f"Clicks: {rfd.get('clicks',0)} · Sales: {rfd.get('sales_count',0)} · Earned: KES {rfd.get('total_earned',0):,}")
                         else:
                             st.error(rfd.get("error", f"Could not generate link (HTTP {rfc})."))
-                    # Owner or admin can unlist
-                    is_owner = signed_in() and (ss.me.get("email") == prod.get("owner_email") or ss.me.get("is_admin"))
-                    if is_owner:
+                    # Admin only can unlist
+                    if signed_in() and ss.me.get("is_admin"):
                         if st.button(f"🚫 Unlist this product", key=f"unlist_browse_{pid}"):
                             uc, _ = api("POST", "/affiliate/unlist", {"product_id": pid})
                             if uc == 200:
@@ -4041,7 +4040,7 @@ def jobs_page():
                         go("skill", matched_skill)
             else:
                 if btn_cols[0].button("🔓 Open — 8 coins (KES 40)", key=f"job_open_{jid}", use_container_width=True, type="primary"):
-                    oc, od = api("POST", "/tasks/open", {"task_id": jid})
+                    oc, od = api("POST", "/jobs/open", {"job_id": jid})
                     if oc == 200:
                         st.session_state[f"job_unlocked_{jid}"] = True
                         st.rerun()
@@ -4056,10 +4055,10 @@ def jobs_page():
                 job_phone = st.text_input("M-Pesa number", key=f"job_phone_{jid}")
                 if st.button(f"Pay KES {coins_j * 5} via M-Pesa", key=f"job_pay_{jid}", type="primary"):
                     if job_phone.strip():
-                        pc, pd = api("POST", "/coins/buy", {"coins": coins_j, "phone": job_phone.strip()})
+                        pc, pd = api("POST", "/jobs/open", {"job_id": jid, "phone": job_phone.strip()})
                         if pc == 200:
                             st.session_state.pop(f"job_coins_{jid}", None)
-                            st.success("✅ M-Pesa prompt sent! Enter your PIN, then press Open again.")
+                            st.success("✅ M-Pesa prompt sent! Enter your PIN to unlock this job.")
                         else:
                             st.error(pd.get("error", "Could not initiate payment."))
                     else:
