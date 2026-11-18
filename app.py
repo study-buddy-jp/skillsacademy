@@ -766,11 +766,20 @@ if not ss.get("restored"):
         else:
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
-    if _pg in ("community", "skills", "learning", "store", "jobs", "account", "admin") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
-        if not ss.me and _pg not in ("community", "account"):
+    if _pg in ("community", "skills", "learning", "store", "jobs", "account", "admin", "affiliate", "tasks", "earnings") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
+        if not ss.me and _pg not in ("community", "account", "affiliate"):
             _pg = None
         if _pg:
             ss.page, ss.track, ss.bundle = _pg, (_sk if _pg == "skill" else None), (_bd if _pg == "bundle" else None)
+    # Track affiliate referral click
+    _ref, _pid = _qp("ref"), _qp("pid")
+    if _ref and _pid and not ss.get("ref_tracked"):
+        ss.ref_tracked = True
+        try:
+            api("POST", "/affiliate/ref/click", {"ref_username": _ref, "product_id": _pid})
+        except Exception:
+            pass
+        ss.aff_ref, ss.aff_pid = _ref, _pid
     # Restore the active Community sub-screen after a browser refresh.
     _chat_user, _profile_user = _qp("chat"), _qp("profile")
     if ss.page == "community" and ss.me:
@@ -3711,11 +3720,6 @@ def affiliate_page():
                 if signed_in() and pid:
                     # Check if already a promoter for this product
                     is_promoter = st.session_state.get(f"is_promoter_{pid}", False)
-                    if not is_promoter:
-                        ac, ad = api("POST", "/affiliate/apply", {"product_id": pid, "check_only": True})
-                        if ac == 200 and ad.get("already"):
-                            is_promoter = True
-                            st.session_state[f"is_promoter_{pid}"] = True
 
                     if is_promoter:
                         # Already paid — show Get my link only
@@ -3945,10 +3949,8 @@ def jobs_page():
     cats = ["All categories", "AI Jobs", "Writing", "Marketing", "Design", "Tech", "Data Entry", "Remote"]
     cat = c2.selectbox("Category", cats, key="jobs_cat", label_visibility="collapsed")
     if c3.button("🔄 Refresh", key="jobs_refresh") or ss.jobs is None:
-        code, d = api("POST", "/jobs/list", {"limit": 40, "offset": 0})
+        code, d = api("POST", "/jobs/list")
         ss.jobs = d.get("jobs", []) if code == 200 else []
-        ss.jobs_has_more = bool(d.get("has_more")) if code == 200 else False
-        ss.jobs_next_offset = len(ss.jobs)
 
     jobs = ss.jobs or []
 
@@ -4032,7 +4034,7 @@ def jobs_page():
           No jobs match your search. Try a different keyword or check back soon — new jobs are imported automatically.
         </div>""", unsafe_allow_html=True)
     else:
-        st.caption(f"{len(jobs)} job{'s' if len(j)!=1 else ''} match your filters in the {len(ss.jobs or [])} listings loaded so far.")
+        st.caption(f"{len(jobs)} job{'s' if len(jobs)!=1 else ''} found")
         for j in jobs:
             matched_skill = guess_skill(j)
             tag_html = ""
@@ -4090,21 +4092,6 @@ def jobs_page():
                     if dc == 200:
                         ss.jobs = None
                         st.rerun()
-
-    if ss.get("jobs_has_more", False):
-        if st.button("Load more jobs", key="jobs_load_more", use_container_width=True):
-            next_offset = int(ss.get("jobs_next_offset", len(ss.jobs or [])))
-            more_code, more_data = api("POST", "/jobs/list", {"limit": 40, "offset": next_offset})
-            if more_code == 200:
-                existing_ids = {str(item.get("id")) for item in (ss.jobs or [])}
-                additions = [item for item in more_data.get("jobs", [])
-                             if str(item.get("id")) not in existing_ids]
-                ss.jobs = (ss.jobs or []) + additions
-                ss.jobs_next_offset = next_offset + len(more_data.get("jobs", []))
-                ss.jobs_has_more = bool(more_data.get("has_more"))
-                st.rerun()
-            else:
-                st.error(more_data.get("error", "Could not load more jobs. Please try again."))
 
     st.markdown('<div style="color:#475569;font-size:12px;margin-top:16px;">⚠️ Always verify a job is genuine. Never pay anyone to get a job.</div>', unsafe_allow_html=True)
 
