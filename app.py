@@ -4032,7 +4032,7 @@ def jobs_page():
             jid = str(j.get("id", ""))
             is_job_unlocked = st.session_state.get(f"job_unlocked_{jid}", False)
             is_admin = signed_in() and ss.me.get("is_admin")
-            btn_cols = st.columns([2, 2, 2, 2]) if is_admin else st.columns([2, 2, 4])
+            btn_cols = st.columns([3, 2, 2, 1]) if is_admin else st.columns([3, 2, 3])
             if is_job_unlocked:
                 btn_cols[0].link_button("🔗 Open job", j["link"], use_container_width=True)
                 if matched_skill:
