@@ -3627,59 +3627,76 @@ def affiliate_page():
               </div>
             </div>""", unsafe_allow_html=True)
             if signed_in():
-                pc1, pc2 = st.columns(2)
-                if pc1.button(f"📣 Promote this product", key=f"aff_preset_{pp['id']}", use_container_width=True):
-                    # Ensure preset exists under admin first
-                    api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": "", "_preset": True})
-                    # Apply as promoter
-                    lc2, ld2 = api("POST", "/affiliate/list", {"status": "active"})
-                    prods_all2 = ld2.get("products", []) if lc2 == 200 else []
-                    mpid2 = next((x["id"] for x in prods_all2 if x.get("title") == pp["title"]), None)
-                    if mpid2:
-                        pcode_p, pdata_p = api("POST", "/affiliate/apply", {"product_id": mpid2})
-                        if pcode_p == 200:
-                            st.success(f"You're now a promoter! Earn KES {payout:,} per sale (25%). 🎉")
-                        elif pdata_p.get("coins_needed"):
-                            st.session_state[f"pp_coins_{pp['id']}"] = pdata_p.get("coins_needed", 0)
-                            st.error(pdata_p.get("error", "Not enough coins."))
-                        else:
-                            st.info("Already a promoter — get your unique link →")
-                    else:
-                        st.error("Could not find product. Try again.")
-                if st.session_state.get(f"pp_coins_{pp['id']}"):
-                    coins_needed_pp = st.session_state[f"pp_coins_{pp['id']}"]
-                    st.info(f"🪙 You need {coins_needed_pp} coins (KES {coins_needed_pp * 5}) to promote.")
-                    buy_pp_phone = st.text_input("M-Pesa number to buy coins", key=f"pp_phone_{pp['id']}")
-                    if st.button(f"Buy {coins_needed_pp} coins — KES {coins_needed_pp * 5}", key=f"pp_buybtn_{pp['id']}", type="primary"):
-                        if buy_pp_phone.strip():
-                            ppc, ppd = api("POST", "/coins/buy", {"coins": coins_needed_pp, "phone": buy_pp_phone.strip()})
-                            if ppc == 200:
-                                st.session_state.pop(f"pp_coins_{pp['id']}", None)
-                                st.success("✅ M-Pesa prompt sent to your phone! Enter your PIN to complete.")
+                is_preset_promoter = st.session_state.get(f"is_promoter_preset_{pp['id']}", False)
+                if is_preset_promoter:
+                    # Registered — show Get my link (coins deducted at link generation)
+                    if st.button(f"🔗 Get my link", key=f"aff_pref_{pp['id']}", use_container_width=True):
+                        pc_r, pc_d = api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": "", "_preset": True})
+                        match_pid = pc_d.get("id") if pc_r == 200 else None
+                        if not match_pid:
+                            lc, ld = api("POST", "/affiliate/list", {"status": "active"})
+                            prods_all = ld.get("products", []) if lc == 200 else []
+                            match_pid = next((x["id"] for x in prods_all if x.get("title") == pp["title"]), None)
+                        if match_pid:
+                            rfc2, rfd2 = api("POST", "/affiliate/ref/register", {"product_id": match_pid})
+                            if rfc2 == 200:
+                                ref_u2 = rfd2.get("ref_username", "")
+                                base = SITE_URL or "https://yourapp.streamlit.app"
+                                share_link2 = f"{base}?page=affiliate&ref={ref_u2}&pid={match_pid}"
+                                st.success("Your unique affiliate link (copy and share this):")
+                                st.code(share_link2, language=None)
+                            elif rfd2.get("coins_needed"):
+                                st.session_state[f"pp_coins_{pp['id']}"] = rfd2.get("coins_needed", 0)
                             else:
-                                st.error(ppd.get("error", "Could not initiate payment."))
+                                st.error(rfd2.get("error", "Could not generate link."))
                         else:
-                            st.warning("Enter your M-Pesa number.")
-                if pc2.button(f"🔗 Get my link", key=f"aff_pref_{pp['id']}", use_container_width=True):
-                    # Ensure preset product is listed under admin, then register ref link
-                    pc_r, pc_d = api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": "", "_preset": True})
-                    match_pid = pc_d.get("id") if pc_r == 200 else None
-                    if not match_pid:
-                        lc, ld = api("POST", "/affiliate/list", {"status": "active"})
-                        prods_all = ld.get("products", []) if lc == 200 else []
-                        match_pid = next((x["id"] for x in prods_all if x.get("title") == pp["title"]), None)
-                    if match_pid:
-                        rfc2, rfd2 = api("POST", "/affiliate/ref/register", {"product_id": match_pid})
-                        if rfc2 == 200:
-                            ref_u2 = rfd2.get("ref_username", "")
-                            base = SITE_URL or "https://yourapp.streamlit.app"
-                            share_link2 = f"{base}?page=affiliate&ref={ref_u2}&pid={match_pid}"
-                            st.success("Your unique affiliate link (copy and share this):")
-                            st.code(share_link2, language=None)
+                            st.info("List the product first, then get your link.")
+                    if st.session_state.get(f"pp_coins_{pp['id']}"):
+                        coins_needed_pp2 = st.session_state[f"pp_coins_{pp['id']}"]
+                        st.info(f"🪙 You need {coins_needed_pp2} coins (KES {coins_needed_pp2 * 5}) to get this link.")
+                        buy_pp2_phone = st.text_input("M-Pesa number to buy coins", key=f"pp2_phone_{pp['id']}")
+                        if st.button(f"Buy {coins_needed_pp2} coins — KES {coins_needed_pp2 * 5}", key=f"pp2_buybtn_{pp['id']}", type="primary"):
+                            if buy_pp2_phone.strip():
+                                ppc2, ppd2 = api("POST", "/coins/buy", {"coins": coins_needed_pp2, "phone": buy_pp2_phone.strip()})
+                                if ppc2 == 200:
+                                    st.session_state.pop(f"pp_coins_{pp['id']}", None)
+                                    st.success("✅ M-Pesa prompt sent! Enter your PIN, then press Get my link again.")
+                                else:
+                                    st.error(ppd2.get("error", "Could not initiate payment."))
+                            else:
+                                st.warning("Enter your M-Pesa number.")
+                else:
+                    # Not yet a promoter — show Promote button
+                    if st.button(f"📣 Promote this product", key=f"aff_preset_{pp['id']}", use_container_width=True):
+                        api("POST", "/affiliate/post", {"title": pp["title"], "description": pp["description"], "price_kes": pp["price_kes"], "link": "", "_preset": True})
+                        lc2, ld2 = api("POST", "/affiliate/list", {"status": "active"})
+                        prods_all2 = ld2.get("products", []) if lc2 == 200 else []
+                        mpid2 = next((x["id"] for x in prods_all2 if x.get("title") == pp["title"]), None)
+                        if mpid2:
+                            pcode_p, pdata_p = api("POST", "/affiliate/apply", {"product_id": mpid2})
+                            if pcode_p == 200:
+                                st.session_state[f"is_promoter_preset_{pp['id']}"] = True
+                                st.rerun()
+                            elif pdata_p.get("coins_needed"):
+                                st.session_state[f"pp_coins_{pp['id']}"] = pdata_p.get("coins_needed", 0)
+                            else:
+                                st.info("Already a promoter — get your unique link →")
                         else:
-                            st.error(rfd2.get("error", "Could not generate link."))
-                    else:
-                        st.info("List the product first, then get your link.")
+                            st.error("Could not find product. Try again.")
+                    if st.session_state.get(f"pp_coins_{pp['id']}"):
+                        coins_needed_pp = st.session_state[f"pp_coins_{pp['id']}"]
+                        st.info(f"🪙 You need {coins_needed_pp} coins (KES {coins_needed_pp * 5}) to promote.")
+                        buy_pp_phone = st.text_input("M-Pesa number to buy coins", key=f"pp_phone_{pp['id']}")
+                        if st.button(f"Buy {coins_needed_pp} coins — KES {coins_needed_pp * 5}", key=f"pp_buybtn_{pp['id']}", type="primary"):
+                            if buy_pp_phone.strip():
+                                ppc, ppd = api("POST", "/coins/buy", {"coins": coins_needed_pp, "phone": buy_pp_phone.strip()})
+                                if ppc == 200:
+                                    st.session_state.pop(f"pp_coins_{pp['id']}", None)
+                                    st.success("✅ M-Pesa prompt sent! Enter your PIN, then press Promote again.")
+                                else:
+                                    st.error(ppd.get("error", "Could not initiate payment."))
+                            else:
+                                st.warning("Enter your M-Pesa number.")
             else:
                 if st.button("Sign in to promote", key=f"aff_preset_si_{pp['id']}", use_container_width=True):
                     go_account()
@@ -3722,8 +3739,8 @@ def affiliate_page():
                     is_promoter = st.session_state.get(f"is_promoter_{pid}", False)
 
                     if is_promoter:
-                        # Already paid — show Get my link only
-                        if st.button(f"🔗 Get my unique link", key=f"aff_ref_{pid}", use_container_width=True):
+                        # Registered promoter — show Get my link (coins deducted at link generation)
+                        if st.button(f"🔗 Get my link", key=f"aff_ref_{pid}", use_container_width=True):
                             rfc, rfd = api("POST", "/affiliate/ref/register", {"product_id": pid})
                             if rfc == 200:
                                 ref_u = rfd.get("ref_username", "")
@@ -3732,22 +3749,36 @@ def affiliate_page():
                                 st.success("Your unique affiliate link (copy and share this):")
                                 st.code(share_link, language=None)
                                 st.caption(f"Clicks: {rfd.get('clicks',0)} · Sales: {rfd.get('sales_count',0)} · Earned: KES {rfd.get('total_earned',0):,}")
+                            elif rfd.get("coins_needed"):
+                                st.session_state[f"cp_coins_{pid}"] = rfd.get("coins_needed", 0)
                             else:
                                 st.error(rfd.get("error", f"Could not generate link (HTTP {rfc})."))
+                        if st.session_state.get(f"cp_coins_{pid}"):
+                            coins_needed_p = st.session_state[f"cp_coins_{pid}"]
+                            st.info(f"🪙 You need {coins_needed_p} coins (KES {coins_needed_p * 5}) to get this link.")
+                            buy_cp_phone = st.text_input("M-Pesa number to buy coins", key=f"cp_phone_{pid}")
+                            if st.button(f"Buy {coins_needed_p} coins — KES {coins_needed_p * 5}", key=f"cp_buybtn_{pid}", type="primary"):
+                                if buy_cp_phone.strip():
+                                    cpc, cpd = api("POST", "/coins/buy", {"coins": coins_needed_p, "phone": buy_cp_phone.strip()})
+                                    if cpc == 200:
+                                        st.session_state.pop(f"cp_coins_{pid}", None)
+                                        st.success("✅ M-Pesa prompt sent! Enter your PIN, then press Get my link again.")
+                                    else:
+                                        st.error(cpd.get("error", "Could not initiate payment."))
+                                else:
+                                    st.warning("Enter your M-Pesa number.")
                     else:
-                        # Not yet a promoter — show Promote button
+                        # Not yet a promoter — show Promote button (free registration)
                         if st.button(f"📣 Promote this product", key=f"aff_pick_{pid}", use_container_width=True):
                             pcode2, pdata2 = api("POST", "/affiliate/apply", {"product_id": pid})
                             if pcode2 == 200:
                                 st.session_state[f"is_promoter_{pid}"] = True
                                 st.rerun()
-                            elif pdata2.get("coins_needed"):
-                                st.session_state[f"cp_coins_{pid}"] = pdata2.get("coins_needed", 0)
                             else:
                                 st.error(pdata2.get("error", "Could not apply. Try again."))
                         if st.session_state.get(f"cp_coins_{pid}"):
                             coins_needed_p = st.session_state[f"cp_coins_{pid}"]
-                            st.info(f"🪙 You need {coins_needed_p} coins (KES {coins_needed_p * 5}) to promote.")
+                            st.info(f"🪙 You need {coins_needed_p} coins (KES {coins_needed_p * 5}) to get this link.")
                             buy_cp_phone = st.text_input("M-Pesa number to buy coins", key=f"cp_phone_{pid}")
                             if st.button(f"Buy {coins_needed_p} coins — KES {coins_needed_p * 5}", key=f"cp_buybtn_{pid}", type="primary"):
                                 if buy_cp_phone.strip():
