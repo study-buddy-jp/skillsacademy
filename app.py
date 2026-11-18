@@ -4039,7 +4039,7 @@ def jobs_page():
                     if btn_cols[1].button(f"📚 Learn {matched_skill[:20]}", key=f"learn_{jid}", use_container_width=True):
                         go("skill", matched_skill)
             else:
-                if btn_cols[0].button("🔓 Open — 8 coins (KES 40)", key=f"job_open_{jid}", use_container_width=True, type="primary"):
+                if btn_cols[0].button("🔓 Open — 8 coins", key=f"job_open_{jid}", use_container_width=True, type="primary"):
                     oc, od = api("POST", "/jobs/open", {"job_id": jid})
                     if oc == 200 and od.get("ok"):
                         st.session_state[f"job_unlocked_{jid}"] = True
