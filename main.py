@@ -1919,31 +1919,27 @@ def jobs_unlock(email, b):
 @app.post("/jobs/list")
 @need_user
 def jobs_list(email, b):
-    # Return a page at a time so the board can grow without a fixed total cap.
-    # The client requests subsequent pages as the member loads more listings.
+    # The home page requests exactly three active previews. The full job board
+    # can request a larger page; owner archive management keeps its history.
     include_archived = bool(b.get("include_archived") and is_admin(email))
     try:
-        requested = int(b.get("limit", 40))
-        offset = int(b.get("offset", 0))
+        requested = int(b.get("limit", 60))
     except (TypeError, ValueError):
-        return jsonify(error="Invalid jobs page."), 400
-    limit = min(max(requested, 1), 100)
-    offset = min(max(offset, 0), 1000000)
-    params = {"select": "*", "order": "posted_ts.desc", "limit": limit + 1, "offset": offset}
+        requested = 60
+    limit = min(max(requested, 1), 60)
+    params = {"select": "*", "order": "posted_ts.desc", "limit": limit}
     if not include_archived:
         params["tags"] = "not.ilike.*Status: Archived by admin*"
     rows = db_select("jobs", params)
     # Auto-seed static jobs if the board is empty
-    if not rows and offset == 0:
+    if not rows:
         try:
             new_jobs = fetch_rss_jobs()
             if new_jobs:
                 rows = db_select("jobs", params)
         except Exception as _e:
-            app.logger.warning(f"Auto-seed static jobs failed: {_e}")
-    has_more = len(rows) > limit
-    page = rows[:limit]
-    return jsonify(jobs=page, has_more=has_more, next_offset=offset + len(page))
+            app.logger.warning(f"Auto-seed jobs failed: {_e}")
+    return jsonify(jobs=rows)
 
 
 JOB_OPEN_COINS = 8  # fixed cost to unlock a single job listing
@@ -3628,6 +3624,14 @@ def affiliate_ref_register(email, b):
     })
     if existing:
         return jsonify(ok=True, **existing[0])
+    # First time generating link — deduct coins
+    prod = db_select("affiliate_products", {"id": f"eq.{product_id}", "select": "id,price_kes"})
+    if not prod:
+        return jsonify(error="Product not found."), 404
+    coins_needed = coins_for_kes(int(prod[0].get("price_kes") or 0))
+    ok_coins, new_bal, err = deduct_coins(email, coins_needed)
+    if not ok_coins:
+        return jsonify(error=err, coins_needed=coins_needed, coin_balance=new_bal), 402
     db_insert("affiliate_ref_links", {
         "id": uid(), "product_id": product_id, "promoter_email": email,
         "ref_username": username, "clicks": 0, "sales_count": 0,
@@ -4022,11 +4026,7 @@ def affiliate_apply(email, b):
                          {"product_id": f"eq.{pid}", "affiliate_email": f"eq.{email}", "select": "id"})
     if existing:
         return jsonify(ok=True, payout_kes=p["payout_kes"], already=True)
-    # Deduct coins: 5% of product price ÷ KES 5 per coin
-    coins_needed = coins_for_kes(int(p.get("price_kes") or 0))
-    ok, new_bal, err = deduct_coins(email, coins_needed)
-    if not ok:
-        return jsonify(error=err, coins_needed=coins_needed, coin_balance=new_bal), 402
+    # No coin deduction here — coins are deducted at ref/register (link generation)
     me = db_select("users", {"email": f"eq.{email}", "select": "name"})
     name = me[0]["name"] if me else email.split("@")[0]
     db_insert("affiliate_applications", {
