@@ -1919,27 +1919,31 @@ def jobs_unlock(email, b):
 @app.post("/jobs/list")
 @need_user
 def jobs_list(email, b):
-    # The home page requests exactly three active previews. The full job board
-    # can request a larger page; owner archive management keeps its history.
+    # Return a page at a time so the board can grow without a fixed total cap.
+    # The client requests subsequent pages as the member loads more listings.
     include_archived = bool(b.get("include_archived") and is_admin(email))
     try:
-        requested = int(b.get("limit", 60))
+        requested = int(b.get("limit", 40))
+        offset = int(b.get("offset", 0))
     except (TypeError, ValueError):
-        requested = 60
-    limit = min(max(requested, 1), 60)
-    params = {"select": "*", "order": "posted_ts.desc", "limit": limit}
+        return jsonify(error="Invalid jobs page."), 400
+    limit = min(max(requested, 1), 100)
+    offset = min(max(offset, 0), 1000000)
+    params = {"select": "*", "order": "posted_ts.desc", "limit": limit + 1, "offset": offset}
     if not include_archived:
         params["tags"] = "not.ilike.*Status: Archived by admin*"
     rows = db_select("jobs", params)
     # Auto-seed static jobs if the board is empty
-    if not rows:
+    if not rows and offset == 0:
         try:
             new_jobs = fetch_rss_jobs()
             if new_jobs:
                 rows = db_select("jobs", params)
         except Exception as _e:
-            app.logger.warning(f"Auto-seed jobs failed: {_e}")
-    return jsonify(jobs=rows)
+            app.logger.warning(f"Auto-seed static jobs failed: {_e}")
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    return jsonify(jobs=page, has_more=has_more, next_offset=offset + len(page))
 
 
 JOB_OPEN_COINS = 8  # fixed cost to unlock a single job listing
