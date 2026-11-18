@@ -5503,7 +5503,12 @@ elif page == "jobs":
 elif page == "community":
     community_page()
 elif page == "affiliate":
-    affiliate_page()
+    try:
+        affiliate_page()
+    except Exception as _aff_err:
+        st.error(f"Page error: {type(_aff_err).__name__}: {_aff_err}")
+        import traceback
+        st.code(traceback.format_exc())
 elif page == "tasks":
     tasks_page()
 elif page == "earnings":
