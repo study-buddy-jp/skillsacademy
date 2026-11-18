@@ -705,8 +705,12 @@ def api(method, path, payload=None):
     try:
         r = requests.request(method, f"{PAYMENT_URL}{path}", json=body if method == "POST" else None,
                              headers={"X-App-Token": APP_TOKEN}, timeout=90)
-        data = r.json() if r.content else {}
         code = r.status_code
+        try:
+            data = r.json()
+        except Exception:
+            st.error(f"DEBUG: HTTP {code} — body: {r.text[:300]!r}")
+            return code, {"error": f"Service returned HTTP {code}"}
     except Exception as _e:
         st.error(f"DEBUG: {type(_e).__name__}: {_e}")
         return 0, {"error": "Could not reach the service. Please try again in a moment."}
