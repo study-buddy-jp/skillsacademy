@@ -765,7 +765,7 @@ if not ss.get("restored"):
             ss.me = _d
         else:
             ss.token, ss.me = None, None
-    _pg, _sk, _bd = _qp("pg"), _qp("sk"), _qp("bd")
+    _pg, _sk, _bd = _qp("pg") or _qp("page"), _qp("sk"), _qp("bd")
     if _pg in ("community", "skills", "learning", "store", "jobs", "account", "admin", "affiliate", "tasks", "earnings") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
         if not ss.me and _pg not in ("community", "account", "affiliate"):
             _pg = None
