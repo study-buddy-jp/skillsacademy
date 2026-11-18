@@ -620,6 +620,15 @@ def get_client():
     return genai.Client(api_key=key)
 
 client = get_client()
+# Wake Render backend silently on every app load so it's ready when user clicks
+if PAYMENT_URL and not st.session_state.get("_backend_awake"):
+    try:
+        import requests as _req
+        _req.get(f"{PAYMENT_URL}/health", timeout=5)
+    except Exception:
+        pass
+    st.session_state["_backend_awake"] = True
+
 ss = st.session_state
 for _k, _v in {"open_group": None, "page": "community", "track": None, "bundle": None, "token": None, "me": None,
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
