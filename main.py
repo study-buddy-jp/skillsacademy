@@ -1979,9 +1979,8 @@ def jobs_open(email, b):
             "PhoneNumber": phone, "CallBackURL": f"{PUBLIC_URL}/mpesa/callback/{CALLBACK_TOKEN}",
             "AccountReference": "Academy", "TransactionDesc": "Course",
         }
-        tok = mpesa_token()
         r = requests.post(f"{DARAJA}/mpesa/stkpush/v1/processrequest",
-                          json=payload, headers={"Authorization": f"Bearer {tok}"}, timeout=15)
+                          json=payload, headers={"Authorization": f"Bearer {get_token()}"}, timeout=30)
         data = r.json()
     except Exception as exc:
         app.logger.error("STK push error (jobs/open): %s", exc)
