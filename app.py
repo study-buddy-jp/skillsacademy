@@ -3945,8 +3945,10 @@ def jobs_page():
     cats = ["All categories", "AI Jobs", "Writing", "Marketing", "Design", "Tech", "Data Entry", "Remote"]
     cat = c2.selectbox("Category", cats, key="jobs_cat", label_visibility="collapsed")
     if c3.button("🔄 Refresh", key="jobs_refresh") or ss.jobs is None:
-        code, d = api("POST", "/jobs/list")
+        code, d = api("POST", "/jobs/list", {"limit": 40, "offset": 0})
         ss.jobs = d.get("jobs", []) if code == 200 else []
+        ss.jobs_has_more = bool(d.get("has_more")) if code == 200 else False
+        ss.jobs_next_offset = len(ss.jobs)
 
     jobs = ss.jobs or []
 
@@ -4030,7 +4032,7 @@ def jobs_page():
           No jobs match your search. Try a different keyword or check back soon — new jobs are imported automatically.
         </div>""", unsafe_allow_html=True)
     else:
-        st.caption(f"{len(jobs)} job{'s' if len(jobs)!=1 else ''} found")
+        st.caption(f"{len(jobs)} job{'s' if len(j)!=1 else ''} match your filters in the {len(ss.jobs or [])} listings loaded so far.")
         for j in jobs:
             matched_skill = guess_skill(j)
             tag_html = ""
@@ -4088,6 +4090,21 @@ def jobs_page():
                     if dc == 200:
                         ss.jobs = None
                         st.rerun()
+
+    if ss.get("jobs_has_more", False):
+        if st.button("Load more jobs", key="jobs_load_more", use_container_width=True):
+            next_offset = int(ss.get("jobs_next_offset", len(ss.jobs or [])))
+            more_code, more_data = api("POST", "/jobs/list", {"limit": 40, "offset": next_offset})
+            if more_code == 200:
+                existing_ids = {str(item.get("id")) for item in (ss.jobs or [])}
+                additions = [item for item in more_data.get("jobs", [])
+                             if str(item.get("id")) not in existing_ids]
+                ss.jobs = (ss.jobs or []) + additions
+                ss.jobs_next_offset = next_offset + len(more_data.get("jobs", []))
+                ss.jobs_has_more = bool(more_data.get("has_more"))
+                st.rerun()
+            else:
+                st.error(more_data.get("error", "Could not load more jobs. Please try again."))
 
     st.markdown('<div style="color:#475569;font-size:12px;margin-top:16px;">⚠️ Always verify a job is genuine. Never pay anyone to get a job.</div>', unsafe_allow_html=True)
 
