@@ -392,6 +392,61 @@ def curated_opportunities():
             tags="Freelance, Kenya, Writing, Social Media, Content Creation, Canva, Deadline: 19 Sep 2027",
             pay="KES 2,500",
         ),
+
+        dict(
+            title="Customer Service Operations Coordinator — Cloverleaf Care",
+            description=(
+                "Official employer listing. 100% remote full-time role open to applicants located anywhere in Kenya. "
+                "Schedule: Monday-Friday, 7:30 PM-4:30 AM EAT (US day shift). Duties include scheduling healthcare "
+                "workers, caregiver screening and hiring, client and staff communication, shift staffing, service-platform "
+                "administration, phone support, staffing reports, payroll support and HR assistance. Requires 3+ years "
+                "of customer-service experience, excellent spoken and written English, strong computer skills, a college "
+                "degree, laptop or desktop, webcam, headset, reliable high-speed internet, reliable power and a dedicated "
+                "quiet home office. Compensation undisclosed; based on experience and assessments. Apply with resume and "
+                "cover letter; employer asks candidates to apply only once. Reported closing date: 26 Nov 2026. Employer "
+                "age minimum not stated; listed for the adult 18+ Skills Academy audience."
+            ),
+            link="https://careers.cloverleafcare.com/p/39f1327bb63e-customer-service-operations-coordinator-kenya-non-it-remote",
+            platform="Cloverleaf Care (official employer careers page)",
+            tags="Remote, Full-time, Kenya, Customer Service, Operations, Healthcare, HR Support, Deadline: 26 Nov 2026, Age eligibility: Employer minimum not stated; adult 18+ marketplace audience",
+            pay="Undisclosed",
+        ),
+        dict(
+            title="Mandarin-English Interpreter — Kreato Global",
+            description=(
+                "Official employer opening. 100% remote independent-contractor role; employer advertises work from "
+                "anywhere. Interpret live telephone conversations between Mandarin and English while maintaining "
+                "accuracy, confidentiality and impartiality. Requires native Mandarin and C1/C2 English; prior "
+                "interpreting experience is not required. Three weeks of paid training are provided. Full-time option: "
+                "9 hours/day, 5 days/week; part-time option: 4.5 hours/day, 5 days/week. Shifts align with Pacific Time "
+                "and may fall overnight in Kenya. Published compensation: USD 7 per logged-in hour; payment terms NET10. "
+                "Payout channel and fees are not stated. Application requires a resume, LinkedIn URL, language and country "
+                "details, and explicit confirmation that the applicant is 18 or older. Reported closing date: 27 Nov 2026."
+            ),
+            link="https://kreatolanguagegroupllc.applytojob.com/apply/8G2FfwaQci/MandarinEnglish-Interpreter",
+            platform="Kreato Global (official career page)",
+            tags="Remote, International, Freelance, Language Services, Mandarin, English, Paid Training, Pay: USD 7/hour, Deadline: 27 Nov 2026, Age eligibility: 18+ confirmed in application",
+            pay="USD 7 per logged-in hour; NET10",
+        ),
+        dict(
+            title="Project-Based Graphic Designer — 20four7VA (CPT-11728)",
+            description=(
+                "Official employer listing. Remote independent-contractor project open to offshore applicants worldwide, "
+                "including Kenya (region preference: Any). Initial scope is 10 hours, with possible additional projects "
+                "and quarterly engagements. Create and refresh retreat campaign graphics, social banners, flyers, posters, "
+                "website visuals, brand assets, lead magnets and reusable Canva templates for Facebook, Instagram, YouTube "
+                "and LinkedIn. Requires strong Canva and graphic-design skills, branding and social-media design experience, "
+                "good layout and typography judgement, organized file handling, independent work and communication. "
+                "Schedule is 10 hours/week, Monday-Friday, flexible around PST. Employer advertises competitive rates and "
+                "weekly payments but does not publish a numeric rate or payout channel. Reported closing date: 2 Dec 2026. "
+                "Employer age minimum not stated; listed for the adult 18+ Skills Academy audience."
+            ),
+            link="https://20four7va.breezy.hr/p/9510c7bbcc34-cpt-11728-project-based-graphic-designer",
+            platform="20four7VA (official Breezy HR listing)",
+            tags="Remote, Worldwide, Freelance, Project-based, Graphic Design, Canva, Social Media, 10 hours/week, Weekly payments advertised, Deadline: 2 Dec 2026, Age eligibility: Employer minimum not stated; adult 18+ marketplace audience",
+            pay="Competitive rate; amount undisclosed",
+        ),
+
     ]
 
 def _download_source(source, url, kind, tags=""):
