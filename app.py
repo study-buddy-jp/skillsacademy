@@ -4041,15 +4041,24 @@ def jobs_page():
             else:
                 if btn_cols[0].button("🔓 Open — 8 coins (KES 40)", key=f"job_open_{jid}", use_container_width=True, type="primary"):
                     oc, od = api("POST", "/jobs/open", {"job_id": jid})
-                    if oc == 200:
+                    if oc == 200 and od.get("ok"):
                         st.session_state[f"job_unlocked_{jid}"] = True
                         st.rerun()
                     elif oc == 402:
                         st.session_state[f"job_coins_{jid}"] = od.get("coins_needed", 8)
-                        st.error(od.get("error", "Not enough coins."))
                     else:
                         st.error(od.get("error", "Could not open."))
-            if st.session_state.get(f"job_coins_{jid}"):
+            if st.session_state.get(f"job_pending_{jid}"):
+                st.success("✅ M-Pesa prompt sent! Enter your PIN on your phone.")
+                if st.button("✅ I've paid — open the job", key=f"job_check_{jid}", type="primary"):
+                    ck, cd = api("POST", "/jobs/open", {"job_id": jid})
+                    if ck == 200:
+                        st.session_state[f"job_unlocked_{jid}"] = True
+                        st.session_state.pop(f"job_pending_{jid}", None)
+                        st.rerun()
+                    else:
+                        st.warning("Payment not confirmed yet. Wait for the PIN prompt, pay, then try again.")
+            elif st.session_state.get(f"job_coins_{jid}"):
                 coins_j = st.session_state[f"job_coins_{jid}"]
                 st.info(f"🪙 You need {coins_j} coins (KES {coins_j * 5}) to open this job.")
                 job_phone = st.text_input("M-Pesa number", key=f"job_phone_{jid}")
@@ -4058,7 +4067,8 @@ def jobs_page():
                         pc, pd = api("POST", "/jobs/open", {"job_id": jid, "phone": job_phone.strip()})
                         if pc == 200:
                             st.session_state.pop(f"job_coins_{jid}", None)
-                            st.success("✅ M-Pesa prompt sent! Enter your PIN to unlock this job.")
+                            st.session_state[f"job_pending_{jid}"] = True
+                            st.rerun()
                         else:
                             st.error(pd.get("error", "Could not initiate payment."))
                     else:
