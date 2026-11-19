@@ -446,6 +446,36 @@ def curated_opportunities():
             tags="Remote, Worldwide, Freelance, Project-based, Graphic Design, Canva, Social Media, 10 hours/week, Weekly payments advertised, Deadline: 2 Dec 2026, Age eligibility: Employer minimum not stated; adult 18+ marketplace audience",
             pay="Competitive rate; amount undisclosed",
         ),
+        dict(
+            title="Customer Service Agent — TalentPop",
+            description=(
+                "Official TalentPop careers page shows a full-time remote Customer Service Agent opening and lists Kenya among its work-from-anywhere countries. Duties include responding to customer tickets by email and live chat, answering phone calls, managing multiple cases, communicating with clients and teams, and improving customer experience. Requires at least one year of customer-service experience, 25 Mbps upload and download, a backup ISP, and a reliable PC with webcam (minimum Core i3 and 8 GB RAM; tablets, Chromebooks and smartphones are not accepted). Great Kenyan Jobs reported a posting date of 9 Nov 2026 and a closing date of 23 Nov 2026; the employer's own page does not display a closing date. Pay, payout route and fees are not published. Employer minimum age not stated; listed for the adult 18+ Skills Academy audience."
+            ),
+            link="https://talentpop.com/jobs/customer-service-agent",
+            platform="TalentPop (official careers page)",
+            tags="Remote, Full-time, Kenya, Customer Service, E-commerce, Deadline: 23 Nov 2026 (third-party listing), Age eligibility: Employer minimum not stated; adult 18+ marketplace audience",
+            pay="Undisclosed",
+        ),
+        dict(
+            title="Customer Service & Dispatch Coordinator (HVAC & Trades) — Pavago",
+            description=(
+                "Official Workable application is live for a full-time remote role recruiting in Kenya and South Africa. Support a US-based home-services business during US Eastern business hours: handle inbound calls, emails and chats; schedule and dispatch HVAC, plumbing and electrical technicians; maintain ServiceTitan or similar CRM records; track booking and dispatch KPIs; and support service-plan upselling. Requires 2+ years of customer service and dispatching experience in HVAC, plumbing, electrical or related home services, hands-on technician scheduling, ServiceTitan or similar, strong English, and a reliable remote setup. The official application form states a salary range of USD 1,000–1,400 per month. Employer has not published a closing date or first-posted date; first verified 19 Nov 2026. The US client is not named. Payout route, fees and employer minimum age are not stated; listed for the adult 18+ Skills Academy audience."
+            ),
+            link="https://apply.workable.com/pavago/j/6AF9DE513A/",
+            platform="Pavago (official Workable application)",
+            tags="Remote, Full-time, Kenya, South Africa, Customer Service, Dispatch, HVAC, Plumbing, Electrical, ServiceTitan, Pay: USD 1,000–1,400/month, Deadline: Not published, Age eligibility: Employer minimum not stated; adult 18+ marketplace audience",
+            pay="USD 1,000–1,400/month",
+        ),
+        dict(
+            title="Civil 3D Site Designer — Outsourcing Advantage",
+            description=(
+                "Official Workable opening, shown as posted 10 days before 19 Nov 2026, for a full-time remote role with Kenya explicitly listed among eligible countries. Support US residential and multifamily development projects by designing site grading, drainage, stormwater management and utility systems; prepare Civil 3D surfaces, contours, profiles, feature lines and construction drawings. Requires strong hands-on Autodesk Civil 3D and civil site-development experience, engineering calculations, hydrology, drainage, stormwater and utilities; familiarity with New York stormwater requirements is preferred. Employer describes the salary as competitive and says payments are weekly, but publishes no amount or payout channel. No deadline, application fee or minimum age is published. Listed for the adult 18+ Skills Academy audience."
+            ),
+            link="https://apply.workable.com/osa/j/65560F191E",
+            platform="Outsourcing Advantage (official Workable careers page)",
+            tags="Remote, Full-time, Kenya, Civil 3D, CAD, Civil Engineering, Stormwater, Utilities, Weekly payments advertised, Pay: Undisclosed, Deadline: Not published, Age eligibility: Employer minimum not stated; adult 18+ marketplace audience",
+            pay="Undisclosed; competitive salary and weekly payments advertised",
+        ),
 
     ]
 
