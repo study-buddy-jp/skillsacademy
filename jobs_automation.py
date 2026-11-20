@@ -477,6 +477,62 @@ def curated_opportunities():
             pay="Undisclosed; competitive salary and weekly payments advertised",
         ),
 
+        dict(
+            title="AI Conversation Recording Contributor — Lingala — RWS TrainAI",
+            description=(
+                "Official RWS TrainAI Lever listing. Remote freelance/temporary project open to applicants based in "
+                "Nairobi, Mombasa, Kisumu, Nakuru, Eldoret or Thika; work from home. Collect natural Lingala speech, "
+                "complete individual or two-person conversation tasks, and annotate recordings and metadata for speech-AI "
+                "evaluation. Requires native-level Lingala, advanced English, reliable internet, a quiet recording space "
+                "and a microphone or headset; prior recording or annotation experience is helpful but not required. "
+                "Approx. 2–4 hours/day; project duration is to be confirmed. Published rate: USD 8/hour. RWS describes "
+                "payments as timely and reliable, but payout route, fees and threshold are not published. The official "
+                "application asks applicants to confirm they are 18+. Employer posting date and deadline are not published; "
+                "first verified 20 Nov 2026."
+            ),
+            link="https://jobs.lever.co/rws/85391c81-c47b-4a63-8d0f-78ff454f2f32",
+            platform="RWS TrainAI (official Lever application)",
+            tags="Remote, Freelance, Temporary, Kenya, AI Jobs, Lingala, Speech Recording, Data Annotation, Pay: USD 8/hour, Deadline: Not published, Age eligibility: Application asks for 18+ confirmation",
+            pay="USD 8/hour",
+        ),
+        dict(
+            title="Audio Recording Contributor — Kenya (Paid AI Project) — Fuzu Atlas",
+            description=(
+                "Fuzu Atlas listing for a remote short-term freelance AI audio-collection project open to Kenya-based "
+                "participants. Record 12 natural English voice clips of 45–60 seconds each over four days (three daily), "
+                "following prompts and recording-quality instructions. A smartphone with good audio quality, reliable "
+                "internet and clear spoken English are required; no prior experience is stated as necessary. Payment is "
+                "KES 389 only when all 12 recordings are approved; recordings cannot be redone or resubmitted. Referral "
+                "reward is KES 65 for each referred participant who completes the project and has all 12 recordings "
+                "approved. Posted 23 Oct 2026; apply by 24 Nov 2026. Fuzu's current Service Terms require users to be at "
+                "least 18. Payout route, processing time, fees and any payment threshold beyond approval of all 12 clips "
+                "are not published. Review the project agreement and recording/data-use consent before participation."
+            ),
+            link="https://www.fuzu.com/kenya/jobs/audio-recording-contributor-kenya-paid-project-fuzu-atlas",
+            platform="Fuzu Atlas (official Fuzu opportunity listing)",
+            tags="Remote, Freelance, Short-term, Kenya, AI Jobs, Audio Collection, English, Smartphone, Pay: KES 389 per 12 approved recordings, Deadline: 24 Nov 2026, Age eligibility: Fuzu terms require 18+",
+            pay="KES 389 for 12 approved recordings; KES 65 per qualifying referral",
+        ),
+        dict(
+            title="Web & Graphic Designer — Kaai Innovations",
+            description=(
+                "Official Kaai Innovations careers vacancy, corroborated by the employer's LinkedIn hiring post. Nairobi, "
+                "Kenya; hybrid or remote arrangement. Design responsive websites, landing pages and web-application "
+                "interfaces; create Figma wireframes, prototypes and high-fidelity UI; maintain reusable design systems; "
+                "prepare developer handoffs; and produce brand, campaign, social-media, presentation and print graphics. "
+                "Requires 3+ years of professional web, UI or digital-design experience, strong Figma skills, and a portfolio "
+                "showing real web/UI and graphic-design work. Responsive design, typography, design systems and independent "
+                "translation of business requirements are important. SaaS/dashboard design, WordPress/Elementor/Webflow, "
+                "basic HTML/CSS and motion graphics are useful extras. Apply by emailing careers@kaai.co.ke with a CV, "
+                "portfolio and relevant work examples. Pay, contract type, payout details, posting date and deadline are not "
+                "published; first verified 20 Nov 2026. Employer minimum age is not stated; listed for the adult 18+ "
+                "Skills Academy audience."
+            ),
+            link="https://kaai.co.ke/careers/web-graphic-designer",
+            platform="Kaai Innovations (official careers page)",
+            tags="Hybrid, Remote, Kenya, Web Design, Graphic Design, UI/UX, Figma, Design Systems, 3+ years experience, Pay: Undisclosed, Deadline: Not published, Age eligibility: Employer minimum not stated; adult 18+ marketplace audience",
+            pay="Undisclosed",
+        ),
     ]
 
 def _download_source(source, url, kind, tags=""):
