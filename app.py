@@ -630,7 +630,7 @@ if PAYMENT_URL and not st.session_state.get("_backend_awake"):
     st.session_state["_backend_awake"] = True
 
 ss = st.session_state
-for _k, _v in {"open_group": None, "page": "community", "track": None, "bundle": None, "token": None, "me": None,
+for _k, _v in {"open_group": None, "page": "home", "track": None, "bundle": None, "token": None, "me": None,
                "local_unlocked": set(), "local_fails": 0, "chats": {}, "flash": None, "return_to": None,
                "quiz_cache": {}, "quiz_attempt": {}, "quiz_result": {}, "jobs": None, "admin": None,
                "lesson_cache": {}, "feedback": {}, "fb_count": {}, "videos": None, "cert_full": {}, "store": None, "prod_titles": {},
