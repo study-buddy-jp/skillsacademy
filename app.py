@@ -1839,6 +1839,9 @@ def continue_button(key):
         go("skill", track=last["skill"])
 
 def home_page():
+    learning_page()
+
+def _old_home_page():
     # ── Global styles + floating WhatsApp ───────────────────────────
     st.markdown(f"""
     <style>
@@ -2195,9 +2198,8 @@ def learning_page():
         st.info("Accounts are not connected yet.")
         return
     if not signed_in():
-        st.info("Sign in or create an account to enter Skills Academy.")
-        if st.button("Sign in or create account", key="learn_si", type="primary"):
-            go_account()
+        # Show skills browse for non-signed-in visitors too
+        skills_page()
         return
 
     me = ss.me or {}
@@ -2296,7 +2298,7 @@ def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
     ss.return_to = None
-    ss.page = "home"
+    ss.page = "learning"
     # Persist token in localStorage so user stays logged in on return
     _tok = ss.token or ""
     st.components.v1.html(f"""<script>
@@ -5504,14 +5506,6 @@ if PAYMENT_URL and not ss.get("push_subscribed"):
 }})();
 </script></body></html>"""
     st.components.v1.html(_sw_html, height=0)
-
-# Default page is home (landing page) for everyone.
-if not ss.get("page"):
-    ss.page = "home"
-
-# Default to home page if nothing set yet.
-if not ss.get("page"):
-    ss.page = "home"
 
 # Enforce sign-in before opening any member or learning destination.
 if not signed_in() and ss.page not in ("home", "community", "account", "affiliate"):
