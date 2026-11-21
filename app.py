@@ -766,8 +766,8 @@ if not ss.get("restored"):
         else:
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg") or _qp("page"), _qp("sk"), _qp("bd")
-    if _pg in ("community", "skills", "learning", "store", "jobs", "account", "admin", "affiliate", "tasks", "earnings") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
-        if not ss.me and _pg not in ("community", "account", "affiliate"):
+    if _pg in ("home", "community", "skills", "learning", "store", "jobs", "account", "admin", "affiliate", "tasks", "earnings") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
+        if not ss.me and _pg not in ("home", "community", "account", "affiliate"):
             _pg = None
         if _pg:
             ss.page, ss.track, ss.bundle = _pg, (_sk if _pg == "skill" else None), (_bd if _pg == "bundle" else None)
@@ -5500,9 +5500,13 @@ if PAYMENT_URL and not ss.get("push_subscribed"):
 </script></body></html>"""
     st.components.v1.html(_sw_html, height=0)
 
+# Default page is home (landing page) for everyone.
+if not ss.get("page"):
+    ss.page = "home"
+
 # Enforce sign-in before opening any member or learning destination.
-if not signed_in() and ss.page not in ("community", "account"):
-    ss.page, ss.track, ss.bundle = "community", None, None
+if not signed_in() and ss.page not in ("home", "community", "account", "affiliate"):
+    ss.page, ss.track, ss.bundle = "home", None, None
 _sync_address()
 page = ss.page
 if page == "home":
