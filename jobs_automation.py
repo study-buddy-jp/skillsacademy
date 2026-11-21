@@ -533,6 +533,85 @@ def curated_opportunities():
             tags="Hybrid, Remote, Kenya, Web Design, Graphic Design, UI/UX, Figma, Design Systems, 3+ years experience, Pay: Undisclosed, Deadline: Not published, Age eligibility: Employer minimum not stated; adult 18+ marketplace audience",
             pay="Undisclosed",
         ),
+        dict(
+            title="Sales Specialist — Semscale",
+            description=(
+                "Fuzu-hosted opportunity with Semscale. Remote and explicitly open to applicants in Kenya. "
+                "Build prospect lists and identify decision-makers in the US, Europe and UK; carry out lead "
+                "generation, prospect research, data enrichment and cold outreach; maintain targeted ICP lists "
+                "and CRM records. Requires 1–2 years of lead-generation, sales-prospecting or cold-calling "
+                "experience; familiarity with LinkedIn Sales Navigator, Apollo, Lusha or Apify; understanding "
+                "of lead-generation automation, web scraping and email discovery; and basic Pipedrive or HubSpot. "
+                "A laptop and stable internet are required. Fuzu posted the role on 16 Nov 2026 and states an "
+                "application deadline of 14 Dec 2026. BrighterMonday separately lists the same role as full-time; "
+                "Fuzu does not display a contract type. Salary, payment schedule, payout route and fees are not "
+                "published. Recruiter contact shown: judith@semscale.com. Employer minimum age is not stated; "
+                "Fuzu Service Terms require users to be at least 18."
+            ),
+            link="https://www.fuzu.com/kenya/jobs/sales-specialist-semscale",
+            platform="Fuzu (Semscale employer listing)",
+            tags="Remote, Kenya, Sales, Lead Generation, Prospecting, CRM, Data Enrichment, Deadline: 14 Dec 2026, Age eligibility: Fuzu terms require 18+; employer minimum not stated",
+            pay="Undisclosed",
+        ),
+        dict(
+            title="QA Specialist — Web Applications & Integrations — Kinnovarone",
+            description=(
+                "Official Kinnovarone careers vacancy; Fuzu's live listing explicitly marks the role remote and "
+                "open to applicants in Kenya. Test web applications, APIs and connected systems; create test "
+                "plans and cases; perform functional, integration, regression and end-to-end testing; document "
+                "defects; verify fixes; and support release readiness. Requires 2–3 years of hands-on software "
+                "QA/testing experience, web-application testing, API/integration testing, test planning and defect "
+                "tracking. Postman, Jira and Swagger are relevant; Selenium, Playwright, Cypress, SQL, Azure or "
+                "AWS are advantages. A degree or diploma is an advantage but not required; the employer says "
+                "self-taught candidates and people with practical experience may apply. Fuzu posted 17 Nov 2026 "
+                "and states a deadline of 30 Dec 2026. Salary, payment schedule, payout route and fees are not "
+                "published. Employer minimum age is not stated; Fuzu Service Terms require users to be at least 18."
+            ),
+            link="https://kinnovarone.com/careers/qa-specialist",
+            platform="Kinnovarone (official careers page; Kenya eligibility listed on Fuzu)",
+            tags="Remote, Full-time, Kenya, Software QA, Web Applications, API Testing, Integration Testing, Postman, Jira, Deadline: 30 Dec 2026, Age eligibility: Fuzu terms require 18+; employer minimum not stated",
+            pay="Undisclosed",
+        ),
+        dict(
+            title="Operations Team Manager — Fuzu Atlas",
+            description=(
+                "Fuzu-hosted remote role explicitly open to applicants in Kenya. Lead day-to-day delivery across "
+                "AI evaluation, data-annotation and quality-review programmes; manage evaluator teams, delivery "
+                "quality, staffing and utilisation; investigate performance issues; run root-cause analysis; "
+                "improve workflows and automation; and own operational dashboards and reporting. The listing "
+                "states a bachelor's degree and 10+ years of relevant professional experience, including at least "
+                "5 years managing large-scale operations. The role oversees 100–200+ evaluators and works with "
+                "global programme, product, engineering, workforce and learning teams. Posted 13 Nov 2026; "
+                "apply by 23 Nov 2026. Salary, contract type, payment schedule and payout route are not published. "
+                "Employer minimum age is not stated; Fuzu Service Terms require users to be at least 18."
+            ),
+            link="https://www.fuzu.com/kenya/jobs/operations-team-manager-fuzu-atlas-d8085c0f",
+            platform="Fuzu Atlas (official Fuzu opportunity listing)",
+            tags="Remote, Kenya, AI Operations, Data Annotation, Quality Assurance, Workforce Management, Operations Leadership, Deadline: 23 Nov 2026, Age eligibility: Fuzu terms require 18+; employer minimum not stated",
+            pay="Undisclosed",
+        ),
+        dict(
+            title="Lead, Humanitarian Advocacy — Save the Children International",
+            description=(
+                "Official Save the Children International vacancy. Permanent full-time role with hybrid/remote "
+                "working options, based in any approved SCI office; Kenya is an approved office location, subject "
+                "to the applicant having the right to work in the country of employment. The role leads humanitarian "
+                "advocacy during major and complex emergencies, develops policy positions and strategies, conducts "
+                "horizon scanning, represents the organisation with governments, UN agencies and donors, supports "
+                "media engagement, and coaches advocacy colleagues. Requires a master's degree or equivalent "
+                "professional experience, extensive leadership in humanitarian advocacy, strong knowledge of "
+                "humanitarian access, protection, displacement, conflict and international humanitarian law, senior "
+                "external representation, strategic analysis and spokesperson experience. Up to 30% international "
+                "travel. Official page posted 12 Nov 2026; deadline 26 Nov 2026 at 23:59 UTC. Salary, payment "
+                "schedule and payout route are not published. The employer says it does not charge recruitment "
+                "fees. Employer minimum age is not stated."
+            ),
+            link="https://www.savethechildren.net/careers/apply/details?jid=18064",
+            platform="Save the Children International (official careers page)",
+            tags="Hybrid, Remote, Global, Kenya via approved SCI office, Humanitarian Advocacy, Policy, Permanent, Full-time, Deadline: 26 Nov 2026, Age eligibility: Employer minimum not stated; adult 18+ marketplace audience",
+            pay="Undisclosed",
+        ),
+
     ]
 
 def _download_source(source, url, kind, tags=""):
