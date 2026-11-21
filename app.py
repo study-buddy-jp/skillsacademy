@@ -2292,7 +2292,7 @@ def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
     ss.return_to = None
-    ss.page = "community"
+    ss.page = "home"
     # Persist token in localStorage so user stays logged in on return
     _tok = ss.token or ""
     st.components.v1.html(f"""<script>
@@ -3421,6 +3421,7 @@ startCall().catch(e=>{{statusEl.textContent="Error: "+(e.message||e);}});
     if ss.get("comm_skip_feed_fetch") and ss.get("comm_posts_cache"):
         ss.comm_skip_feed_fetch = False
         posts = ss.comm_posts_cache
+        page_posts = posts
     else:
         _feed_payload = {"limit": 30, "offset": feed_offset}
         if not guest_mode and feed_filter == "saved":
