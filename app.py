@@ -5505,11 +5505,15 @@ if PAYMENT_URL and not ss.get("push_subscribed"):
 if not ss.get("page"):
     ss.page = "home"
 
+# Default to home page if nothing set yet.
+if not ss.get("page"):
+    ss.page = "home"
+
 # Enforce sign-in before opening any member or learning destination.
 if not signed_in() and ss.page not in ("home", "community", "account", "affiliate"):
     ss.page, ss.track, ss.bundle = "home", None, None
 _sync_address()
-page = ss.page
+page = ss.page or "home"
 if page == "home":
     home_page()
 elif page == "skills":
