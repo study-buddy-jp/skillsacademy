@@ -1908,18 +1908,22 @@ def home_page():
     # ── Nav bar ──────────────────────────────────────────────────────
     st.markdown("<style>"
                 ".st-key-hn1 button,.st-key-hn2 button,.st-key-hn3 button,"
-                ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button{"
-                "padding:9px 4px!important;font-size:13px!important;font-weight:700!important;"                "border-radius:999px!important;border:2px solid #2563EB!important;"
-                "background:#fff!important;color:#2563EB!important;width:100%!important;}"                ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
-                ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p{"                "font-size:13px!important;white-space:nowrap!important;}"
+                ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button,.st-key-hn7 button{"
+                "padding:9px 4px!important;font-size:12px!important;font-weight:700!important;"
+                "border-radius:999px!important;border:2px solid #2563EB!important;"
+                "background:#fff!important;color:#2563EB!important;width:100%!important;}"
+                ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
+                ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p,.st-key-hn7 button p{"
+                "font-size:12px!important;white-space:nowrap!important;}"
                 "</style>", unsafe_allow_html=True)
-    r1c1, r1c2, r1c3, r1c4, r1c5, r1c6 = st.columns(6)
+    r1c1, r1c2, r1c3, r1c4, r1c5, r1c6, r1c7 = st.columns(7)
     if r1c1.button("⌂ Home",        key="hn1", use_container_width=True): go("home")
     if r1c2.button("◉ Learning",    key="hn2", use_container_width=True): go("learning")
     if r1c3.button("↗ Jobs",        key="hn3", use_container_width=True): go("jobs")
-    if r1c4.button("◇ Market",      key="hn4", use_container_width=True): go("affiliate")
-    if r1c5.button("💼 Tasks",       key="hn5", use_container_width=True): go("tasks")
-    if r1c6.button("💵 Earnings",    key="hn6", use_container_width=True): go("earnings")
+    if r1c4.button("🌍 Community",   key="hn4", use_container_width=True): go("community")
+    if r1c5.button("◇ Market",      key="hn5", use_container_width=True): go("affiliate")
+    if r1c6.button("💼 Tasks",       key="hn6", use_container_width=True): go("tasks")
+    if r1c7.button("💵 Earnings",    key="hn7", use_container_width=True): go("earnings")
 
     continue_button("continue_home")
 
