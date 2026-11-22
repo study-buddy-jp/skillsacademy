@@ -612,6 +612,47 @@ def curated_opportunities():
             pay="Undisclosed",
         ),
 
+        dict(
+            title="Finance Officer (Payments & Treasury) — GiveDirectly",
+            description=(
+                "Fuzu-hosted employer application listing, corroborated by a separate listing that states Kenya is "
+                "among the countries where GiveDirectly can employ candidates directly. Remote and explicitly open "
+                "to applicants in Kenya. Run multi-country payment cycles; prepare, validate and issue payments; "
+                "reconcile bank and mobile-money statements; investigate failed payments; support cash forecasting "
+                "and FX; coordinate with banks and mobile-money operators; improve payment SOPs and controls; and "
+                "use automation and AI tools to improve accuracy and reporting. Requires a bachelor's degree in "
+                "finance/accounting or equivalent experience, 2+ years in accounting or finance including at least "
+                "1 year running payments, strong numerical skills, advanced Excel or Google Sheets, and familiarity "
+                "with finance/payment systems. Posted 16 Nov 2026; Fuzu states an application deadline of 23 Nov 2026. "
+                "Salary, contract type, payment schedule, payout route, fees and employer minimum age are not "
+                "published. Fuzu Service Terms require users to be at least 18."
+            ),
+            link="https://www.fuzu.com/kenya/jobs/finance-officer-payments-treasury-givedirectly-inc",
+            platform="Fuzu (GiveDirectly employer listing)",
+            tags="Remote, Kenya, Finance & FinTech, Payments, Treasury, Mobile Money, Excel, Automation, AI Tools, Posted: 16 Nov 2026, Deadline: 23 Nov 2026, Pay: Undisclosed, Age eligibility: Employer minimum not stated; Fuzu terms require 18+",
+            pay="Undisclosed",
+        ),
+        dict(
+            title="Program Manager, Transforming Lives Through Nutrition (TLTN) — Vitamin Angels",
+            description=(
+                "Fuzu-exclusive employer listing and application page. Remote, full-time independent-contractor role "
+                "based in Kenya, supporting the Transforming Lives Through Nutrition consortium and Anglophone Africa "
+                "country teams. Coordinate consortium governance, meetings, commitments, risks and action tracking; "
+                "support implementation planning and country teams in Kenya, Ghana, Nigeria and Zambia; monitor "
+                "programme data through DHIS2; quality-review country outputs; coordinate monitoring, evaluation and "
+                "learning inputs; prepare donor reports and stakeholder briefs; and support government and partner "
+                "engagement. Requires a master's degree in public health, nutrition, international development, "
+                "project management or a related discipline, 5–7 years managing or coordinating multi-country "
+                "public-health or nutrition programmes, consortium and donor-funded programme experience, M&E "
+                "knowledge, strong written English and regional/international travel availability. Posted 27 Oct "
+                "2026; Fuzu states an application deadline of 30 Nov 2026. Compensation, payout schedule, route, "
+                "fees and employer minimum age are not published. Fuzu Service Terms require users to be at least 18."
+            ),
+            link="https://www.fuzu.com/kenya/jobs/program-manager-transforming-lives-through-nutrition-tltn-a-leading-global-health-and-nutrition-organization",
+            platform="Fuzu (Vitamin Angels employer listing)",
+            tags="Remote, Kenya, Independent Contractor, Full-time, Programme Management, Public Health, Nutrition, DHIS2, Monitoring & Evaluation, Donor Reporting, Posted: 27 Oct 2026, Deadline: 30 Nov 2026, Pay: Undisclosed, Age eligibility: Employer minimum not stated; Fuzu terms require 18+",
+            pay="Undisclosed",
+        ),
     ]
 
 def _download_source(source, url, kind, tags=""):
