@@ -3086,6 +3086,28 @@ def jobs_page():
     if cat != "All categories":
         jobs = [j for j in jobs if cat in categories_for_job(j)]
 
+    # Keep the user's three priority platforms at the top of the Freelance Job Board.
+    # Sorting is presentation-only: it does not change job records or posted dates.
+    PINNED_JOB_PLATFORMS = (
+        ("Loggy3", ("loggy3", "logi3")),
+        ("Corpshore", ("corpshore", "jwuma")),
+        ("Micro1", ("micro1",)),
+    )
+
+    def pinned_job_label(job):
+        content = job_search_text(job)
+        for label, aliases in PINNED_JOB_PLATFORMS:
+            if any(alias in content for alias in aliases):
+                return label
+        return ""
+
+    def pinned_job_priority(job):
+        label = pinned_job_label(job)
+        return next((i for i, (name, _) in enumerate(PINNED_JOB_PLATFORMS)
+                     if name == label), len(PINNED_JOB_PLATFORMS))
+
+    jobs = sorted(jobs, key=pinned_job_priority)
+
     # skill match map
     SKILL_MAP = {
         "ai": "Training AI", "annotation": "AI data annotation", "data entry": "Data entry",
@@ -3112,14 +3134,22 @@ def jobs_page():
         st.caption(f"{len(jobs)} job{'s' if len(jobs)!=1 else ''} found")
         for j in jobs:
             matched_skill = guess_skill(j)
+            pinned_label = pinned_job_label(j)
+            pin_html = (
+                f'<span style="display:inline-block;background:#fef3c7;color:#92400e;'
+                f'font-size:10px;font-weight:800;padding:3px 8px;border-radius:999px;'
+                f'margin:0 0 7px 0;">📌 PRIORITY · {pinned_label}</span><br>'
+                if pinned_label else ""
+            )
             tag_html = ""
             for t in (j.get("tags") or "").split(","):
                 t = t.strip()
                 if t:
                     tag_html += f'<span style="background:#0f3460;color:#60a5fa;font-size:11px;padding:2px 9px;border-radius:999px;margin-right:5px;">{t}</span>'
             st.markdown(f"""
-            <div style="background:#1e293b;border:1px solid #334155;border-radius:12px;padding:18px 20px;margin-bottom:14px;">
-              <div style="font-size:17px;font-weight:700;color:#f1f5f9;margin-bottom:4px;">{j['title']}</div>
+            <div style="background:#1e293b;border:1px solid {('#d97706' if pinned_label else '#334155')};border-radius:12px;padding:18px 20px;margin-bottom:14px;">
+              {pin_html}
+              <div style="font-size:17px;font-weight:700;color:#f1f5f9;margin-bottom:4px;">{html.escape(j.get('title') or '')}</div>
               <div style="color:#64748b;font-size:12px;margin-bottom:10px;">
                 {"📡 " + j['platform'] + " &nbsp;·&nbsp; " if j.get('platform') else ""}
                 {"💰 " + j['pay'] + " &nbsp;·&nbsp; " if j.get('pay') else ""}
