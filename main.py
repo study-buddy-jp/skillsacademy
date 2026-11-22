@@ -3616,14 +3616,16 @@ def affiliate_ref_register(email, b):
     product_id = (b.get("product_id") or "").strip()
     if not product_id:
         return jsonify(error="product_id required."), 400
-    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
-    username = (me[0].get("name") or email.split("@")[0]).replace(" ", "").lower() if me else email.split("@")[0]
     existing = db_select("affiliate_ref_links", {
         "product_id": f"eq.{product_id}", "promoter_email": f"eq.{email}",
         "select": "id,ref_username,clicks,sales_count,total_earned,pending_payout"
     })
     if existing:
         return jsonify(ok=True, **existing[0])
+    # Build a unique ref_username: name + short uid suffix to avoid collisions
+    me = db_select("users", {"email": f"eq.{email}", "select": "name"})
+    base = (me[0].get("name") or email.split("@")[0]).replace(" ", "").lower() if me else email.split("@")[0]
+    username = base + uid()[:6]
     # Link generation is free
     db_insert("affiliate_ref_links", {
         "id": uid(), "product_id": product_id, "promoter_email": email,
