@@ -1839,7 +1839,7 @@ def continue_button(key):
         go("skill", track=last["skill"])
 
 def home_page():
-    learning_page()
+    _old_home_page()
 
 def _old_home_page():
     # ── Global styles + floating WhatsApp ───────────────────────────
@@ -2298,7 +2298,7 @@ def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
     ss.return_to = None
-    ss.page = "learning"
+    ss.page = "home"
     # Persist token in localStorage so user stays logged in on return
     _tok = ss.token or ""
     st.components.v1.html(f"""<script>
