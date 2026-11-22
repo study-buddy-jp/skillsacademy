@@ -1842,22 +1842,21 @@ def nav_bar(current=""):
     """Global nav tabs shown on every page."""
     st.markdown("""<style>
     .st-key-gnav1 button,.st-key-gnav2 button,.st-key-gnav3 button,
-    .st-key-gnav4 button,.st-key-gnav5 button,.st-key-gnav6 button,.st-key-gnav7 button{
+    .st-key-gnav4 button,.st-key-gnav5 button,.st-key-gnav6 button{
       padding:7px 2px!important;font-size:11px!important;font-weight:700!important;
       border-radius:999px!important;border:2px solid #2563EB!important;
       background:#fff!important;color:#2563EB!important;width:100%!important;}
     .st-key-gnav1 button p,.st-key-gnav2 button p,.st-key-gnav3 button p,
-    .st-key-gnav4 button p,.st-key-gnav5 button p,.st-key-gnav6 button p,.st-key-gnav7 button p{
+    .st-key-gnav4 button p,.st-key-gnav5 button p,.st-key-gnav6 button p{
       font-size:11px!important;white-space:nowrap!important;}
     </style>""", unsafe_allow_html=True)
-    c1,c2,c3,c4,c5,c6,c7 = st.columns(7)
+    c1,c2,c3,c4,c5,c6 = st.columns(6)
     if c1.button("⌂ Home",      key="gnav1", use_container_width=True): go("home")
     if c2.button("◉ Learning",  key="gnav2", use_container_width=True): go("learning")
     if c3.button("↗ Jobs",      key="gnav3", use_container_width=True): go("jobs")
-    if c4.button("🌍 Community", key="gnav4", use_container_width=True): go("community")
-    if c5.button("◇ Market",    key="gnav5", use_container_width=True): go("affiliate")
-    if c6.button("💼 Tasks",    key="gnav6", use_container_width=True): go("tasks")
-    if c7.button("💵 Earnings", key="gnav7", use_container_width=True): go("earnings")
+    if c4.button("◇ Market",    key="gnav4", use_container_width=True): go("affiliate")
+    if c5.button("💼 Tasks",    key="gnav5", use_container_width=True): go("tasks")
+    if c6.button("💵 Earnings", key="gnav6", use_container_width=True): go("earnings")
     st.divider()
 
 def home_page():
@@ -1933,22 +1932,21 @@ def _old_home_page():
     # ── Nav bar ──────────────────────────────────────────────────────
     st.markdown("<style>"
                 ".st-key-hn1 button,.st-key-hn2 button,.st-key-hn3 button,"
-                ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button,.st-key-hn7 button{"
+                ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button{"
                 "padding:9px 4px!important;font-size:12px!important;font-weight:700!important;"
                 "border-radius:999px!important;border:2px solid #2563EB!important;"
                 "background:#fff!important;color:#2563EB!important;width:100%!important;}"
                 ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
-                ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p,.st-key-hn7 button p{"
+                ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p{"
                 "font-size:12px!important;white-space:nowrap!important;}"
                 "</style>", unsafe_allow_html=True)
-    r1c1, r1c2, r1c3, r1c4, r1c5, r1c6, r1c7 = st.columns(7)
+    r1c1, r1c2, r1c3, r1c4, r1c5, r1c6 = st.columns(6)
     if r1c1.button("⌂ Home",        key="hn1", use_container_width=True): go("home")
     if r1c2.button("◉ Learning",    key="hn2", use_container_width=True): go("learning")
     if r1c3.button("↗ Jobs",        key="hn3", use_container_width=True): go("jobs")
-    if r1c4.button("🌍 Community",   key="hn4", use_container_width=True): go("community")
-    if r1c5.button("◇ Market",      key="hn5", use_container_width=True): go("affiliate")
-    if r1c6.button("💼 Tasks",       key="hn6", use_container_width=True): go("tasks")
-    if r1c7.button("💵 Earnings",    key="hn7", use_container_width=True): go("earnings")
+    if r1c4.button("◇ Market",      key="hn4", use_container_width=True): go("affiliate")
+    if r1c5.button("💼 Tasks",       key="hn5", use_container_width=True): go("tasks")
+    if r1c6.button("💵 Earnings",    key="hn6", use_container_width=True): go("earnings")
 
     continue_button("continue_home")
 
@@ -2834,7 +2832,11 @@ def affiliate_page():
                 </div>
                 """, unsafe_allow_html=True)
                 if signed_in() and pid:
-                    # Check if already a promoter for this product
+                    # Check promoter status — from session cache or live API
+                    if not st.session_state.get(f"is_promoter_{pid}", False):
+                        chk, chkd = api("POST", "/affiliate/apply", {"product_id": pid})
+                        if chkd.get("already") or chk == 200:
+                            st.session_state[f"is_promoter_{pid}"] = True
                     is_promoter = st.session_state.get(f"is_promoter_{pid}", False)
 
                     if is_promoter:
