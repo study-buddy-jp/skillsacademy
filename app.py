@@ -2475,6 +2475,43 @@ def account_page():
                 else:
                     st.error(d.get("error", "Could not create the account."))
 
+def inline_signin(key_prefix="inline"):
+    """Styled sign-in / register widget shown inline wherever login is required."""
+    st.markdown(f"""
+    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px 22px;max-width:460px;margin:0 auto 16px;">
+      <div style="font-size:22px;font-weight:900;color:#1e293b;margin-bottom:4px;">Welcome</div>
+      <div style="font-size:13px;color:#64748b;margin-bottom:18px;">Sign in or create a free account to continue.</div>
+    </div>""", unsafe_allow_html=True)
+    t1, t2 = st.tabs(["Sign in", "Register"])
+    with t1:
+        with st.form(f"{key_prefix}_login"):
+            em = st.text_input("Email", key=f"{key_prefix}_li_em")
+            pw = st.text_input("Password", type="password", key=f"{key_prefix}_li_pw")
+            if st.form_submit_button("Sign in", type="primary", use_container_width=True):
+                code, d = api("POST", "/login", {"email": em, "password": pw})
+                if code == 200:
+                    after_sign_in(d)
+                else:
+                    st.error(d.get("error", "Wrong email or password."))
+    with t2:
+        with st.form(f"{key_prefix}_signup"):
+            nm = st.text_input("Full name", key=f"{key_prefix}_su_nm")
+            em2 = st.text_input("Email", key=f"{key_prefix}_su_em")
+            pw2 = st.text_input("Password (min 8 chars)", type="password", key=f"{key_prefix}_su_pw")
+            pw3 = st.text_input("Repeat password", type="password", key=f"{key_prefix}_su_pw2")
+            adult = st.checkbox("I am 18 or older", key=f"{key_prefix}_su_adult")
+            if st.form_submit_button("Create account", type="primary", use_container_width=True):
+                if pw2 != pw3:
+                    st.error("Passwords do not match.")
+                elif not adult:
+                    st.error("You must be 18 or older.")
+                else:
+                    code, d = api("POST", "/signup", {"name": nm, "email": em2, "password": pw2, "adult": adult, "alerts": True})
+                    if code == 200:
+                        after_sign_in(d)
+                    else:
+                        st.error(d.get("error", "Could not create account."))
+
 KIND_EMOJI = {"Template pack": "🗂️", "Ebook or PDF guide": "📘", "Code template": "💻", "Prompt pack": "✨",
               "Video course": "🎬", "Printable or planner": "🖨️", "Other": "📦"}
 
