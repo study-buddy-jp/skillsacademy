@@ -637,13 +637,18 @@ for _k, _v in {"open_group": None, "page": "home", "track": None, "bundle": None
                "admin_products": None, "comm_filter": "All", "push_subscribed": False}.items():
     ss.setdefault(_k, _v)
 
-# Auto-login: inject JS to read localStorage token and add to URL if missing
+# Auto-login: read token from localStorage/cookie and inject into URL
 if not ss.get("ls_inject_done"):
     ss.ls_inject_done = True
     st.components.v1.html("""<script>
     (function(){
       try{
+        // Read from localStorage first, fall back to cookie
         var t = window.parent.localStorage.getItem('sa_token');
+        if(!t){
+          var m = document.cookie.match(/(?:^|;)\\s*sa_token=([^;]+)/);
+          if(m) t = decodeURIComponent(m[1]);
+        }
         if(t && t.length > 10){
           var u = new URL(window.parent.location.href);
           if(!u.searchParams.get('t')){
@@ -2321,10 +2326,14 @@ def after_sign_in(data):
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
     ss.return_to = None
     ss.page = "home"
-    # Persist token in localStorage so user stays logged in on return
+    # Persist token in localStorage + 30-day cookie so user stays logged in
     _tok = ss.token or ""
     st.components.v1.html(f"""<script>
-    try{{window.parent.localStorage.setItem('sa_token',{repr(_tok)});}}catch(e){{}}
+    try{{
+      window.parent.localStorage.setItem('sa_token',{repr(_tok)});
+      var exp = new Date(Date.now() + 30*24*60*60*1000).toUTCString();
+      document.cookie = 'sa_token=' + encodeURIComponent({repr(_tok)}) + '; expires=' + exp + '; path=/; SameSite=Lax';
+    }}catch(e){{}}
     </script>""", height=0)
     st.rerun()
 
@@ -2414,7 +2423,7 @@ def account_page():
         if st.button("🚪 Sign out", key="signout", use_container_width=True):
             api("POST", "/logout")
             ss.token, ss.me, ss.admin, ss.jobs, ss.videos = None, None, None, None, None
-            st.components.v1.html("<script>try{window.parent.localStorage.removeItem('sa_token');}catch(e){}</script>", height=0)
+            st.components.v1.html("<script>try{window.parent.localStorage.removeItem('sa_token');document.cookie='sa_token=;expires=Thu, 01 Jan 1970 00:00:00 UTC;path=/';}catch(e){}</script>", height=0)
             ss.quiz_result, ss.quiz_cache = {}, {}
             go("community")
         return
