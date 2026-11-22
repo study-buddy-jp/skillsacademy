@@ -2243,6 +2243,7 @@ def learning_page():
     skills_page()
 
 def my_learning_page():
+    nav_bar("my_learning")
     st.markdown("## 🎯 My learning")
     st.caption("Your unlocked courses, progress, achievements, certificates and downloads.")
     if not signed_in():
@@ -2330,6 +2331,7 @@ def after_sign_in(data):
     st.rerun()
 
 def account_page():
+    nav_bar("account")
     if not PAYMENT_URL:
         st.info("Accounts are not connected yet.")
         return
@@ -2479,6 +2481,7 @@ def open_product(pid, key):
             st.error(d.get("error", "Could not open it."))
 
 def store_page():
+    nav_bar("store")
     st.markdown("""
     <style>
     .store-hero{background:linear-gradient(135deg,#1e3a8a,#2563eb);border-radius:16px;
@@ -3464,6 +3467,7 @@ def _verify_status():
 
 def id_verify_page():
     """Multi-step ID verification page (Work.co.ke flow)."""
+    nav_bar("verify")
     st.markdown("""
     <style>
     .ver-hero{background:linear-gradient(135deg,#1e40af,#3b82f6);border-radius:14px;
@@ -4398,6 +4402,7 @@ for _i, _c in enumerate(GROUP_COLORS[:len(GROUPS)]):
 st.markdown("<style>" + "".join(_rules) + "</style>", unsafe_allow_html=True)
 
 def skills_page():
+    nav_bar("skills")
     st.markdown("## 📚 Skills")
     st.caption("Pick a group, then a skill. Each skill has lessons from zero to pro, quizzes and a certificate.")
     if ss.get("open_group") is None:
