@@ -1838,6 +1838,28 @@ def continue_button(key):
             ss[f"pick_{last['skill']}"] = lesson
         go("skill", track=last["skill"])
 
+def nav_bar(current=""):
+    """Global nav tabs shown on every page."""
+    st.markdown("""<style>
+    .st-key-gnav1 button,.st-key-gnav2 button,.st-key-gnav3 button,
+    .st-key-gnav4 button,.st-key-gnav5 button,.st-key-gnav6 button,.st-key-gnav7 button{
+      padding:7px 2px!important;font-size:11px!important;font-weight:700!important;
+      border-radius:999px!important;border:2px solid #2563EB!important;
+      background:#fff!important;color:#2563EB!important;width:100%!important;}
+    .st-key-gnav1 button p,.st-key-gnav2 button p,.st-key-gnav3 button p,
+    .st-key-gnav4 button p,.st-key-gnav5 button p,.st-key-gnav6 button p,.st-key-gnav7 button p{
+      font-size:11px!important;white-space:nowrap!important;}
+    </style>""", unsafe_allow_html=True)
+    c1,c2,c3,c4,c5,c6,c7 = st.columns(7)
+    if c1.button("⌂ Home",      key="gnav1", use_container_width=True): go("home")
+    if c2.button("◉ Learning",  key="gnav2", use_container_width=True): go("learning")
+    if c3.button("↗ Jobs",      key="gnav3", use_container_width=True): go("jobs")
+    if c4.button("🌍 Community", key="gnav4", use_container_width=True): go("community")
+    if c5.button("◇ Market",    key="gnav5", use_container_width=True): go("affiliate")
+    if c6.button("💼 Tasks",    key="gnav6", use_container_width=True): go("tasks")
+    if c7.button("💵 Earnings", key="gnav7", use_container_width=True): go("earnings")
+    st.divider()
+
 def home_page():
     _old_home_page()
 
@@ -2176,6 +2198,7 @@ def _old_home_page():
 
 def learning_page():
     """Member landing hub. Community opens first after sign-in."""
+    nav_bar("learning")
     st.markdown("""
     <div class="learn-hero">
       <div class="learn-kicker">YOUR SKILLS ACADEMY SPACE</div>
@@ -2599,6 +2622,7 @@ def admin_store():
 
 def community_page():
     """Community feed — post, like, comment."""
+    nav_bar("community")
     st.markdown("## 🌍 Community")
     if not signed_in():
         st.info("Sign in to join the community.")
@@ -2662,6 +2686,7 @@ def community_page():
 
 def affiliate_page():
     """Affiliate marketplace — business owners post products, users promote for 50/50 split."""
+    nav_bar("affiliate")
     st.markdown("""
     <style>
     .aff-hero{background:linear-gradient(135deg,#064e3b,#059669);border-radius:14px;
@@ -2997,6 +3022,7 @@ def affiliate_page():
 
 
 def jobs_page():
+    nav_bar("jobs")
     st.markdown("""
     <div style="background:linear-gradient(135deg,#1e3a5f,#0f172a);border-radius:14px;padding:28px 24px 20px;margin-bottom:20px;">
       <div style="font-size:28px;font-weight:800;color:#f1f5f9;margin-bottom:6px;">💼 Freelance Job Board</div>
@@ -3537,6 +3563,7 @@ def _fmt_budget(kes):
 
 def tasks_page():
     """WorkKey-style freelance task board."""
+    nav_bar("tasks")
     st.markdown("""
     <style>
     .tk-hero{background:linear-gradient(135deg,#4f46e5,#7c3aed);border-radius:14px;
@@ -3813,6 +3840,7 @@ def tasks_page():
 
 def earnings_page():
     """Promoter + seller earnings dashboard."""
+    nav_bar("earnings")
     st.markdown("""
     <style>
     .earn-hero{background:linear-gradient(135deg,#064e3b,#059669);border-radius:14px;
