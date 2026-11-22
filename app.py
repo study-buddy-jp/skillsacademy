@@ -2789,11 +2789,11 @@ def affiliate_page():
                         mpid2 = next((x["id"] for x in prods_all2 if x.get("title") == pp["title"]), None)
                         if mpid2:
                             pcode_p, pdata_p = api("POST", "/affiliate/apply", {"product_id": mpid2})
-                            if pcode_p == 200:
+                            if pcode_p in (200, 409) or pdata_p.get("already"):
                                 st.session_state[f"is_promoter_preset_{pp['id']}"] = True
                                 st.rerun()
                             else:
-                                st.info("Already a promoter — get your unique link →")
+                                st.error(pdata_p.get("error", "Could not apply. Try again."))
                         else:
                             st.error("Could not find product. Try again.")
             else:
@@ -2854,7 +2854,7 @@ def affiliate_page():
                         # Not yet a promoter — show Promote button (free registration)
                         if st.button(f"📣 Promote this product", key=f"aff_pick_{pid}", use_container_width=True):
                             pcode2, pdata2 = api("POST", "/affiliate/apply", {"product_id": pid})
-                            if pcode2 == 200:
+                            if pcode2 in (200, 409) or pdata2.get("already"):
                                 st.session_state[f"is_promoter_{pid}"] = True
                                 st.rerun()
                             else:
@@ -4402,7 +4402,6 @@ for _i, _c in enumerate(GROUP_COLORS[:len(GROUPS)]):
 st.markdown("<style>" + "".join(_rules) + "</style>", unsafe_allow_html=True)
 
 def skills_page():
-    nav_bar("skills")
     st.markdown("## 📚 Skills")
     st.caption("Pick a group, then a skill. Each skill has lessons from zero to pro, quizzes and a certificate.")
     if ss.get("open_group") is None:
