@@ -2822,11 +2822,6 @@ def affiliate_page():
                                 st.caption(f"Clicks: {rfd.get('clicks',0)} · Sales: {rfd.get('sales_count',0)} · Earned: KES {rfd.get('total_earned',0):,}")
                             else:
                                 st.error(rfd.get("error", f"Could not generate link (HTTP {rfc})."))
-                        if False:  # coins buy flow removed — link generation is free
-                            if False:
-                                        st.error(cpd.get("error", "Could not initiate payment."))
-                                else:
-                                    st.warning("Enter your M-Pesa number.")
                     else:
                         # Not yet a promoter — show Promote button (free registration)
                         if st.button(f"📣 Promote this product", key=f"aff_pick_{pid}", use_container_width=True):
@@ -2836,20 +2831,6 @@ def affiliate_page():
                                 st.rerun()
                             else:
                                 st.error(pdata2.get("error", "Could not apply. Try again."))
-                        if st.session_state.get(f"cp_coins_{pid}"):
-                            coins_needed_p = st.session_state[f"cp_coins_{pid}"]
-                            st.info(f"🪙 You need {coins_needed_p} coins (KES {coins_needed_p * 5}) to get this link.")
-                            buy_cp_phone = st.text_input("M-Pesa number to buy coins", key=f"cp_phone_{pid}")
-                            if st.button(f"Buy {coins_needed_p} coins — KES {coins_needed_p * 5}", key=f"cp_buybtn_{pid}", type="primary"):
-                                if buy_cp_phone.strip():
-                                    cpc, cpd = api("POST", "/coins/buy", {"coins": coins_needed_p, "phone": buy_cp_phone.strip()})
-                                    if cpc == 200:
-                                        st.session_state.pop(f"cp_coins_{pid}", None)
-                                        st.success("✅ M-Pesa prompt sent! Enter your PIN, then press Promote again.")
-                                    else:
-                                        st.error(cpd.get("error", "Could not initiate payment."))
-                                else:
-                                    st.warning("Enter your M-Pesa number.")
                     # Admin only can unlist
                     if signed_in() and ss.me.get("is_admin"):
                         if st.button(f"🚫 Unlist this product", key=f"unlist_browse_{pid}"):
