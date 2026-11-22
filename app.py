@@ -2598,8 +2598,67 @@ def admin_store():
                     st.rerun()
 
 def community_page():
-    """Community feed — accessed via the Community tab in the nav."""
-    learning_page()
+    """Community feed — post, like, comment."""
+    st.markdown("## 🌍 Community")
+    if not signed_in():
+        st.info("Sign in to join the community.")
+        if st.button("Sign in", key="comm_signin", type="primary"):
+            go_account()
+        return
+
+    me = ss.me or {}
+    my_email = me.get("email", "")
+    my_name = (me.get("name") or "Member").strip().split()[0]
+
+    # ── New post box ────────────────────────────────────────────────
+    with st.expander("✏️ Share something with the community", expanded=False):
+        post_text = st.text_area("What's on your mind?", key="comm_new_post", max_chars=500, label_visibility="collapsed", placeholder="What's on your mind?")
+        if st.button("Post", key="comm_post_btn", type="primary"):
+            if post_text.strip():
+                api("POST", "/community/post", {"text": post_text.strip(), "post_type": "general"})
+                ss.comm_new_post = ""
+                st.rerun()
+
+    st.divider()
+
+    # ── Feed ────────────────────────────────────────────────────────
+    posts_raw = db_select("community_posts", {"order": "created_ts.desc", "limit": "50",
+                                               "select": "id,email,name,text,created_ts,likes"})
+    posts = posts_raw or []
+
+    if not posts:
+        st.caption("No posts yet. Be the first to share!")
+        return
+
+    for p in posts:
+        pid = p.get("id", "")
+        author = p.get("name") or p.get("email", "?")
+        content = p.get("text", "")
+        likes = p.get("likes") or 0
+        ts = (p.get("created_ts") or "")[:10]
+
+        with st.container(border=True):
+            st.markdown(f"**{html.escape(author)}** · {ts}")
+            st.write(content)
+            c1, c2, c3 = st.columns([1, 1, 6])
+            if c1.button(f"❤️ {likes}", key=f"comm_like_{pid}"):
+                api("POST", "/community/like", {"post_id": pid})
+                st.rerun()
+            if c2.button("💬", key=f"comm_cmt_{pid}"):
+                ss[f"comm_show_cmt_{pid}"] = not ss.get(f"comm_show_cmt_{pid}", False)
+                st.rerun()
+
+            if ss.get(f"comm_show_cmt_{pid}"):
+                comments = db_select("community_comments", {"post_id": f"eq.{pid}",
+                                                             "order": "created_at.asc",
+                                                             "select": "author_name,content,created_at"}) or []
+                for c in comments:
+                    st.caption(f"**{c.get('author_name','?')}**: {c.get('content','')}")
+                cmt_text = st.text_input("Add a comment", key=f"comm_cmt_input_{pid}", label_visibility="collapsed", placeholder="Add a comment…")
+                if st.button("Send", key=f"comm_cmt_send_{pid}"):
+                    if cmt_text.strip():
+                        api("POST", "/community/comment", {"post_id": pid, "content": cmt_text.strip()})
+                        st.rerun()
 
 def affiliate_page():
     """Affiliate marketplace — business owners post products, users promote for 50/50 split."""
@@ -2689,26 +2748,10 @@ def affiliate_page():
                                 share_link2 = f"{base}?page=affiliate&ref={ref_u2}&pid={match_pid}"
                                 st.success("Your unique affiliate link (copy and share this):")
                                 st.code(share_link2, language=None)
-                            elif rfd2.get("coins_needed"):
-                                st.session_state[f"pp_coins_{pp['id']}"] = rfd2.get("coins_needed", 0)
                             else:
                                 st.error(rfd2.get("error", "Could not generate link."))
                         else:
                             st.info("List the product first, then get your link.")
-                    if st.session_state.get(f"pp_coins_{pp['id']}"):
-                        coins_needed_pp2 = st.session_state[f"pp_coins_{pp['id']}"]
-                        st.info(f"🪙 You need {coins_needed_pp2} coins (KES {coins_needed_pp2 * 5}) to get this link.")
-                        buy_pp2_phone = st.text_input("M-Pesa number to buy coins", key=f"pp2_phone_{pp['id']}")
-                        if st.button(f"Buy {coins_needed_pp2} coins — KES {coins_needed_pp2 * 5}", key=f"pp2_buybtn_{pp['id']}", type="primary"):
-                            if buy_pp2_phone.strip():
-                                ppc2, ppd2 = api("POST", "/coins/buy", {"coins": coins_needed_pp2, "phone": buy_pp2_phone.strip()})
-                                if ppc2 == 200:
-                                    st.session_state.pop(f"pp_coins_{pp['id']}", None)
-                                    st.success("✅ M-Pesa prompt sent! Enter your PIN, then press Get my link again.")
-                                else:
-                                    st.error(ppd2.get("error", "Could not initiate payment."))
-                            else:
-                                st.warning("Enter your M-Pesa number.")
                 else:
                     # Not yet a promoter — show Promote button
                     if st.button(f"📣 Promote this product", key=f"aff_preset_{pp['id']}", use_container_width=True):
@@ -2721,26 +2764,10 @@ def affiliate_page():
                             if pcode_p == 200:
                                 st.session_state[f"is_promoter_preset_{pp['id']}"] = True
                                 st.rerun()
-                            elif pdata_p.get("coins_needed"):
-                                st.session_state[f"pp_coins_{pp['id']}"] = pdata_p.get("coins_needed", 0)
                             else:
                                 st.info("Already a promoter — get your unique link →")
                         else:
                             st.error("Could not find product. Try again.")
-                    if st.session_state.get(f"pp_coins_{pp['id']}"):
-                        coins_needed_pp = st.session_state[f"pp_coins_{pp['id']}"]
-                        st.info(f"🪙 You need {coins_needed_pp} coins (KES {coins_needed_pp * 5}) to promote.")
-                        buy_pp_phone = st.text_input("M-Pesa number to buy coins", key=f"pp_phone_{pp['id']}")
-                        if st.button(f"Buy {coins_needed_pp} coins — KES {coins_needed_pp * 5}", key=f"pp_buybtn_{pp['id']}", type="primary"):
-                            if buy_pp_phone.strip():
-                                ppc, ppd = api("POST", "/coins/buy", {"coins": coins_needed_pp, "phone": buy_pp_phone.strip()})
-                                if ppc == 200:
-                                    st.session_state.pop(f"pp_coins_{pp['id']}", None)
-                                    st.success("✅ M-Pesa prompt sent! Enter your PIN, then press Promote again.")
-                                else:
-                                    st.error(ppd.get("error", "Could not initiate payment."))
-                            else:
-                                st.warning("Enter your M-Pesa number.")
             else:
                 if st.button("Sign in to promote", key=f"aff_preset_si_{pp['id']}", use_container_width=True):
                     go_account()
@@ -2774,7 +2801,7 @@ def affiliate_page():
                   <div class="aff-desc">{html.escape(prod.get('description','')[:200])}</div>
                   <div style="display:flex;justify-content:space-between;align-items:center;">
                     <div class="aff-payout">💰 Earn KES {payout:,} per sale promoted</div>
-                    <span style="font-size:12px;color:#94a3b8;">Price: KES {price:,} · 🪙 {coins_cost_p} coin{'s' if coins_cost_p != 1 else ''} to promote</span>
+                    <span style="font-size:12px;color:#94a3b8;">Price: KES {price:,}</span>
                   </div>
                 </div>
                 """, unsafe_allow_html=True)
@@ -2793,21 +2820,10 @@ def affiliate_page():
                                 st.success("Your unique affiliate link (copy and share this):")
                                 st.code(share_link, language=None)
                                 st.caption(f"Clicks: {rfd.get('clicks',0)} · Sales: {rfd.get('sales_count',0)} · Earned: KES {rfd.get('total_earned',0):,}")
-                            elif rfd.get("coins_needed"):
-                                st.session_state[f"cp_coins_{pid}"] = rfd.get("coins_needed", 0)
                             else:
                                 st.error(rfd.get("error", f"Could not generate link (HTTP {rfc})."))
-                        if st.session_state.get(f"cp_coins_{pid}"):
-                            coins_needed_p = st.session_state[f"cp_coins_{pid}"]
-                            st.info(f"🪙 You need {coins_needed_p} coins (KES {coins_needed_p * 5}) to get this link.")
-                            buy_cp_phone = st.text_input("M-Pesa number to buy coins", key=f"cp_phone_{pid}")
-                            if st.button(f"Buy {coins_needed_p} coins — KES {coins_needed_p * 5}", key=f"cp_buybtn_{pid}", type="primary"):
-                                if buy_cp_phone.strip():
-                                    cpc, cpd = api("POST", "/coins/buy", {"coins": coins_needed_p, "phone": buy_cp_phone.strip()})
-                                    if cpc == 200:
-                                        st.session_state.pop(f"cp_coins_{pid}", None)
-                                        st.success("✅ M-Pesa prompt sent! Enter your PIN, then press Get my link again.")
-                                    else:
+                        if False:  # coins buy flow removed — link generation is free
+                            if False:
                                         st.error(cpd.get("error", "Could not initiate payment."))
                                 else:
                                     st.warning("Enter your M-Pesa number.")
@@ -3086,28 +3102,6 @@ def jobs_page():
     if cat != "All categories":
         jobs = [j for j in jobs if cat in categories_for_job(j)]
 
-    # Keep the user's three priority platforms at the top of the Freelance Job Board.
-    # Sorting is presentation-only: it does not change job records or posted dates.
-    PINNED_JOB_PLATFORMS = (
-        ("Loggy3", ("loggy3", "logi3")),
-        ("Corpshore", ("corpshore", "jwuma")),
-        ("Micro1", ("micro1",)),
-    )
-
-    def pinned_job_label(job):
-        content = job_search_text(job)
-        for label, aliases in PINNED_JOB_PLATFORMS:
-            if any(alias in content for alias in aliases):
-                return label
-        return ""
-
-    def pinned_job_priority(job):
-        label = pinned_job_label(job)
-        return next((i for i, (name, _) in enumerate(PINNED_JOB_PLATFORMS)
-                     if name == label), len(PINNED_JOB_PLATFORMS))
-
-    jobs = sorted(jobs, key=pinned_job_priority)
-
     # skill match map
     SKILL_MAP = {
         "ai": "Training AI", "annotation": "AI data annotation", "data entry": "Data entry",
@@ -3134,22 +3128,14 @@ def jobs_page():
         st.caption(f"{len(jobs)} job{'s' if len(jobs)!=1 else ''} found")
         for j in jobs:
             matched_skill = guess_skill(j)
-            pinned_label = pinned_job_label(j)
-            pin_html = (
-                f'<span style="display:inline-block;background:#fef3c7;color:#92400e;'
-                f'font-size:10px;font-weight:800;padding:3px 8px;border-radius:999px;'
-                f'margin:0 0 7px 0;">📌 PRIORITY · {pinned_label}</span><br>'
-                if pinned_label else ""
-            )
             tag_html = ""
             for t in (j.get("tags") or "").split(","):
                 t = t.strip()
                 if t:
                     tag_html += f'<span style="background:#0f3460;color:#60a5fa;font-size:11px;padding:2px 9px;border-radius:999px;margin-right:5px;">{t}</span>'
             st.markdown(f"""
-            <div style="background:#1e293b;border:1px solid {('#d97706' if pinned_label else '#334155')};border-radius:12px;padding:18px 20px;margin-bottom:14px;">
-              {pin_html}
-              <div style="font-size:17px;font-weight:700;color:#f1f5f9;margin-bottom:4px;">{html.escape(j.get('title') or '')}</div>
+            <div style="background:#1e293b;border:1px solid #334155;border-radius:12px;padding:18px 20px;margin-bottom:14px;">
+              <div style="font-size:17px;font-weight:700;color:#f1f5f9;margin-bottom:4px;">{j['title']}</div>
               <div style="color:#64748b;font-size:12px;margin-bottom:10px;">
                 {"📡 " + j['platform'] + " &nbsp;·&nbsp; " if j.get('platform') else ""}
                 {"💰 " + j['pay'] + " &nbsp;·&nbsp; " if j.get('pay') else ""}
