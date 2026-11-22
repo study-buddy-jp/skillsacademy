@@ -3624,14 +3624,7 @@ def affiliate_ref_register(email, b):
     })
     if existing:
         return jsonify(ok=True, **existing[0])
-    # First time generating link — deduct coins
-    prod = db_select("affiliate_products", {"id": f"eq.{product_id}", "select": "id,price_kes"})
-    if not prod:
-        return jsonify(error="Product not found."), 404
-    coins_needed = coins_for_kes(int(prod[0].get("price_kes") or 0))
-    ok_coins, new_bal, err = deduct_coins(email, coins_needed)
-    if not ok_coins:
-        return jsonify(error=err, coins_needed=coins_needed, coin_balance=new_bal), 402
+    # Link generation is free
     db_insert("affiliate_ref_links", {
         "id": uid(), "product_id": product_id, "promoter_email": email,
         "ref_username": username, "clicks": 0, "sales_count": 0,
