@@ -3755,13 +3755,16 @@ function capture(){
         elif not v_front or not v_back:
             st.error("Please upload both sides of your National ID.")
         else:
+            import base64 as _b64
+            def _to_b64(f):
+                return "data:" + (f.type or "image/jpeg") + ";base64," + _b64.b64encode(f.read()).decode() if f else ""
             rcode, rdata = api("POST", "/verify/submit", {
                 "full_name": v_name.strip(),
                 "id_number": v_idno.strip(),
                 "phone": v_phone.strip(),
                 "role": role_map.get(v_role, "freelancer"),
-                "id_front_path": v_front.name if v_front else "",
-                "id_back_path":  v_back.name  if v_back  else "",
+                "id_front_path": _to_b64(v_front),
+                "id_back_path":  _to_b64(v_back),
                 "selfie_path":   "camera_selfie",
             })
             if rcode == 200:
@@ -4265,10 +4268,21 @@ def admin_verify_queue():
         with st.expander(f"{v.get('full_name','')} — {v.get('email','')} ({v.get('role','')})"):
             st.write(f"**ID number:** {v.get('id_number','')}")
             st.write(f"**Phone:** {v.get('phone','')}")
-            st.write(f"**ID front path:** `{v.get('id_front_path','')}`")
-            st.write(f"**ID back path:**  `{v.get('id_back_path','')}`")
-            st.write(f"**Selfie path:**   `{v.get('selfie_path','')}`")
             st.write(f"**Status:** {v.get('status','')}")
+
+            def _show_img(label, data_url):
+                st.caption(label)
+                if data_url and data_url.startswith("data:"):
+                    st.image(data_url, use_container_width=True)
+                elif data_url and data_url != "camera_selfie":
+                    st.code(data_url[:80] + "…")
+                else:
+                    st.caption("_(not uploaded)_")
+
+            ci1, ci2, ci3 = st.columns(3)
+            with ci1: _show_img("🪪 ID Front", v.get("id_front_path",""))
+            with ci2: _show_img("🪪 ID Back",  v.get("id_back_path",""))
+            with ci3: _show_img("🤳 Selfie",   v.get("selfie_path",""))
             if v.get("admin_note"):
                 st.caption(f"Note: {v['admin_note']}")
             if v["status"] == "pending":
