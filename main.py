@@ -728,8 +728,12 @@ def signup():
         if db_select("users", {"email": f"eq.{email}", "select": "email"}):
             return jsonify(error="An account with this email already exists. Please sign in."), 409
         log_attempt("signup", "global")
+        national_id = (b.get("national_id") or "").strip()
+        phone = (b.get("phone") or "").strip()
+        goal = (b.get("goal") or "").strip()
         db_insert("users", {"email": email, "name": name, "pw_hash": generate_password_hash(password),
-                            "alerts": bool(b.get("alerts", True)), "created_ts": now()})
+                            "alerts": bool(b.get("alerts", True)), "created_ts": now(),
+                            "national_id": national_id, "whatsapp": phone, "goal": goal})
         # Notify the configured owner without exposing passwords, tokens or other secrets.
         if ADMIN_EMAIL and email_enabled():
             send_email(ADMIN_EMAIL, "New Skills Academy member",
