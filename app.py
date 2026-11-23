@@ -1846,22 +1846,22 @@ def continue_button(key):
 def nav_bar(current=""):
     """Global nav — 2 rows of 3 on mobile, single row on desktop."""
     is_adm = signed_in() and (ss.me or {}).get("is_admin")
-    st.markdown("""<style>
-    .nav-wrap{display:flex;flex-direction:column;gap:6px;margin-bottom:10px;}
-    .nav-row{display:flex;gap:6px;}
-    .nav-btn{flex:1;padding:8px 4px;border-radius:999px;border:2px solid #2563EB;
-      background:#fff;color:#2563EB;font-size:12px;font-weight:700;cursor:pointer;
-      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;}
-    .nav-btn:hover{background:#2563EB;color:#fff;}
-    @media(min-width:640px){.nav-wrap{flex-direction:row;}.nav-row{flex:1;}}
+    # Map current page to which gnav key is active
+    _active_map = {"home":"gnav1","learning":"gnav2","skills":"gnav2","my_learning":"gnav2",
+                   "jobs":"gnav3","affiliate":"gnav4","store":"gnav4",
+                   "tasks":"gnav5","earnings":"gnav6","admin":"gnav7","verify":"gnav7","account":"gnav7"}
+    _active = _active_map.get(current, "")
+    _active_css = f".st-key-{_active} button{{background:#2563EB!important;color:#fff!important;}}" if _active else ""
+    st.markdown(f"""<style>
     .st-key-gnav1 button,.st-key-gnav2 button,.st-key-gnav3 button,
-    .st-key-gnav4 button,.st-key-gnav5 button,.st-key-gnav6 button,.st-key-gnav7 button{
+    .st-key-gnav4 button,.st-key-gnav5 button,.st-key-gnav6 button,.st-key-gnav7 button{{
       padding:8px 2px!important;font-size:12px!important;font-weight:700!important;
       border-radius:999px!important;border:2px solid #2563EB!important;
-      background:#fff!important;color:#2563EB!important;width:100%!important;}
+      background:#fff!important;color:#2563EB!important;width:100%!important;}}
     .st-key-gnav1 button p,.st-key-gnav2 button p,.st-key-gnav3 button p,
-    .st-key-gnav4 button p,.st-key-gnav5 button p,.st-key-gnav6 button p,.st-key-gnav7 button p{
-      font-size:12px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}
+    .st-key-gnav4 button p,.st-key-gnav5 button p,.st-key-gnav6 button p,.st-key-gnav7 button p{{
+      font-size:12px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}}
+    {_active_css}
     </style>""", unsafe_allow_html=True)
     # Row 1
     r1 = st.columns(3)
@@ -3521,6 +3521,7 @@ def admin_skills():
 
 
 def admin_page():
+    nav_bar("admin")
     st.markdown("## 🛠 Owner dashboard")
     if not (signed_in() and ss.me.get("is_admin")):
         st.error("This page is for the owner only.")
