@@ -3205,9 +3205,9 @@ def verify_submit(email, b):
     id_number  = (b.get("id_number")  or "").strip()[:20]
     phone      = (b.get("phone")      or "").strip()[:20]
     role       = (b.get("role")       or "freelancer").strip()
-    id_front   = (b.get("id_front_path")  or "").strip()[:300]
-    id_back    = (b.get("id_back_path")   or "").strip()[:300]
-    selfie     = (b.get("selfie_path")    or "").strip()[:300]
+    id_front   = (b.get("id_front_path")  or "").strip()[:200000]
+    id_back    = (b.get("id_back_path")   or "").strip()[:200000]
+    selfie     = (b.get("selfie_path")    or "").strip()[:200000]
     if not full_name or not id_number or not phone:
         return jsonify(error="Full name, ID number and phone are required."), 400
     existing = db_select("id_verifications", {"email": f"eq.{email}", "select": "id,status"})
