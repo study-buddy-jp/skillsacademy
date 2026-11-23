@@ -2457,19 +2457,37 @@ def account_page():
                 else:
                     st.error(d.get("error", "Could not reset the password."))
     with t2:
+        st.markdown("#### Fill in your details below")
+        st.caption("All fields are required. Your information is stored securely.")
         with st.form("signup_form"):
-            nm = st.text_input("Your name")
-            em2 = st.text_input("Email", key="su_email")
+            nm = st.text_input("Full name (as on National ID)")
+            national_id = st.text_input("National ID number")
+            phone = st.text_input("M-Pesa phone number (07xxxxxxxx)")
+            em2 = st.text_input("Email address", key="su_email")
+            goal = st.selectbox("I want to", [
+                "Earn money as a freelancer",
+                "Learn new digital skills",
+                "Promote products as an affiliate",
+                "Post tasks and hire freelancers",
+                "All of the above",
+            ], key="su_goal")
             pw2 = st.text_input("Password (at least 8 characters)", type="password", key="su_pw")
             pw3 = st.text_input("Repeat password", type="password", key="su_pw2")
-            adult = st.checkbox("I am 18 or older")
-            al = st.checkbox("Email me new freelance job alerts", value=True, key="su_alerts")
-            go2 = st.form_submit_button("Create account", type="primary")
+            adult = st.checkbox("I confirm I am 18 or older")
+            al = st.checkbox("Email me new job and learning alerts", value=True, key="su_alerts")
+            go2 = st.form_submit_button("Create account", type="primary", use_container_width=True)
         if go2:
-            if pw2 != pw3:
+            if not nm.strip() or not national_id.strip() or not phone.strip():
+                st.error("Please fill in all fields.")
+            elif pw2 != pw3:
                 st.error("The two passwords do not match.")
+            elif not adult:
+                st.error("You must confirm you are 18 or older.")
             else:
-                code, d = api("POST", "/signup", {"name": nm, "email": em2, "password": pw2, "adult": adult, "alerts": al})
+                code, d = api("POST", "/signup", {"name": nm, "email": em2, "password": pw2,
+                                                   "adult": adult, "alerts": al,
+                                                   "national_id": national_id,
+                                                   "phone": phone, "goal": goal})
                 if code == 200:
                     after_sign_in(d)
                 else:
@@ -2494,19 +2512,35 @@ def inline_signin(key_prefix="inline"):
                 else:
                     st.error(d.get("error", "Wrong email or password."))
     with t2:
+        st.markdown("#### Fill in your details below")
+        st.caption("All fields are required. Your documents are stored securely and used only for identity verification.")
         with st.form(f"{key_prefix}_signup"):
-            nm = st.text_input("Full name", key=f"{key_prefix}_su_nm")
-            em2 = st.text_input("Email", key=f"{key_prefix}_su_em")
+            nm = st.text_input("Full name (as on National ID)", key=f"{key_prefix}_su_nm")
+            national_id = st.text_input("National ID number", key=f"{key_prefix}_su_nid")
+            phone = st.text_input("M-Pesa phone number (07xxxxxxxx)", key=f"{key_prefix}_su_ph")
+            em2 = st.text_input("Email address", key=f"{key_prefix}_su_em")
+            goal = st.selectbox("I want to", [
+                "Earn money as a freelancer",
+                "Learn new digital skills",
+                "Promote products as an affiliate",
+                "Post tasks and hire freelancers",
+                "All of the above",
+            ], key=f"{key_prefix}_su_goal")
             pw2 = st.text_input("Password (min 8 chars)", type="password", key=f"{key_prefix}_su_pw")
             pw3 = st.text_input("Repeat password", type="password", key=f"{key_prefix}_su_pw2")
-            adult = st.checkbox("I am 18 or older", key=f"{key_prefix}_su_adult")
+            adult = st.checkbox("I confirm I am 18 or older", key=f"{key_prefix}_su_adult")
             if st.form_submit_button("Create account", type="primary", use_container_width=True):
-                if pw2 != pw3:
+                if not nm.strip() or not national_id.strip() or not phone.strip():
+                    st.error("Please fill in all fields.")
+                elif pw2 != pw3:
                     st.error("Passwords do not match.")
                 elif not adult:
                     st.error("You must be 18 or older.")
                 else:
-                    code, d = api("POST", "/signup", {"name": nm, "email": em2, "password": pw2, "adult": adult, "alerts": True})
+                    code, d = api("POST", "/signup", {"name": nm, "email": em2, "password": pw2,
+                                                       "adult": adult, "alerts": True,
+                                                       "national_id": national_id,
+                                                       "phone": phone, "goal": goal})
                     if code == 200:
                         after_sign_in(d)
                     else:
@@ -2764,7 +2798,8 @@ def affiliate_page():
     """, unsafe_allow_html=True)
 
     if not signed_in():
-        st.info("👋 Browse our marketplace below. Sign in to promote, buy or post products.")
+        inline_signin("aff_top")
+        return
 
     tab_browse, tab_buy, tab_post = st.tabs(["🛒 Promote Products", "🛍️ Buy Now", "📦 Post Your Product"])
 
