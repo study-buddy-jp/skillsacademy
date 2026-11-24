@@ -2237,12 +2237,8 @@ def learning_page():
     .learn-sub{font-size:13px;color:#e0e7ff;margin-top:8px;max-width:560px}
     </style>
     """, unsafe_allow_html=True)
-    if not PAYMENT_URL:
-        st.info("Accounts are not connected yet.")
-        return
     if not signed_in():
-        # Show skills browse for non-signed-in visitors too
-        skills_page()
+        inline_signin("learning_top")
         return
 
     me = ss.me or {}
@@ -4825,7 +4821,7 @@ if PAYMENT_URL and not ss.get("push_subscribed"):
     st.components.v1.html(_sw_html, height=0)
 
 # Pages that handle their own sign-in gate — don't redirect away from them.
-_OPEN_PAGES = ("home", "community", "account", "affiliate", "jobs", "tasks", "earnings", "verify", "store")
+_OPEN_PAGES = ("home", "community", "account", "affiliate", "jobs", "tasks", "earnings", "verify", "store", "learning")
 if not signed_in() and ss.page not in _OPEN_PAGES:
     ss.page, ss.track, ss.bundle = "home", None, None
 _sync_address()
