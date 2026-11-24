@@ -2023,55 +2023,42 @@ def _old_home_page():
     </div>
     """, unsafe_allow_html=True)
 
-    # Live jobs preview (latest 3 from DB)
-    if PAYMENT_URL:
-        _jcode, _jdata = api("POST", "/jobs/list", {"limit": 3})
-        _live_jobs = _jdata.get("jobs", []) if _jcode == 200 else []
-    else:
-        _live_jobs = []
-
-    if _live_jobs:
-        for _j in _live_jobs:
-            _tags_html = "".join(
-                f'<span style="display:inline-block;background:#0f3460;color:#60a5fa;'
-                f'font-size:11px;padding:2px 8px;border-radius:999px;margin-right:4px;">'
-                f'{t.strip()}</span>'
-                for t in (_j.get("tags") or "").split(",")[:3] if t.strip() and "Archived" not in t
-            )
-            st.markdown(f"""
-            <div class="feed-card">
-              <span class="feed-skill" style="float:right;background:#eff6ff;color:#2563eb;
-                font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;">
-                {_j.get('platform') or 'Job'}</span>
-              <div style="font-weight:800;color:#1e293b;font-size:.95rem;margin-bottom:4px;">
-                {html.escape(_j.get('title',''))}</div>
-              {_tags_html}
-              <div style="font-size:.82rem;color:#334155;margin:8px 0 4px 0;line-height:1.4;">
-                {html.escape((_j.get('description') or '')[:120])}{'…' if len(_j.get('description') or '')>120 else ''}</div>
-              {f'<div style="font-weight:700;color:#16a34a;font-size:.88rem;">{html.escape(_j.get("pay",""))}</div>' if _j.get("pay") else ''}
-            </div>
-            """, unsafe_allow_html=True)
-    else:
-        st.markdown("""
-        <div class="feed-card">
-          <span class="feed-avatar">JM</span>
-          <span style="font-weight:700;color:#1e293b;font-size:.9rem;">James M.</span>
-          <span style="display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
-            font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;">Graphic Design</span>
-          <div style="font-size:.88rem;color:#334155;margin:10px 0 4px 0;">
-            🎨 I offer professional logo and brand design. 3-day delivery, unlimited revisions.</div>
-          <div style="font-weight:700;color:#16a34a;font-size:.88rem;">From KES 3,500/project</div>
-        </div>
-        <div class="feed-card">
-          <span class="feed-avatar">AC</span>
-          <span style="font-weight:700;color:#1e293b;font-size:.9rem;">Aisha C.</span>
-          <span style="display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
-            font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;">Looking for Talent</span>
-          <div style="font-size:.88rem;color:#334155;margin:10px 0 4px 0;">
-            📢 Need a social media manager — 3 posts/day on Instagram & TikTok. Flexible hours.</div>
-          <div style="font-weight:700;color:#16a34a;font-size:.88rem;">Budget: KES 15,000/month</div>
-        </div>
-        """, unsafe_allow_html=True)
+    # Pinned live jobs — always shown
+    st.markdown("""
+    <div class="feed-card">
+      <span style="float:right;background:#fef3c7;color:#92400e;font-size:11px;font-weight:800;
+        padding:2px 10px;border-radius:999px;">📌 Pinned</span>
+      <div style="font-weight:800;color:#1e293b;font-size:.95rem;margin-bottom:4px;">
+        AI Data Annotation &amp; Rating — Loggy3</div>
+      <span style="display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
+        font-weight:700;padding:2px 8px;border-radius:999px;margin-bottom:6px;">Loggy3 · Remote</span>
+      <div style="font-size:.82rem;color:#334155;margin:6px 0 4px 0;line-height:1.4;">
+        Rate AI-generated responses, label datasets and improve language models. Work from anywhere, flexible hours, paid weekly.</div>
+      <div style="font-weight:700;color:#16a34a;font-size:.88rem;">KES 800 – 2,500 / day</div>
+    </div>
+    <div class="feed-card">
+      <span style="float:right;background:#fef3c7;color:#92400e;font-size:11px;font-weight:800;
+        padding:2px 10px;border-radius:999px;">📌 Pinned</span>
+      <div style="font-weight:800;color:#1e293b;font-size:.95rem;margin-bottom:4px;">
+        Micro-Tasks: Transcription, Tagging &amp; Surveys — Micro1</div>
+      <span style="display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
+        font-weight:700;padding:2px 8px;border-radius:999px;margin-bottom:6px;">Micro1 · Remote</span>
+      <div style="font-size:.82rem;color:#334155;margin:6px 0 4px 0;line-height:1.4;">
+        Complete short online tasks — transcribe audio clips, tag images, fill surveys. No experience needed. Start earning today.</div>
+      <div style="font-weight:700;color:#16a34a;font-size:.88rem;">KES 300 – 1,200 / day</div>
+    </div>
+    <div class="feed-card">
+      <span style="float:right;background:#fef3c7;color:#92400e;font-size:11px;font-weight:800;
+        padding:2px 10px;border-radius:999px;">📌 Pinned</span>
+      <div style="font-weight:800;color:#1e293b;font-size:.95rem;margin-bottom:4px;">
+        AI Prompt Writer &amp; Model Trainer — Outlier AI</div>
+      <span style="display:inline-block;background:#eff6ff;color:#2563eb;font-size:11px;
+        font-weight:700;padding:2px 8px;border-radius:999px;margin-bottom:6px;">Outlier AI · Remote</span>
+      <div style="font-size:.82rem;color:#334155;margin:6px 0 4px 0;line-height:1.4;">
+        Write creative prompts, evaluate AI responses and train large language models. Ideal for English-fluent learners. Weekly payments via PayPal or M-Pesa.</div>
+      <div style="font-weight:700;color:#16a34a;font-size:.88rem;">KES 1,500 – 4,000 / day</div>
+    </div>
+    """, unsafe_allow_html=True)
 
     col_j1, col_j2 = st.columns(2)
     if col_j1.button("🌍 Open Learning Community →", key="home_community", use_container_width=True):
@@ -3217,10 +3204,55 @@ def jobs_page():
                 return sk
         return None
 
+    # ── Pinned jobs (always at the top) ──────────────────────────────
+    _PINNED_JOBS = [
+        {
+            "title": "AI Data Annotation & Rating",
+            "platform": "Loggy3",
+            "pay": "KES 800 – 2,500 / day",
+            "description": "Rate AI-generated responses, label datasets and improve language models. Work from anywhere, flexible hours, paid weekly.",
+            "link": "https://loggy3.com",
+            "tags": "AI Training,Remote,Flexible",
+        },
+        {
+            "title": "Micro-Tasks: Transcription, Tagging & Surveys",
+            "platform": "Micro1",
+            "pay": "KES 300 – 1,200 / day",
+            "description": "Complete short online tasks — transcribe audio clips, tag images, fill surveys. No experience needed. Start earning today.",
+            "link": "https://www.micro1.ai",
+            "tags": "Micro Tasks,Remote,Beginner Friendly",
+        },
+        {
+            "title": "AI Prompt Writer & Model Trainer",
+            "platform": "Outlier AI",
+            "pay": "KES 1,500 – 4,000 / day",
+            "description": "Write creative prompts, evaluate AI responses and train large language models. Ideal for English-fluent learners. Weekly payments via PayPal or M-Pesa.",
+            "link": "https://outlier.ai",
+            "tags": "AI Training,Prompt Writing,Remote",
+        },
+    ]
+    if not search and cat in ("All categories", "AI Jobs", "Remote"):
+        for _pj in _PINNED_JOBS:
+            _ptags = "".join(
+                f'<span style="background:#064e3b;color:#6ee7b7;font-size:11px;padding:2px 9px;border-radius:999px;margin-right:5px;">{t.strip()}</span>'
+                for t in _pj["tags"].split(",") if t.strip()
+            )
+            st.markdown(f"""
+            <div style="background:#1e293b;border:2px solid #d97706;border-radius:12px;padding:18px 20px;margin-bottom:14px;">
+              <span style="float:right;background:#fef3c7;color:#92400e;font-size:11px;font-weight:800;padding:2px 10px;border-radius:999px;">📌 Pinned</span>
+              <div style="font-size:17px;font-weight:700;color:#f1f5f9;margin-bottom:4px;">{_pj['title']}</div>
+              <div style="color:#64748b;font-size:12px;margin-bottom:10px;">
+                📡 {_pj['platform']} &nbsp;·&nbsp; 💰 {_pj['pay']}
+              </div>
+              <div style="color:#cbd5e1;font-size:14px;margin-bottom:10px;line-height:1.5;">{_pj['description']}</div>
+              <div style="margin-bottom:12px;">{_ptags}</div>
+            </div>""", unsafe_allow_html=True)
+            st.link_button(f"🔗 Apply on {_pj['platform']}", _pj["link"], use_container_width=False)
+
     if not jobs:
         st.markdown("""
         <div style="background:#1e293b;border:1px dashed #334155;border-radius:12px;padding:32px;text-align:center;color:#64748b;">
-          No jobs match your search. Try a different keyword or check back soon — new jobs are imported automatically.
+          No other jobs match your search right now. Check back soon — new jobs are imported automatically.
         </div>""", unsafe_allow_html=True)
     else:
         st.caption(f"{len(jobs)} job{'s' if len(jobs)!=1 else ''} found")
