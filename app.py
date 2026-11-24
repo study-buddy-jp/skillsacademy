@@ -3757,7 +3757,10 @@ function capture(){
         else:
             import base64 as _b64
             def _to_b64(f):
-                return "data:" + (f.type or "image/jpeg") + ";base64," + _b64.b64encode(f.read()).decode() if f else ""
+                if not f:
+                    return ""
+                data = f.getvalue() if hasattr(f, "getvalue") else f.read()
+                return "data:" + (f.type or "image/jpeg") + ";base64," + _b64.b64encode(data).decode()
             rcode, rdata = api("POST", "/verify/submit", {
                 "full_name": v_name.strip(),
                 "id_number": v_idno.strip(),
