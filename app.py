@@ -3132,16 +3132,8 @@ def jobs_page():
       <div style="color:#94a3b8;font-size:15px;">Remote & flexible jobs from top platforms — updated automatically</div>
     </div>""", unsafe_allow_html=True)
 
-    if not PAYMENT_URL or not signed_in():
-        st.markdown("""
-        <div style="background:#1e293b;border:1px solid #334155;border-radius:12px;padding:24px;text-align:center;">
-          <div style="font-size:40px;margin-bottom:10px;">🔍</div>
-          <div style="font-size:18px;font-weight:700;color:#f1f5f9;margin-bottom:8px;">Sign in to browse jobs</div>
-          <div style="color:#94a3b8;font-size:14px;">Create a free account to access the job board and get email alerts for new opportunities.</div>
-        </div>""", unsafe_allow_html=True)
-        st.write("")
-        if PAYMENT_URL and st.button("Sign in or create account", key="jobs_si", type="primary"):
-            go_account()
+    if not signed_in():
+        inline_signin("jobs_top")
         return
 
     # --- controls row ---
@@ -3814,10 +3806,14 @@ def tasks_page():
     </div>
     """, unsafe_allow_html=True)
 
-    vstatus, _ = _verify_status() if signed_in() else ("none", None)
+    if not signed_in():
+        inline_signin("tasks_top")
+        return
+
+    vstatus, _ = _verify_status()
 
     # Verification gate banner
-    if signed_in() and vstatus != "approved":
+    if vstatus != "approved":
         st.warning("⚠️ You need to verify your identity before posting tasks or placing bids.")
         if st.button("Verify my identity →", key="tk_verify_btn", type="primary"):
             go("verify")
@@ -4088,9 +4084,7 @@ def earnings_page():
     """, unsafe_allow_html=True)
 
     if not signed_in():
-        st.info("Sign in to view your earnings.")
-        if st.button("Sign in →", key="earn_si", type="primary"):
-            go_account()
+        inline_signin("earn_top")
         return
 
     # ── Verification gate ──────────────────────────────────────────
