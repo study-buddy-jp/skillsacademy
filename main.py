@@ -1362,6 +1362,41 @@ def pay_card(email, b):
     return jsonify(checkout_id=ref, url=data["data"]["authorization_url"], currency=cur)
 
 
+@app.post("/pay/card/generic")
+@need_user
+def pay_card_generic(email, b):
+    """Paystack card payment for any amount/purpose (coins, listing fee, store product, tasks)."""
+    if not PAYSTACK_SECRET:
+        return jsonify(error="Card payments are not switched on yet."), 503
+    amount_kes = int(b.get("amount_kes") or 0)
+    description = (b.get("description") or "Payment")[:120]
+    purpose = (b.get("purpose") or "generic")[:60]
+    if amount_kes < 1:
+        return jsonify(error="Invalid amount."), 400
+    try:
+        ref = "GN" + uid()[:16].upper()
+        callback_url = f"{PUBLIC_URL}/paid"
+        data = paystack_call("POST", "/transaction/initialize", {
+            "email": email, "amount": amount_kes * 100,  # Paystack uses kobo/cents
+            "currency": "KES", "reference": ref,
+            "callback_url": callback_url,
+            "metadata": {"description": description, "purpose": purpose,
+                         "extra": {k: v for k, v in b.items()
+                                   if k not in ("amount_kes", "description", "purpose")}},
+        })
+    except Exception:
+        app.logger.exception("Could not start generic card payment")
+        return jsonify(error="Could not reach the card service. Please try again."), 502
+    if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
+        return jsonify(error=f"Paystack: {data.get('message', str(data))}"), 502
+    db_insert("payments", {
+        "checkout_id": ref, "phone": "card-generic", "skill": purpose,
+        "amount": amount_kes, "status": "pending",
+        "created_ts": now(), "email": email
+    })
+    return jsonify(checkout_id=ref, url=data["data"]["authorization_url"])
+
+
 def settle_card(ref):
     """Ask Paystack what happened to this payment and record it. Safe to call many times."""
     rows = db_select("payments", {"checkout_id": f"eq.{ref}", "select": "*"})
