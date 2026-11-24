@@ -4271,11 +4271,16 @@ def admin_verify_queue():
             st.write(f"**Status:** {v.get('status','')}")
 
             def _show_img(label, data_url):
+                import base64 as _b64
                 st.caption(label)
                 if data_url and data_url.startswith("data:"):
-                    st.image(data_url, use_container_width=True)
-                elif data_url and data_url != "camera_selfie":
-                    st.code(data_url[:80] + "…")
+                    try:
+                        raw = _b64.b64decode(data_url.split(",", 1)[1])
+                        st.image(raw, use_container_width=True)
+                    except Exception:
+                        st.caption("_(could not decode image)_")
+                elif data_url and data_url not in ("camera_selfie", ""):
+                    st.caption(f"📄 Filename only: `{data_url}` — ask user to resubmit")
                 else:
                     st.caption("_(not uploaded)_")
 
