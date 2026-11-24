@@ -947,6 +947,83 @@ def card_mode():
     except Exception:
         return ""
 
+def pay_widget(label, kes, api_path, api_body, success_msg, key,
+               poll_path=None, on_success=None):
+    """Generic M-Pesa + Card payment widget.
+    - label: e.g. "Pay listing fee"
+    - kes: amount in KES (int)
+    - api_path: backend route for M-Pesa, e.g. "/coins/buy"
+    - api_body: dict of extra fields (phone will be added automatically)
+    - success_msg: shown on success
+    - key: unique string for widget keys
+    - poll_path: if set, poll GET /status/<checkout_id> until paid
+    - on_success: optional callable() run after payment confirmed
+    """
+    _cmode = card_mode()
+    _tabs = st.tabs(["📱 M-Pesa", "💳 Card / Visa"]) if _cmode else [None]
+
+    # ── M-Pesa tab ────────────────────────────────────────────────
+    with (_tabs[0] if _cmode else st.container()):
+        _phone = st.text_input("M-Pesa phone number (07xxxxxxxx)",
+                               placeholder="0712345678", key=f"pw_ph_{key}")
+        if st.button(f"📱 {label} · KES {kes:,} via M-Pesa",
+                     key=f"pw_mp_{key}", type="primary", use_container_width=True):
+            if not _phone.strip():
+                st.warning("Enter your M-Pesa number.")
+            else:
+                _body = {**api_body, "phone": _phone.strip(), "amount_kes": kes}
+                _c, _d = api("POST", api_path, _body)
+                if _c == 200:
+                    if poll_path and _d.get("checkout_id"):
+                        st.info("✅ M-Pesa prompt sent — enter your PIN on your phone.")
+                        with st.spinner("Waiting for payment…"):
+                            for _ in range(30):
+                                time.sleep(3)
+                                _, _sd = api("GET", f"/status/{_d['checkout_id']}")
+                                if _sd.get("status") == "paid":
+                                    if on_success: on_success()
+                                    st.success(success_msg)
+                                    st.rerun()
+                                if _sd.get("status") == "failed":
+                                    st.error(_sd.get("message") or "Payment not completed.")
+                                    break
+                            else:
+                                st.warning("Payment not confirmed yet. If your PIN was entered, wait a moment and retry.")
+                    else:
+                        if on_success: on_success()
+                        st.success(success_msg)
+                        st.rerun()
+                else:
+                    st.error(_d.get("error", "Payment could not start."))
+
+    # ── Card tab ──────────────────────────────────────────────────
+    if _cmode:
+        with _tabs[1]:
+            st.caption("Pay securely with Visa, Mastercard or any debit card via Paystack.")
+            if st.button(f"💳 {label} · KES {kes:,} via Card",
+                         key=f"pw_cd_{key}", type="primary", use_container_width=True):
+                _cbody = {**api_body, "currency": "KES", "amount_kes": kes,
+                          "description": label}
+                _cc, _cd = api("POST", "/pay/card/generic", _cbody)
+                if _cc == 200:
+                    st.link_button("➡️ Open secure payment page", _cd["url"], type="primary")
+                    st.info("Complete payment on the page that opens, then come back — this page will unlock automatically.")
+                    if poll_path or _cd.get("checkout_id"):
+                        with st.spinner("Waiting for card payment…"):
+                            for _ in range(100):
+                                time.sleep(3)
+                                _, _sd2 = api("GET", f"/status/{_cd['checkout_id']}")
+                                if _sd2.get("status") == "paid":
+                                    if on_success: on_success()
+                                    st.success(success_msg)
+                                    st.rerun()
+                                if _sd2.get("status") == "failed":
+                                    st.error(_sd2.get("message") or "Card payment not completed.")
+                                    break
+                else:
+                    st.error(_cd.get("error", "Card payment could not start."))
+
+
 def payment_box(name, kes, usd=None):
     if not PAYMENT_URL:
         code_box(name, expanded=True)
@@ -2981,16 +3058,14 @@ def affiliate_page():
                         prods_all = ld.get("products", []) if lc == 200 else []
                         match_pid = next((x["id"] for x in prods_all if x.get("title") == pp["title"]), None)
                     if match_pid:
-                        buy_phone = st.text_input("Your M-Pesa number", placeholder="e.g. 0712345678", key=f"buy_phone_{pp['id']}")
-                        if st.button(f"💳 Pay KES {pp['price_kes']:,} via M-Pesa", key=f"buy_preset_{pp['id']}", use_container_width=True, type="primary"):
-                            if not buy_phone.strip():
-                                st.error("Enter your M-Pesa number.")
-                            else:
-                                bc, bd = api("POST", "/affiliate/buy", {"product_id": match_pid, "phone": buy_phone.strip()})
-                                if bc == 200:
-                                    st.success(f"✅ {bd.get('message','M-Pesa prompt sent — enter your PIN.')}")
-                                else:
-                                    st.error(bd.get("error", "Could not process payment. Try again."))
+                        pay_widget(
+                            label=f"Buy {pp.get('title','product')[:30]}",
+                            kes=pp['price_kes'],
+                            api_path="/affiliate/buy",
+                            api_body={"product_id": match_pid},
+                            success_msg="✅ Payment received! Check your email for the download link.",
+                            key=f"buy_preset_{pp['id']}",
+                        )
                     else:
                         st.warning("Product temporarily unavailable.")
             else:
@@ -3027,19 +3102,14 @@ def affiliate_page():
                 """, unsafe_allow_html=True)
                 if signed_in() and pid:
                     with st.expander(f"🛒 Buy Now — KES {price:,}", expanded=False):
-                        buy_phone3 = st.text_input("Your M-Pesa number", placeholder="e.g. 0712345678", key=f"buy_phone3_{pid}")
-                        if st.button(f"💳 Pay KES {price:,} via M-Pesa", key=f"buy_prod_{pid}", use_container_width=True, type="primary"):
-                            if not buy_phone3.strip():
-                                st.error("Enter your M-Pesa number.")
-                            else:
-                                bc3, bd3 = api("POST", "/affiliate/buy", {"product_id": pid, "phone": buy_phone3.strip()})
-                                if bc3 == 200:
-                                    if bd3.get("is_third_party"):
-                                        st.info(f"**Seller's payment link:** {bd3.get('payment_link','Contact seller directly.')}")
-                                    else:
-                                        st.success(f"✅ {bd3.get('message','M-Pesa prompt sent — enter your PIN.')}")
-                                else:
-                                    st.error(bd3.get("error", "Could not process payment. Try again."))
+                        pay_widget(
+                            label=f"Buy {prod.get('title','product')[:30]}",
+                            kes=price,
+                            api_path="/affiliate/buy",
+                            api_body={"product_id": pid},
+                            success_msg="✅ Payment received! Check your email for the download link.",
+                            key=f"buy_prod_{pid}",
+                        )
                 elif not signed_in():
                     if st.button(f"Sign in to buy", key=f"buy_si_{pid}", use_container_width=True):
                         go_account()
@@ -3049,36 +3119,34 @@ def affiliate_page():
             st.info("Sign in to post a product.")
         else:
             st.markdown("**List a product for affiliates to promote.**")
-            st.caption("Listing fee: 10% of your sale price, paid once via M-Pesa. You keep 90% of every sale.")
-            with st.form("aff_post_form", clear_on_submit=True):
+            st.caption("Listing fee: 10% of your sale price, paid once. You keep 90% of every sale.")
+            with st.form("aff_post_form", clear_on_submit=False):
                 ap_title = st.text_input("Product name")
                 ap_desc = st.text_area("Description (what is it, who needs it?)")
                 ap_price = st.number_input("Sale price (KES)", min_value=100, step=100, value=1000)
                 ap_link = st.text_input("Product link / delivery info (optional)")
-                ap_phone = st.text_input("M-Pesa number to pay listing fee")
-                ap_submit = st.form_submit_button("📦 List my product", type="primary")
+                ap_submit = st.form_submit_button("📦 Continue to payment", type="primary")
             if ap_submit:
                 if not ap_title.strip() or not ap_desc.strip():
                     st.error("Please fill in the product name and description.")
-                elif not ap_phone.strip():
-                    st.error("Enter your M-Pesa number to pay the listing fee.")
                 else:
-                    listing_fee = max(10, int(ap_price * 0.10))
-                    st.info(f"Listing fee: KES {listing_fee:,} (10% of KES {int(ap_price):,}). Sending M-Pesa prompt…")
-                    fc, fd = api("POST", "/affiliate/list_fee", {
-                        "title": ap_title.strip(),
-                        "description": ap_desc.strip(),
-                        "price_kes": int(ap_price),
-                        "link": ap_link.strip(),
-                        "phone": ap_phone.strip(),
-                    })
-                    if fc == 200 and fd.get("checkout_id"):
-                        st.success(f"✅ M-Pesa prompt sent to {ap_phone.strip()}! Enter your PIN to complete listing.")
-                    elif fc == 200:
-                        st.success("Product listed! Affiliates can now find and promote it. ✅")
-                        st.rerun()
-                    else:
-                        st.error(fd.get("error", "Could not list. Try again."))
+                    ss["_ap_title"] = ap_title.strip()
+                    ss["_ap_desc"] = ap_desc.strip()
+                    ss["_ap_price"] = int(ap_price)
+                    ss["_ap_link"] = ap_link.strip()
+            if ss.get("_ap_title"):
+                listing_fee = max(10, int(ss["_ap_price"] * 0.10))
+                st.info(f"Listing fee: **KES {listing_fee:,}** (10% of KES {ss['_ap_price']:,})")
+                pay_widget(
+                    label="Pay listing fee",
+                    kes=listing_fee,
+                    api_path="/affiliate/list_fee",
+                    api_body={"title": ss["_ap_title"], "description": ss["_ap_desc"],
+                              "price_kes": ss["_ap_price"], "link": ss["_ap_link"]},
+                    success_msg="✅ Product listed! Affiliates can now find and promote it.",
+                    key="aff_list_fee",
+                    on_success=lambda: ss.update({"_ap_title": None, "_ap_desc": None}),
+                )
 
             # --- My listed products ---
             st.markdown("---")
@@ -3295,17 +3363,15 @@ def jobs_page():
                         st.error(od.get("error", "Could not open."))
             if st.session_state.get(f"job_coins_{jid}"):
                 coins_j = st.session_state[f"job_coins_{jid}"]
-                job_phone = st.text_input("M-Pesa number to buy coins", key=f"job_phone_{jid}")
-                if st.button(f"Buy {coins_j} coins — KES {coins_j * 5}", key=f"job_pay_{jid}", type="primary"):
-                    if job_phone.strip():
-                        pc, pd = api("POST", "/coins/buy", {"coins": coins_j, "phone": job_phone.strip()})
-                        if pc == 200:
-                            st.session_state.pop(f"job_coins_{jid}", None)
-                            st.success("✅ M-Pesa prompt sent! Enter your PIN, then press Open again.")
-                        else:
-                            st.error(pd.get("error", "Could not initiate payment."))
-                    else:
-                        st.warning("Enter your M-Pesa number.")
+                pay_widget(
+                    label=f"Buy {coins_j} coins",
+                    kes=coins_j * 5,
+                    api_path="/coins/buy",
+                    api_body={"coins": coins_j},
+                    success_msg="✅ Coins added! Press Open again to view the job.",
+                    key=f"job_coins_pay_{jid}",
+                    on_success=lambda: st.session_state.pop(f"job_coins_{jid}", None),
+                )
             if is_admin:
                 del_col = btn_cols[3] if len(btn_cols) > 3 else st.columns([1, 3])[0]
                 if del_col.button("🗑️ Delete", key=f"job_del_{jid}", use_container_width=True):
@@ -3892,18 +3958,15 @@ def tasks_page():
                                 st.error(od.get("error", "Could not open task."))
                     if st.session_state.get(f"task_open_coins_{tid}"):
                         coins_to_buy = st.session_state[f"task_open_coins_{tid}"]
-                        st.info(f"🪙 You need {coins_to_buy} coins (KES {coins_to_buy * 5}) to open this task.")
-                        open_phone = st.text_input("M-Pesa number", key=f"tk_open_phone_{tid}")
-                        if st.button(f"Pay KES {coins_to_buy * 5} via M-Pesa", key=f"tk_open_pay_{tid}", type="primary"):
-                            if open_phone.strip():
-                                oc2, od2 = api("POST", "/tasks/open", {"task_id": tid, "phone": open_phone.strip()})
-                                if oc2 == 200 and od2.get("pending"):
-                                    st.session_state.pop(f"task_open_coins_{tid}", None)
-                                    st.success("✅ M-Pesa prompt sent! Enter your PIN, then come back to open the task.")
-                                else:
-                                    st.error(od2.get("error", "Could not initiate payment."))
-                            else:
-                                st.warning("Enter your M-Pesa number.")
+                        pay_widget(
+                            label=f"Buy {coins_to_buy} coins to open task",
+                            kes=coins_to_buy * 5,
+                            api_path="/coins/buy",
+                            api_body={"coins": coins_to_buy},
+                            success_msg="✅ Coins added! Press Open again.",
+                            key=f"tk_open_coins_{tid}",
+                            on_success=lambda: st.session_state.pop(f"task_open_coins_{tid}", None),
+                        )
                     # --- Bid form (only after unlock, only verified) ---
                     if st.session_state.get(f"task_unlocked_{tid}"):
                         if vstatus == "approved":
@@ -3931,18 +3994,16 @@ def tasks_page():
                                             st.error(bdata.get("error", "Could not submit bid."))
                                 if st.session_state.get(f"coins_needed_{tid}"):
                                     coins_needed = st.session_state[f"coins_needed_{tid}"]
-                                    st.info(f"🪙 Buy coins: 1 coin = KES 5. You need {coins_needed} coins (KES {coins_needed * 5}).")
-                                    buy_coin_phone = st.text_input("M-Pesa number to buy coins", key=f"coin_phone_{tid}")
-                                    if st.button(f"Buy {coins_needed} coins — KES {coins_needed * 5}", key=f"buy_coins_{tid}", type="primary"):
-                                        if buy_coin_phone.strip():
-                                            cc2, cd2 = api("POST", "/coins/buy", {"coins": coins_needed, "phone": buy_coin_phone.strip()})
-                                            if cc2 == 200:
-                                                st.session_state.pop(f"coins_needed_{tid}", None)
-                                                st.success("✅ M-Pesa prompt sent to your phone! Enter your PIN to complete.")
-                                            else:
-                                                st.error(cd2.get("error", "Could not initiate payment."))
-                                        else:
-                                            st.error("Enter your M-Pesa number.")
+                                    st.info(f"🪙 You need {coins_needed} coins (KES {coins_needed * 5}) to bid.")
+                                    pay_widget(
+                                        label=f"Buy {coins_needed} coins",
+                                        kes=coins_needed * 5,
+                                        api_path="/coins/buy",
+                                        api_body={"coins": coins_needed},
+                                        success_msg="✅ Coins added! Try bidding again.",
+                                        key=f"task_coins_{tid}",
+                                        on_success=lambda: st.session_state.pop(f"coins_needed_{tid}", None),
+                                    )
                         else:
                             st.caption("⚠️ Verify your identity to place bids.")
                 else:
@@ -3960,8 +4021,8 @@ def tasks_page():
                 go("verify")
         else:
             st.markdown("**Describe what you need done.**")
-            st.caption("Freelancers will bid for your task. You pick the best offer. A 10% listing fee applies (paid once via M-Pesa).")
-            with st.form("tk_post_form", clear_on_submit=True):
+            st.caption("Freelancers will bid for your task. You pick the best offer. A 10% listing fee applies.")
+            with st.form("tk_post_form", clear_on_submit=False):
                 tp_title  = st.text_input("Task title")
                 tp_desc   = st.text_area("Description — be as specific as possible")
                 tp_cat    = st.selectbox("Category", [
@@ -3969,34 +4030,34 @@ def tasks_page():
                     "Video Editing", "Virtual Assistant", "AI & Data", "Other"
                 ])
                 tp_budget = st.number_input("Your budget (KES)", min_value=100, step=100, value=1000)
-                tp_phone  = st.text_input("Your M-Pesa number (for 10% listing fee)", placeholder="e.g. 0712345678")
-                tp_submit = st.form_submit_button("📤 Post this task", type="primary")
+                tp_submit = st.form_submit_button("📤 Continue to payment", type="primary")
             if tp_submit:
                 if not tp_title.strip() or not tp_desc.strip():
                     st.error("Fill in both title and description.")
-                elif not tp_phone.strip():
-                    st.error("Enter your M-Pesa number for the listing fee.")
                 else:
-                    listing_fee = int(tp_budget * 0.10)
-                    # First pay the 10% listing fee via M-Pesa
-                    fee_code, fee_data = api("POST", "/affiliate/buy", {
-                        "product_id": "listing_fee",
-                        "phone": tp_phone.strip(),
-                        "_task_title": tp_title.strip(),
-                        "_task_desc": tp_desc.strip(),
-                        "_task_cat": tp_cat,
-                        "_budget": int(tp_budget),
+                    ss["_tp_title"] = tp_title.strip()
+                    ss["_tp_desc"]  = tp_desc.strip()
+                    ss["_tp_cat"]   = tp_cat
+                    ss["_tp_budget"]= int(tp_budget)
+            if ss.get("_tp_title"):
+                _tp_fee = max(10, int(ss["_tp_budget"] * 0.10))
+                st.info(f"Listing fee: **KES {_tp_fee:,}** (10% of KES {ss['_tp_budget']:,})")
+                def _post_task():
+                    api("POST", "/tasks/post", {
+                        "title": ss["_tp_title"], "description": ss["_tp_desc"],
+                        "category": ss["_tp_cat"], "budget_kes": ss["_tp_budget"]
                     })
-                    # Even if fee endpoint not wired for tasks, post the task and show fee notice
-                    rcode, rdata = api("POST", "/tasks/post", {
-                        "title": tp_title.strip(), "description": tp_desc.strip(),
-                        "category": tp_cat, "budget_kes": int(tp_budget)
-                    })
-                    if rcode == 200:
-                        st.success(f"Task posted! ✅ A 10% listing fee of KES {listing_fee:,} has been requested on {tp_phone.strip()} via M-Pesa. Enter your PIN to confirm.")
-                        st.rerun()
-                    else:
-                        st.error(rdata.get("error", "Could not post. Try again."))
+                    ss.update({"_tp_title": None, "_tp_desc": None})
+                pay_widget(
+                    label="Pay task listing fee",
+                    kes=_tp_fee,
+                    api_path="/tasks/post_with_fee",
+                    api_body={"title": ss["_tp_title"], "description": ss["_tp_desc"],
+                              "category": ss["_tp_cat"], "budget_kes": ss["_tp_budget"]},
+                    success_msg="✅ Task posted! Freelancers can now bid on it.",
+                    key="task_post_fee",
+                    on_success=lambda: ss.update({"_tp_title": None, "_tp_desc": None}),
+                )
 
     with tab_my:
         if not signed_in():
