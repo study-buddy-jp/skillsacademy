@@ -21,6 +21,7 @@ from flask import Flask, jsonify, redirect, request, send_from_directory
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
+app.config['MAX_CONTENT_LENGTH'] = 20 * 1024 * 1024  # 20 MB — allow image uploads
 
 
 def env(name, default=""):
@@ -3205,9 +3206,9 @@ def verify_submit(email, b):
     id_number  = (b.get("id_number")  or "").strip()[:20]
     phone      = (b.get("phone")      or "").strip()[:20]
     role       = (b.get("role")       or "freelancer").strip()
-    id_front   = (b.get("id_front_path")  or "").strip()[:200000]
-    id_back    = (b.get("id_back_path")   or "").strip()[:200000]
-    selfie     = (b.get("selfie_path")    or "").strip()[:200000]
+    id_front   = (b.get("id_front_path")  or "").strip()[:2000000]
+    id_back    = (b.get("id_back_path")   or "").strip()[:2000000]
+    selfie     = (b.get("selfie_path")    or "").strip()[:2000000]
     if not full_name or not id_number or not phone:
         return jsonify(error="Full name, ID number and phone are required."), 400
     existing = db_select("id_verifications", {"email": f"eq.{email}", "select": "id,status"})
