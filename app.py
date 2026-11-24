@@ -4824,8 +4824,9 @@ if PAYMENT_URL and not ss.get("push_subscribed"):
 </script></body></html>"""
     st.components.v1.html(_sw_html, height=0)
 
-# Enforce sign-in before opening any member or learning destination.
-if not signed_in() and ss.page not in ("home", "community", "account", "affiliate"):
+# Pages that handle their own sign-in gate — don't redirect away from them.
+_OPEN_PAGES = ("home", "community", "account", "affiliate", "jobs", "tasks", "earnings", "verify", "store")
+if not signed_in() and ss.page not in _OPEN_PAGES:
     ss.page, ss.track, ss.bundle = "home", None, None
 _sync_address()
 page = ss.page or "home"
