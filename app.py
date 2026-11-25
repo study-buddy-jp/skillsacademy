@@ -3720,126 +3720,53 @@ def id_verify_page():
         v_submit = st.form_submit_button("📤 Submit for verification", type="primary")
 
     # ── Live camera selfie (liveness check) — outside the form ────────
-    st.markdown("**📸 Selfie with liveness check**")
-    st.caption("We'll ask you to move your head in 4 directions to confirm you are present. Your photo will be captured automatically.")
+    st.markdown("**📸 Selfie / Liveness Check**")
+    st.info("👆 Before submitting: complete the liveness check below — turn your head Left, Right, Up, Down — then take the photo.")
 
+    # Liveness instruction panel (visual guide)
     _liveness_html = """
 <style>
-#lv-wrap{font-family:system-ui,sans-serif;max-width:360px;margin:0 auto;text-align:center;}
-#lv-cam-box{position:relative;width:100%;aspect-ratio:3/4;background:#000;border-radius:16px;overflow:hidden;margin-bottom:12px;}
-#lv-video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);}
-#lv-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;}
-#lv-oval{width:55%;height:72%;border:3px solid #3b82f6;border-radius:50%;box-shadow:0 0 0 2000px rgba(0,0,0,.35);}
-#lv-arrow{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:48px;line-height:1;transition:color .3s;}
-#lv-prompt{font-size:1rem;font-weight:800;color:#1e40af;margin-bottom:10px;min-height:1.4em;}
-#lv-steps{display:flex;gap:8px;justify-content:center;margin-bottom:12px;}
-.lv-dot{width:28px;height:28px;border-radius:50%;border:2px solid #3b82f6;display:flex;align-items:center;justify-content:center;font-size:14px;color:#3b82f6;font-weight:700;transition:all .3s;}
-.lv-dot.done{background:#059669;border-color:#059669;color:#fff;}
-#lv-btn{padding:10px 24px;background:#2563eb;color:#fff;border:none;border-radius:999px;font-size:.95rem;font-weight:700;cursor:pointer;width:100%;}
-#lv-btn:disabled{background:#94a3b8;cursor:not-allowed;}
-#lv-capture{display:none;}
-#lv-preview{max-width:100%;border-radius:12px;margin-top:8px;display:none;}
-#lv-status{font-size:.85rem;color:#64748b;margin-top:6px;}
+#lv-wrap{font-family:system-ui,sans-serif;max-width:380px;margin:0 auto;padding:8px;}
+#lv-steps{display:flex;gap:8px;justify-content:center;margin-bottom:10px;}
+.lv-step{flex:1;background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:10px;padding:8px 4px;text-align:center;font-size:13px;font-weight:600;color:#1e40af;}
+.lv-step .arrow{font-size:22px;display:block;margin-bottom:2px;}
+#lv-instr{background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:10px;padding:10px 14px;font-size:13.5px;color:#166534;text-align:center;margin-bottom:8px;}
 </style>
 <div id="lv-wrap">
-  <div id="lv-cam-box">
-    <video id="lv-video" autoplay playsinline muted></video>
-    <div id="lv-overlay">
-      <div id="lv-oval"></div>
-      <div id="lv-arrow"></div>
-    </div>
+  <div id="lv-instr">
+    📋 <strong>Liveness steps</strong>: Use the camera below — look at each direction for a moment, then take your photo.
   </div>
-  <div id="lv-prompt">Press Start to begin</div>
   <div id="lv-steps">
-    <div class="lv-dot" id="d0">←</div>
-    <div class="lv-dot" id="d1">→</div>
-    <div class="lv-dot" id="d2">↑</div>
-    <div class="lv-dot" id="d3">↓</div>
+    <div class="lv-step"><span class="arrow">⬅️</span>Turn LEFT</div>
+    <div class="lv-step"><span class="arrow">➡️</span>Turn RIGHT</div>
+    <div class="lv-step"><span class="arrow">⬆️</span>Look UP</div>
+    <div class="lv-step"><span class="arrow">⬇️</span>Look DOWN</div>
   </div>
-  <button id="lv-btn" onclick="lvStart()">📷 Start Camera</button>
-  <canvas id="lv-capture" width="640" height="853"></canvas>
-  <img id="lv-preview" alt="Your selfie"/>
-  <div id="lv-status"></div>
+  <div id="lv-instr" style="color:#1e40af;background:#eff6ff;border-color:#bfdbfe;">
+    After completing the steps above ↑ — use the camera widget below to take your selfie 👇
+  </div>
 </div>
-<script>
-const STEPS=[
-  {dir:'left',  label:'↖ Turn your head LEFT',  arrow:'⬅️'},
-  {dir:'right', label:'↗ Turn your head RIGHT', arrow:'➡️'},
-  {dir:'up',    label:'↑ Tilt your head UP',    arrow:'⬆️'},
-  {dir:'down',  label:'↓ Tilt your head DOWN',  arrow:'⬇️'},
-];
-let stream=null, stepIdx=0, stepTimer=null, done=false;
-const vid=document.getElementById('lv-video');
-const btn=document.getElementById('lv-btn');
-const prompt=document.getElementById('lv-prompt');
-const arrow=document.getElementById('lv-arrow');
-const statusEl=document.getElementById('lv-status');
-const preview=document.getElementById('lv-preview');
-const canvas=document.getElementById('lv-capture');
-const dots=[...document.querySelectorAll('.lv-dot')];
-
-async function lvStart(){
-  btn.disabled=true; btn.textContent='Starting…';
-  try{
-    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
-    vid.srcObject=stream;
-    await new Promise(r=>vid.addEventListener('loadedmetadata',r,{once:true}));
-    btn.style.display='none';
-    runStep(0);
-  }catch(e){
-    statusEl.textContent='Camera not available: '+e.message;
-    btn.disabled=false; btn.textContent='📷 Start Camera';
-  }
-}
-
-function runStep(i){
-  if(i>=STEPS.length){capture();return;}
-  stepIdx=i;
-  const s=STEPS[i];
-  prompt.textContent=s.label;
-  arrow.textContent=s.arrow;
-  statusEl.textContent='Hold still for 1.5 seconds…';
-  stepTimer=setTimeout(()=>{
-    dots[i].classList.add('done');
-    dots[i].textContent='✓';
-    statusEl.textContent='✅ Step '+(i+1)+' done!';
-    setTimeout(()=>runStep(i+1),500);
-  },1500);
-}
-
-function capture(){
-  prompt.textContent='📸 Perfect! Capturing your photo…';
-  arrow.textContent='';
-  setTimeout(()=>{
-    const ctx=canvas.getContext('2d');
-    canvas.width=vid.videoWidth||640;
-    canvas.height=vid.videoHeight||853;
-    ctx.save(); ctx.translate(canvas.width,0); ctx.scale(-1,1);
-    ctx.drawImage(vid,0,0,canvas.width,canvas.height);
-    ctx.restore();
-    const dataUrl=canvas.toDataURL('image/jpeg',0.85);
-    preview.src=dataUrl; preview.style.display='block';
-    prompt.textContent='✅ Selfie captured! You can now submit.';
-    statusEl.textContent='Looking good — fill the form above and press Submit.';
-    done=true;
-    if(stream) stream.getTracks().forEach(t=>t.stop());
-    // Send to parent Streamlit frame via postMessage
-    try{
-      const msg={type:'liveness_selfie',image:dataUrl};
-      window.parent.postMessage(JSON.stringify(msg),'*');
-    }catch(e){}
-  },400);
-}
-</script>
 """
-    st.components.v1.html(_liveness_html, height=580)
-    st.caption("ℹ️ Camera access is used only for the selfie and is not recorded or stored beyond your submission.")
+    st.components.v1.html(_liveness_html, height=170)
+
+    # Native Streamlit camera — reliable, works in all browsers, stores to session_state
+    v_selfie = st.camera_input("📸 Take your selfie (face the camera, then click the shutter)", key="ver_selfie_cam")
+    if v_selfie:
+        ss["ver_selfie_done"] = True
+        import base64 as _b64_cam
+        _cam_data = v_selfie.getvalue()
+        ss["ver_selfie_data"] = "data:image/jpeg;base64," + _b64_cam.b64encode(_cam_data).decode()
+        st.success("✅ Selfie captured! Now press **Submit for verification** above.")
+    elif not ss.get("ver_selfie_done"):
+        st.caption("ℹ️ Complete the liveness steps above, then take your photo here before submitting.")
 
     if v_submit:
         if not v_name.strip() or not v_idno.strip() or not v_phone.strip():
             st.error("Please fill in all required fields.")
         elif not v_front or not v_back:
             st.error("Please upload both sides of your National ID.")
+        elif not ss.get("ver_selfie_data"):
+            st.error("📸 Please complete the selfie check before submitting.")
         else:
             import base64 as _b64
             def _to_b64(f):
@@ -3854,9 +3781,11 @@ function capture(){
                 "role": role_map.get(v_role, "freelancer"),
                 "id_front_path": _to_b64(v_front),
                 "id_back_path":  _to_b64(v_back),
-                "selfie_path":   "camera_selfie",
+                "selfie_path":   ss.get("ver_selfie_data", ""),
             })
             if rcode == 200:
+                ss.pop("ver_selfie_data", None)
+                ss.pop("ver_selfie_done", None)
                 st.success("""✅ Verification submitted!
 
 Thank you — your details have been received.
