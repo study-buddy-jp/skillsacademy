@@ -1365,33 +1365,47 @@ def pay_card(email, b):
 @app.post("/pay/card/generic")
 @need_user
 def pay_card_generic(email, b):
-    """Paystack card payment for any amount/purpose (coins, listing fee, store product, tasks)."""
+    """Paystack card payment for any amount/purpose (coins, listing fee, store product, tasks).
+    Supports KES (Kenya) and USD (international). Pass currency='USD' + amount_usd for USD.
+    """
     if not PAYSTACK_SECRET:
         return jsonify(error="Card payments are not switched on yet."), 503
-    amount_kes = int(b.get("amount_kes") or 0)
     description = (b.get("description") or "Payment")[:120]
     purpose = (b.get("purpose") or "generic")[:60]
-    if amount_kes < 1:
-        return jsonify(error="Invalid amount."), 400
+    # Currency selection: USD for international, KES default
+    currency = (b.get("currency") or "KES").upper()
+    if currency not in ("KES", "USD"):
+        currency = "KES"
+    if currency == "USD":
+        amount_usd = float(b.get("amount_usd") or b.get("amount_kes", 0) / 130)
+        if amount_usd < 0.5:
+            return jsonify(error="Invalid amount."), 400
+        amount_cents = int(round(amount_usd * 100))
+    else:
+        amount_kes = int(b.get("amount_kes") or 0)
+        if amount_kes < 1:
+            return jsonify(error="Invalid amount."), 400
+        amount_cents = amount_kes * 100
     try:
         ref = "GN" + uid()[:16].upper()
         callback_url = f"{PUBLIC_URL}/paid"
         data = paystack_call("POST", "/transaction/initialize", {
-            "email": email, "amount": amount_kes * 100,  # Paystack uses kobo/cents
-            "currency": "KES", "reference": ref,
+            "email": email, "amount": amount_cents,
+            "currency": currency, "reference": ref,
             "callback_url": callback_url,
             "metadata": {"description": description, "purpose": purpose,
                          "extra": {k: v for k, v in b.items()
-                                   if k not in ("amount_kes", "description", "purpose")}},
+                                   if k not in ("amount_kes", "amount_usd", "description", "purpose", "currency")}},
         })
     except Exception:
         app.logger.exception("Could not start generic card payment")
         return jsonify(error="Could not reach the card service. Please try again."), 502
     if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
         return jsonify(error=f"Paystack: {data.get('message', str(data))}"), 502
+    _stored_amount = int(amount_usd * 130) if currency == "USD" else amount_kes
     db_insert("payments", {
-        "checkout_id": ref, "phone": "card-generic", "skill": purpose,
-        "amount": amount_kes, "status": "pending",
+        "checkout_id": ref, "phone": f"card-{currency.lower()}", "skill": purpose,
+        "amount": _stored_amount, "status": "pending",
         "created_ts": now(), "email": email
     })
     return jsonify(checkout_id=ref, url=data["data"]["authorization_url"])
