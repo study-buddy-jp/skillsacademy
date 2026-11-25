@@ -999,11 +999,26 @@ def pay_widget(label, kes, api_path, api_body, success_msg, key,
     # ── Card tab ──────────────────────────────────────────────────
     if _cmode:
         with _tabs[1]:
-            st.caption("Pay securely with Visa, Mastercard or any debit card via Paystack.")
-            if st.button(f"💳 {label} · KES {kes:,} via Card",
-                         key=f"pw_cd_{key}", type="primary", use_container_width=True):
-                _cbody = {**api_body, "currency": "KES", "amount_kes": kes,
-                          "description": label}
+            st.caption("Pay securely with Visa, Mastercard or any debit card — works worldwide.")
+            # Currency selector: KES for Kenya, USD for international
+            _USD_RATE = 130  # approximate KES per USD
+            _usd_equiv = round(kes / _USD_RATE, 2)
+            _cur_choice = st.radio(
+                "Currency",
+                ["🇰🇪 KES (Kenya)", f"🌍 USD (International) ≈ ${_usd_equiv}"],
+                key=f"pw_cur_{key}", horizontal=True,
+                label_visibility="collapsed",
+            )
+            _use_usd = "USD" in _cur_choice
+            _btn_label = (f"💳 {label} · ${_usd_equiv} USD via Card"
+                          if _use_usd else f"💳 {label} · KES {kes:,} via Card")
+            if st.button(_btn_label, key=f"pw_cd_{key}", type="primary", use_container_width=True):
+                if _use_usd:
+                    _cbody = {**api_body, "currency": "USD", "amount_usd": _usd_equiv,
+                              "amount_kes": kes, "description": label}
+                else:
+                    _cbody = {**api_body, "currency": "KES", "amount_kes": kes,
+                              "description": label}
                 _cc, _cd = api("POST", "/pay/card/generic", _cbody)
                 if _cc == 200:
                     st.link_button("➡️ Open secure payment page", _cd["url"], type="primary")
