@@ -2606,7 +2606,10 @@ def inline_signin(key_prefix="inline"):
             if st.form_submit_button("Sign in", type="primary", use_container_width=True):
                 code, d = api("POST", "/login", {"email": em, "password": pw})
                 if code == 200:
+                    _pre_page = ss.get("return_to") or ss.page
                     after_sign_in(d)
+                    ss.page = _pre_page
+                    st.rerun()
                 else:
                     st.error(d.get("error", "Wrong email or password."))
     with t2:
@@ -2628,6 +2631,7 @@ def inline_signin(key_prefix="inline"):
             pw3 = st.text_input("Repeat password", type="password", key=f"{key_prefix}_su_pw2")
             adult = st.checkbox("I confirm I am 18 or older", key=f"{key_prefix}_su_adult")
             if st.form_submit_button("Create account", type="primary", use_container_width=True):
+                _pre_page2 = ss.get("return_to") or ss.page
                 if not nm.strip() or not national_id.strip() or not phone.strip():
                     st.error("Please fill in all fields.")
                 elif pw2 != pw3:
@@ -2641,6 +2645,8 @@ def inline_signin(key_prefix="inline"):
                                                        "phone": phone, "goal": goal})
                     if code == 200:
                         after_sign_in(d)
+                        ss.page = _pre_page2
+                        st.rerun()
                     else:
                         st.error(d.get("error", "Could not create account."))
 
