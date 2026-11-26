@@ -2043,12 +2043,12 @@ def _old_home_page():
     # ── Nav bar ──────────────────────────────────────────────────────
     st.markdown("<style>"
                 ".st-key-hn1 button,.st-key-hn2 button,.st-key-hn3 button,"
-                ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button,.st-key-hn7 button{"
+                ".st-key-hn4 button,.st-key-hn5 button,.st-key-hn6 button,.st-key-hn7 button,.st-key-hn8 button{"
                 "padding:8px 2px!important;font-size:12px!important;font-weight:700!important;"
                 "border-radius:999px!important;border:2px solid #2563EB!important;"
                 "background:#fff!important;color:#2563EB!important;width:100%!important;}"
                 ".st-key-hn1 button p,.st-key-hn2 button p,.st-key-hn3 button p,"
-                ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p,.st-key-hn7 button p{"
+                ".st-key-hn4 button p,.st-key-hn5 button p,.st-key-hn6 button p,.st-key-hn7 button p,.st-key-hn8 button p{"
                 "font-size:12px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}"
                 "</style>", unsafe_allow_html=True)
     _is_adm = signed_in() and (ss.me or {}).get("is_admin")
@@ -2056,12 +2056,13 @@ def _old_home_page():
     if _r1[0].button("⌂ Home",     key="hn1", use_container_width=True): go("home")
     if _r1[1].button("◉ Learning", key="hn2", use_container_width=True): go("learning")
     if _r1[2].button("↗ Jobs",     key="hn3", use_container_width=True): go("jobs")
-    _r2 = st.columns(4 if _is_adm else 3)
+    _r2 = st.columns(5 if _is_adm else 4)
     if _r2[0].button("◇ Market",    key="hn4", use_container_width=True): go("affiliate")
     if _r2[1].button("💼 Tasks",    key="hn5", use_container_width=True): go("tasks")
     if _r2[2].button("💵 Earnings", key="hn6", use_container_width=True): go("earnings")
+    if _r2[3].button("🤖 ChatBot",  key="hn8", use_container_width=True): go("chatbot")
     if _is_adm:
-        if _r2[3].button("⚙️ Admin", key="hn7", use_container_width=True): go("admin")
+        if _r2[4].button("⚙️ Admin", key="hn7", use_container_width=True): go("admin")
 
     continue_button("continue_home")
 
