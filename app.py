@@ -774,7 +774,7 @@ if not ss.get("restored"):
         else:
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg") or _qp("page"), _qp("sk"), _qp("bd")
-    if _pg in ("home", "community", "skills", "learning", "store", "jobs", "account", "admin", "affiliate", "tasks", "earnings") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
+    if _pg in ("home", "community", "skills", "learning", "store", "jobs", "account", "admin", "affiliate", "tasks", "earnings", "chatbot") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
         if not ss.me and _pg not in ("home", "community", "account", "affiliate"):
             _pg = None
         if _pg:
@@ -4130,10 +4130,18 @@ def chatbot_page():
         "pro":     {"name": "Pro",     "kes": 3000, "usd": 23, "desc": "Unlimited chats"},
     }
 
-    # Load existing chatbot profile
-    _c, _d = api("GET", "/chatbot/mine", {})
-    _bot = _d.get("chatbot") if _c == 200 and _d.get("exists") else None
-    _stats_c, _stats_d = api("GET", "/chatbot/stats", {})
+    # Load existing chatbot profile — cache in session so form reruns don't wipe state
+    if ss.get("cb_bot_cache_user") != (ss.me or {}).get("id") or ss.get("cb_refresh"):
+        _c, _d = api("GET", "/chatbot/mine", {})
+        _bot = _d.get("chatbot") if _c == 200 and _d.get("exists") else None
+        _stats_c, _stats_d = api("GET", "/chatbot/stats", {})
+        ss.cb_bot = _bot
+        ss.cb_stats = (_stats_c, _stats_d)
+        ss.cb_bot_cache_user = (ss.me or {}).get("id")
+        ss.cb_refresh = False
+    else:
+        _bot = ss.get("cb_bot")
+        _stats_c, _stats_d = ss.get("cb_stats", (0, {}))
 
     # ── Subscription status ──────────────────────────────────────────
     import datetime as _dt
@@ -4318,6 +4326,7 @@ function stopRec(){
                     "language": _lang,
                 })
                 if _rc == 200:
+                    ss.cb_refresh = True
                     st.success(f"✅ Chatbot is live! Share this link: {_rd.get('chat_url','')}")
                     st.rerun()
                 else:
