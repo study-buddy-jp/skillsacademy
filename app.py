@@ -2421,8 +2421,9 @@ def library_downloads():
 def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
+    _return = ss.get("return_to") or ss.get("page") or "home"
     ss.return_to = None
-    ss.page = "home"
+    ss.page = _return if _return not in ("account",) else "home"
     # Persist token in localStorage + 30-day cookie so user stays logged in
     _tok = ss.token or ""
     st.components.v1.html(f"""<script>
@@ -4103,6 +4104,7 @@ def tasks_page():
 def chatbot_page():
     nav_bar("chatbot")
     if not signed_in():
+        ss.return_to = "chatbot"
         st.markdown("## 🤖 Business ChatBot")
         st.info("Sign in to set up your business chatbot.")
         inline_signin("chatbot_top")
@@ -4123,56 +4125,60 @@ def chatbot_page():
     _bot = _d.get("chatbot") if _c == 200 and _d.get("exists") else None
     _stats_c, _stats_d = api("GET", "/chatbot/stats", {})
 
-    # ── Subscription gate ────────────────────────────────────────────
-    _subscribed = _bot and _bot.get("active") and _bot.get("plan_expires","") >= (
-        __import__("datetime").date.today().isoformat() if _bot else "")
+    # ── Subscription status ──────────────────────────────────────────
+    import datetime as _dt
+    _today = _dt.date.today().isoformat()
+    _expires = (_bot or {}).get("plan_expires", "")
+    _subscribed = bool(_expires and _expires >= _today)
 
-    if not _bot:
-        # Show pricing before setup
-        st.markdown("### 💳 Choose a plan to get started")
-        _pc1, _pc2, _pc3 = st.columns(3)
-        for _col, (_pk, _pv) in zip([_pc1,_pc2,_pc3], _PLANS.items()):
-            _col.markdown(f"""
-<div style="border:2px solid #2563eb;border-radius:12px;padding:14px;text-align:center;">
-<div style="font-weight:800;font-size:1rem;color:#1e40af;">{_pv['name']}</div>
-<div style="font-size:1.4rem;font-weight:900;color:#2563eb;">KES {_pv['kes']:,}</div>
-<div style="font-size:.75rem;color:#64748b;">/month</div>
-<div style="font-size:.8rem;color:#475569;margin-top:6px;">{_pv['desc']}</div>
-</div>""", unsafe_allow_html=True)
-        st.markdown("---")
-        _chosen_plan = st.radio("Select your plan", list(_PLANS.keys()),
+    # Show subscription prompt only if bot exists but subscription expired
+    if _bot and not _subscribed and _expires:
+        st.warning(f"⚠️ Your subscription expired on **{_expires}**. Your chatbot is paused. Renew below to reactivate.")
+        _chosen_plan = st.radio("Select a plan to renew", list(_PLANS.keys()),
                                 format_func=lambda k: f"{_PLANS[k]['name']} — KES {_PLANS[k]['kes']:,}/month ({_PLANS[k]['desc']})",
-                                horizontal=True, key="cb_plan")
+                                horizontal=True, key="cb_renew")
         _chosen = _PLANS[_chosen_plan]
         pay_widget(
-            label=f"Subscribe — {_chosen['name']} plan",
+            label=f"Renew — {_chosen['name']} plan",
             kes=_chosen["kes"],
             api_path="/chatbot/subscribe",
             api_body={"plan": _chosen_plan},
-            success_msg="✅ Payment received! Now set up your chatbot below.",
-            key=f"cb_pay_{_chosen_plan}",
-            on_success=lambda: ss.update({"cb_paid": True}),
+            success_msg="✅ Renewed! Your chatbot is active again.",
+            key=f"cb_renew_{_chosen_plan}",
         )
-        if not ss.get("cb_paid"):
-            st.markdown("---")
-
-    elif _bot and not _bot.get("plan_expires"):
-        # Existing bot but no expiry tracked — legacy, allow through
-        pass
+        st.markdown("---")
 
     # ── Stats banner if already set up ──────────────────────────────
     if _bot:
         _chat_url = _bot.get("chat_url", "")
-        st.success(f"✅ Your chatbot is **live**! Share this link with customers:")
+        _status_label = "🟢 Active" if _subscribed or not _expires else "🔴 Paused"
+        st.success(f"✅ Your chatbot is live! Share this link with customers:")
         st.code(_chat_url, language=None)
         _col1, _col2, _col3 = st.columns(3)
         _col1.metric("Total chats", _stats_d.get("total", 0) if _stats_c == 200 else "—")
         _col2.metric("Chats today", _stats_d.get("today", 0) if _stats_c == 200 else "—")
-        _col3.metric("Status", "🟢 Active")
+        _col3.metric("Status", _status_label)
         st.markdown("---")
         st.markdown("**Share your chat link:**")
         _wa_msg = f"Chat with us anytime 👉 {_chat_url}"
         st.link_button("📱 Share on WhatsApp", f"https://wa.me/?text={_wa_msg.replace(' ', '%20')}", use_container_width=True)
+
+        # Soft payment prompt — shown after setup, not before
+        if not _subscribed and not _expires:
+            st.markdown("---")
+            st.info("🎉 Your chatbot is set up! **Activate a plan** to keep it running after your free trial ends.")
+            _chosen_plan = st.radio("Choose a plan", list(_PLANS.keys()),
+                                    format_func=lambda k: f"{_PLANS[k]['name']} — KES {_PLANS[k]['kes']:,}/month ({_PLANS[k]['desc']})",
+                                    horizontal=True, key="cb_plan")
+            _chosen = _PLANS[_chosen_plan]
+            pay_widget(
+                label=f"Activate — {_chosen['name']} plan",
+                kes=_chosen["kes"],
+                api_path="/chatbot/subscribe",
+                api_body={"plan": _chosen_plan},
+                success_msg="✅ Plan activated! Your chatbot will run for 30 days.",
+                key=f"cb_pay_{_chosen_plan}",
+            )
         st.markdown("---")
 
     # ── Voice-to-setup component ─────────────────────────────────────
