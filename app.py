@@ -2421,9 +2421,18 @@ def library_downloads():
 def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
-    _return = ss.get("return_to") or ss.get("page") or "home"
+    _rt = ss.get("return_to")
+    # return_to can be a string (page name) or tuple (page, track, bundle) from go_account()
+    if isinstance(_rt, str) and _rt not in ("account", ""):
+        _return = _rt
+    elif isinstance(_rt, tuple) and _rt[0] not in ("account", None):
+        _return = _rt[0]
+    else:
+        _return = ss.get("page") or "home"
+    if _return in ("account",):
+        _return = "home"
     ss.return_to = None
-    ss.page = _return if _return not in ("account",) else "home"
+    ss.page = _return
     # Persist token in localStorage + 30-day cookie so user stays logged in
     _tok = ss.token or ""
     st.components.v1.html(f"""<script>
@@ -2606,10 +2615,7 @@ def inline_signin(key_prefix="inline"):
             if st.form_submit_button("Sign in", type="primary", use_container_width=True):
                 code, d = api("POST", "/login", {"email": em, "password": pw})
                 if code == 200:
-                    _pre_page = ss.get("return_to") or ss.page
                     after_sign_in(d)
-                    ss.page = _pre_page
-                    st.rerun()
                 else:
                     st.error(d.get("error", "Wrong email or password."))
     with t2:
@@ -2631,7 +2637,6 @@ def inline_signin(key_prefix="inline"):
             pw3 = st.text_input("Repeat password", type="password", key=f"{key_prefix}_su_pw2")
             adult = st.checkbox("I confirm I am 18 or older", key=f"{key_prefix}_su_adult")
             if st.form_submit_button("Create account", type="primary", use_container_width=True):
-                _pre_page2 = ss.get("return_to") or ss.page
                 if not nm.strip() or not national_id.strip() or not phone.strip():
                     st.error("Please fill in all fields.")
                 elif pw2 != pw3:
@@ -2645,8 +2650,6 @@ def inline_signin(key_prefix="inline"):
                                                        "phone": phone, "goal": goal})
                     if code == 200:
                         after_sign_in(d)
-                        ss.page = _pre_page2
-                        st.rerun()
                     else:
                         st.error(d.get("error", "Could not create account."))
 
@@ -4111,6 +4114,7 @@ def chatbot_page():
     nav_bar("chatbot")
     if not signed_in():
         ss.return_to = "chatbot"
+        ss.page = "chatbot"
         st.markdown("## 🤖 Business ChatBot")
         st.info("Sign in to set up your business chatbot.")
         inline_signin("chatbot_top")
