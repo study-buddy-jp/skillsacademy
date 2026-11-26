@@ -4267,41 +4267,39 @@ function stopRec(){
     # ── Setup / Update form ──────────────────────────────────────────
     with st.expander("⚙️ " + ("Update chatbot settings" if _bot else "Set up your chatbot"), expanded=not _bot):
         st.caption("💡 Tip: Use the voice button above to speak your details, then copy them into the boxes below.")
+        with st.form("cb_setup_form"):
+            # Step-by-step with big icons
+            st.markdown("#### 1️⃣ What is your business called?")
+            _bname = st.text_input("Business name", value=_bot.get("business_name","") if _bot else "",
+                                   placeholder="e.g. Mama Mboga Groceries",
+                                   label_visibility="collapsed")
 
-        # Step-by-step with big icons
-        st.markdown("#### 1️⃣ What is your business called?")
-        _bname = st.text_input("Business name", value=_bot.get("business_name","") if _bot else "",
-                               placeholder="e.g. Mama Mboga Groceries",
-                               label_visibility="collapsed")
+            st.markdown("#### 2️⃣ What do you sell?")
+            st.caption("List your products or services and their prices. One per line is fine.")
+            _prods = st.text_area("Products", value=_bot.get("products","") if _bot else "",
+                                  placeholder="Tomatoes - KES 50\nSpinach - KES 30\nOnions - KES 40\nDelivery available",
+                                  height=120, label_visibility="collapsed")
 
-        st.markdown("#### 2️⃣ What do you sell?")
-        st.caption("List your products or services and their prices. One per line is fine.")
-        _prods = st.text_area("Products", value=_bot.get("products","") if _bot else "",
-                              placeholder="Tomatoes - KES 50\nSpinach - KES 30\nOnions - KES 40\nDelivery available",
-                              height=120, label_visibility="collapsed")
+            st.markdown("#### 3️⃣ What are your working hours?")
+            _hours = st.text_input("Hours", value=_bot.get("hours","") if _bot else "",
+                                   placeholder="e.g. Every day 7am to 8pm",
+                                   label_visibility="collapsed")
 
-        st.markdown("#### 3️⃣ What are your working hours?")
-        _hours = st.text_input("Hours", value=_bot.get("hours","") if _bot else "",
-                               placeholder="e.g. Every day 7am to 8pm",
-                               label_visibility="collapsed")
+            st.markdown("#### 4️⃣ Your phone number (for customers)")
+            _contact = st.text_input("Phone", value=_bot.get("contact","") if _bot else "",
+                                     placeholder="e.g. 0712 345 678",
+                                     label_visibility="collapsed")
 
-        st.markdown("#### 4️⃣ Your phone number (for customers)")
-        _contact = st.text_input("Phone", value=_bot.get("contact","") if _bot else "",
-                                 placeholder="e.g. 0712 345 678",
+            st.markdown("#### 5️⃣ Which language should the bot reply in?")
+            _lang = st.selectbox("Language",
+                                 ["English", "Swahili", "English & Swahili", "French", "Arabic"],
+                                 index=["English","Swahili","English & Swahili","French","Arabic"].index(
+                                     _bot.get("language","English")) if _bot else 0,
                                  label_visibility="collapsed")
 
-        st.markdown("#### 5️⃣ Which language should the bot reply in?")
-        _lang = st.selectbox("Language",
-                             ["English", "Swahili", "English & Swahili", "French", "Arabic"],
-                             index=["English","Swahili","English & Swahili","French","Arabic"].index(
-                                 _bot.get("language","English")) if _bot else 0,
-                             label_visibility="collapsed")
-
-        _desc = _prods  # use products as description too
-
-        st.markdown("---")
-        _submitted = st.button("🚀 " + ("Update my chatbot" if _bot else "Launch my chatbot"),
-                               type="primary", use_container_width=True, key="cb_launch")
+            st.markdown("---")
+            _submitted = st.form_submit_button("🚀 " + ("Update my chatbot" if _bot else "Launch my chatbot"),
+                                   type="primary", use_container_width=True)
 
         if _submitted:
             if not _bname.strip():
