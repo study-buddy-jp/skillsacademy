@@ -712,8 +712,8 @@ def api(method, path, payload=None):
                              headers={"X-App-Token": APP_TOKEN}, timeout=90)
         code = r.status_code
         data = r.json() if r.content else {}
-    except Exception:
-        return 0, {"error": "Could not reach the service. Please try again in a moment."}
+    except Exception as _api_err:
+        return 0, {"error": f"Could not reach the service ({type(_api_err).__name__}: {_api_err}). Check your internet or try again."}
     if code == 401 and data.get("signed_out"):
         ss.token, ss.me = None, None
     return code, data
@@ -4128,40 +4128,136 @@ def chatbot_page():
         st.link_button("📱 Share on WhatsApp", f"https://wa.me/?text={_wa_msg.replace(' ', '%20')}", use_container_width=True)
         st.markdown("---")
 
+    # ── Voice-to-setup component ─────────────────────────────────────
+    _voice_html = """
+<style>
+#vw{font-family:system-ui,sans-serif;max-width:420px;margin:0 auto;padding:8px;}
+#vw-title{font-size:1rem;font-weight:800;color:#1e40af;margin-bottom:10px;text-align:center;}
+#vw-btn{width:100%;padding:14px;background:#2563eb;color:#fff;border:none;border-radius:14px;
+  font-size:1rem;font-weight:700;cursor:pointer;margin-bottom:8px;display:flex;align-items:center;justify-content:center;gap:8px;}
+#vw-btn.recording{background:#dc2626;animation:pulse 1s infinite;}
+#vw-btn:disabled{background:#94a3b8;cursor:not-allowed;}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:.7;}}
+#vw-status{text-align:center;font-size:.85rem;color:#64748b;min-height:1.4em;margin-bottom:6px;}
+#vw-transcript{background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px;padding:10px 12px;
+  font-size:.88rem;color:#334155;min-height:48px;margin-bottom:8px;white-space:pre-wrap;display:none;}
+#vw-langs{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-bottom:10px;}
+.vw-lang{padding:5px 12px;border-radius:999px;border:1.5px solid #bfdbfe;background:#eff6ff;
+  color:#1e40af;font-size:.8rem;font-weight:600;cursor:pointer;}
+.vw-lang.active{background:#2563eb;color:#fff;border-color:#2563eb;}
+</style>
+<div id="vw">
+  <div id="vw-title">🎤 Speak your business info</div>
+  <div id="vw-langs">
+    <div class="vw-lang active" onclick="setLang('en-US',this)">🇬🇧 English</div>
+    <div class="vw-lang" onclick="setLang('sw-KE',this)">🇰🇪 Swahili</div>
+    <div class="vw-lang" onclick="setLang('fr-FR',this)">🇫🇷 French</div>
+  </div>
+  <button id="vw-btn" onclick="toggleRec()">🎤 Hold to speak</button>
+  <div id="vw-status">Press the button and speak your business details</div>
+  <div id="vw-transcript"></div>
+</div>
+<script>
+let recog=null, recording=false, transcript='', lang='en-US';
+const btn=document.getElementById('vw-btn');
+const status=document.getElementById('vw-status');
+const tbox=document.getElementById('vw-transcript');
+function setLang(l,el){
+  lang=l;
+  document.querySelectorAll('.vw-lang').forEach(e=>e.classList.remove('active'));
+  el.classList.add('active');
+}
+function toggleRec(){
+  if(recording){stopRec();return;}
+  if(!('webkitSpeechRecognition' in window||'SpeechRecognition' in window)){
+    status.textContent='Voice not supported on this browser. Please type below.';return;
+  }
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  recog=new SR();
+  recog.lang=lang; recog.continuous=true; recog.interimResults=true;
+  recog.onstart=()=>{recording=true;btn.classList.add('recording');btn.textContent='🔴 Recording… tap to stop';status.textContent='Listening… speak slowly and clearly';};
+  recog.onresult=e=>{
+    let t='';
+    for(let i=0;i<e.results.length;i++) t+=e.results[i][0].transcript+' ';
+    transcript=t.trim();
+    tbox.style.display='block'; tbox.textContent=transcript;
+  };
+  recog.onerror=e=>{status.textContent='Error: '+e.error+'. Try again.';stopRec();};
+  recog.onend=()=>{if(recording)stopRec();};
+  recog.start();
+}
+function stopRec(){
+  recording=false;
+  if(recog)recog.stop();
+  btn.classList.remove('recording');btn.textContent='🎤 Hold to speak';
+  if(transcript){
+    status.textContent='✅ Got it! Scroll down and click "Fill from voice" to use this.';
+    window.parent.postMessage(JSON.stringify({type:'voice_input',text:transcript}),'*');
+  } else {
+    status.textContent='Nothing recorded. Try again.';
+  }
+}
+</script>
+"""
+    st.components.v1.html(_voice_html, height=260)
+
     # ── Setup / Update form ──────────────────────────────────────────
     with st.expander("⚙️ " + ("Update chatbot settings" if _bot else "Set up your chatbot"), expanded=not _bot):
-        with st.form("chatbot_setup"):
-            _bname = st.text_input("Business name *", value=_bot.get("business_name","") if _bot else "")
-            _desc  = st.text_area("What does your business do?",
-                                  value=_bot.get("description","") if _bot else "",
-                                  placeholder="e.g. We sell fresh vegetables and groceries in Nairobi…", height=90)
-            _prods = st.text_area("Products / Services & Prices",
-                                  value=_bot.get("products","") if _bot else "",
-                                  placeholder="e.g. Tomatoes KES 50/kg, Spinach KES 30, Delivery available…", height=110)
-            _hours = st.text_input("Working hours", value=_bot.get("hours","") if _bot else "",
-                                   placeholder="e.g. Mon–Sat 7am–8pm, Sunday 9am–5pm")
-            _contact = st.text_input("Contact info (shown when bot can't answer)",
-                                     value=_bot.get("contact","") if _bot else "",
-                                     placeholder="e.g. 0712 345 678 or info@mybusiness.com")
-            _lang = st.selectbox("Reply language", ["English", "Swahili", "English & Swahili", "French", "Arabic"],
-                                 index=["English","Swahili","English & Swahili","French","Arabic"].index(
-                                     _bot.get("language","English")) if _bot else 0)
-            _submitted = st.form_submit_button("🚀 " + ("Update" if _bot else "Launch my chatbot"), type="primary")
+        st.caption("💡 Tip: Use the voice button above to speak your details, then copy them into the boxes below.")
+
+        # Step-by-step with big icons
+        st.markdown("#### 1️⃣ What is your business called?")
+        _bname = st.text_input("Business name", value=_bot.get("business_name","") if _bot else "",
+                               placeholder="e.g. Mama Mboga Groceries",
+                               label_visibility="collapsed")
+
+        st.markdown("#### 2️⃣ What do you sell?")
+        st.caption("List your products or services and their prices. One per line is fine.")
+        _prods = st.text_area("Products", value=_bot.get("products","") if _bot else "",
+                              placeholder="Tomatoes - KES 50\nSpinach - KES 30\nOnions - KES 40\nDelivery available",
+                              height=120, label_visibility="collapsed")
+
+        st.markdown("#### 3️⃣ What are your working hours?")
+        _hours = st.text_input("Hours", value=_bot.get("hours","") if _bot else "",
+                               placeholder="e.g. Every day 7am to 8pm",
+                               label_visibility="collapsed")
+
+        st.markdown("#### 4️⃣ Your phone number (for customers)")
+        _contact = st.text_input("Phone", value=_bot.get("contact","") if _bot else "",
+                                 placeholder="e.g. 0712 345 678",
+                                 label_visibility="collapsed")
+
+        st.markdown("#### 5️⃣ Which language should the bot reply in?")
+        _lang = st.selectbox("Language",
+                             ["English", "Swahili", "English & Swahili", "French", "Arabic"],
+                             index=["English","Swahili","English & Swahili","French","Arabic"].index(
+                                 _bot.get("language","English")) if _bot else 0,
+                             label_visibility="collapsed")
+
+        _desc = _prods  # use products as description too
+
+        st.markdown("---")
+        _submitted = st.button("🚀 " + ("Update my chatbot" if _bot else "Launch my chatbot"),
+                               type="primary", use_container_width=True, key="cb_launch")
 
         if _submitted:
             if not _bname.strip():
-                st.error("Please enter your business name.")
+                st.error("❌ Please enter your business name.")
+            elif not _prods.strip():
+                st.error("❌ Please list at least one product or service.")
+            elif not _contact.strip():
+                st.error("❌ Please add your phone number so customers can reach you.")
             else:
                 _rc, _rd = api("POST", "/chatbot/register", {
                     "business_name": _bname.strip(),
-                    "description": _desc.strip(),
+                    "description": _prods.strip(),
                     "products": _prods.strip(),
                     "hours": _hours.strip(),
                     "contact": _contact.strip(),
                     "language": _lang,
                 })
                 if _rc == 200:
-                    st.success(f"✅ Chatbot live! Share: {_rd.get('chat_url','')}")
+                    st.success(f"✅ Chatbot is live! Share this link: {_rd.get('chat_url','')}")
                     st.rerun()
                 else:
                     st.error(_rd.get("error", "Could not save. Try again."))
@@ -4170,13 +4266,11 @@ def chatbot_page():
     if not _bot:
         st.markdown("---")
         st.markdown("### How it works")
-        st.markdown("""
-1. **Fill the form above** — your business name, products, hours
-2. **Get your chat link** — like `yourapp.com/chat/your-business`
-3. **Share the link** — WhatsApp status, Facebook, printed card, anywhere
-4. **Customers chat** — your AI replies instantly, 24/7
-5. **You relax** — check the conversation history anytime here
-        """)
+        _c1, _c2 = st.columns(2)
+        _c1.markdown("**1️⃣ Speak or type** your business info above")
+        _c2.markdown("**2️⃣ Get your link** — share it anywhere")
+        _c1.markdown("**3️⃣ Customers chat** — AI replies 24/7")
+        _c2.markdown("**4️⃣ You relax** — check chats anytime here")
 
 
 # ═══════════════════════════════════════════════════════════════════
