@@ -711,7 +711,10 @@ def api(method, path, payload=None):
         r = requests.request(method, f"{PAYMENT_URL}{path}", json=body if method == "POST" else None,
                              headers={"X-App-Token": APP_TOKEN}, timeout=90)
         code = r.status_code
-        data = r.json() if r.content else {}
+        try:
+            data = r.json() if r.content else {}
+        except Exception:
+            data = {"error": f"Backend returned an unexpected response (HTTP {code}). The service may be starting up — wait 30 seconds and try again."}
     except Exception as _api_err:
         return 0, {"error": f"Could not reach the service ({type(_api_err).__name__}: {_api_err}). Check your internet or try again."}
     if code == 401 and data.get("signed_out"):
@@ -4108,10 +4111,54 @@ def chatbot_page():
     st.markdown("## 🤖 Business ChatBot")
     st.caption("Give your business a 24/7 AI assistant. Customers chat on your link — no website needed.")
 
+    # ── Pricing plans ────────────────────────────────────────────────
+    _PLANS = {
+        "starter": {"name": "Starter", "kes": 500,  "usd": 4,  "desc": "Up to 100 chats/month"},
+        "growth":  {"name": "Growth",  "kes": 1500, "usd": 12, "desc": "Up to 500 chats/month"},
+        "pro":     {"name": "Pro",     "kes": 3000, "usd": 23, "desc": "Unlimited chats"},
+    }
+
     # Load existing chatbot profile
     _c, _d = api("GET", "/chatbot/mine", {})
     _bot = _d.get("chatbot") if _c == 200 and _d.get("exists") else None
     _stats_c, _stats_d = api("GET", "/chatbot/stats", {})
+
+    # ── Subscription gate ────────────────────────────────────────────
+    _subscribed = _bot and _bot.get("active") and _bot.get("plan_expires","") >= (
+        __import__("datetime").date.today().isoformat() if _bot else "")
+
+    if not _bot:
+        # Show pricing before setup
+        st.markdown("### 💳 Choose a plan to get started")
+        _pc1, _pc2, _pc3 = st.columns(3)
+        for _col, (_pk, _pv) in zip([_pc1,_pc2,_pc3], _PLANS.items()):
+            _col.markdown(f"""
+<div style="border:2px solid #2563eb;border-radius:12px;padding:14px;text-align:center;">
+<div style="font-weight:800;font-size:1rem;color:#1e40af;">{_pv['name']}</div>
+<div style="font-size:1.4rem;font-weight:900;color:#2563eb;">KES {_pv['kes']:,}</div>
+<div style="font-size:.75rem;color:#64748b;">/month</div>
+<div style="font-size:.8rem;color:#475569;margin-top:6px;">{_pv['desc']}</div>
+</div>""", unsafe_allow_html=True)
+        st.markdown("---")
+        _chosen_plan = st.radio("Select your plan", list(_PLANS.keys()),
+                                format_func=lambda k: f"{_PLANS[k]['name']} — KES {_PLANS[k]['kes']:,}/month ({_PLANS[k]['desc']})",
+                                horizontal=True, key="cb_plan")
+        _chosen = _PLANS[_chosen_plan]
+        pay_widget(
+            label=f"Subscribe — {_chosen['name']} plan",
+            kes=_chosen["kes"],
+            api_path="/chatbot/subscribe",
+            api_body={"plan": _chosen_plan},
+            success_msg="✅ Payment received! Now set up your chatbot below.",
+            key=f"cb_pay_{_chosen_plan}",
+            on_success=lambda: ss.update({"cb_paid": True}),
+        )
+        if not ss.get("cb_paid"):
+            st.markdown("---")
+
+    elif _bot and not _bot.get("plan_expires"):
+        # Existing bot but no expiry tracked — legacy, allow through
+        pass
 
     # ── Stats banner if already set up ──────────────────────────────
     if _bot:
