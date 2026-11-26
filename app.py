@@ -1961,12 +1961,13 @@ def nav_bar(current=""):
     if r1[1].button("◉ Learning", key="gnav2", use_container_width=True): go("learning")
     if r1[2].button("↗ Jobs",     key="gnav3", use_container_width=True): go("jobs")
     # Row 2
-    r2 = st.columns(4 if is_adm else 3)
+    r2 = st.columns(5 if is_adm else 4)
     if r2[0].button("◇ Market",    key="gnav4", use_container_width=True): go("affiliate")
     if r2[1].button("💼 Tasks",    key="gnav5", use_container_width=True): go("tasks")
     if r2[2].button("💵 Earnings", key="gnav6", use_container_width=True): go("earnings")
+    if r2[3].button("🤖 ChatBot",  key="gnav8", use_container_width=True): go("chatbot")
     if is_adm:
-        if r2[3].button("⚙️ Admin", key="gnav7", use_container_width=True): go("admin")
+        if r2[4].button("⚙️ Admin", key="gnav7", use_container_width=True): go("admin")
     st.divider()
 
 def home_page():
@@ -4092,6 +4093,92 @@ def tasks_page():
 
 
 # ═══════════════════════════════════════════════════════════════════
+#  CHATBOT-AS-A-SERVICE PAGE
+# ═══════════════════════════════════════════════════════════════════
+
+def chatbot_page():
+    nav_bar("chatbot")
+    if not signed_in():
+        st.markdown("## 🤖 Business ChatBot")
+        st.info("Sign in to set up your business chatbot.")
+        inline_signin("chatbot_top")
+        return
+
+    st.markdown("## 🤖 Business ChatBot")
+    st.caption("Give your business a 24/7 AI assistant. Customers chat on your link — no website needed.")
+
+    # Load existing chatbot profile
+    _c, _d = api("GET", "/chatbot/mine", {})
+    _bot = _d.get("chatbot") if _c == 200 and _d.get("exists") else None
+    _stats_c, _stats_d = api("GET", "/chatbot/stats", {})
+
+    # ── Stats banner if already set up ──────────────────────────────
+    if _bot:
+        _chat_url = _bot.get("chat_url", "")
+        st.success(f"✅ Your chatbot is **live**! Share this link with customers:")
+        st.code(_chat_url, language=None)
+        _col1, _col2, _col3 = st.columns(3)
+        _col1.metric("Total chats", _stats_d.get("total", 0) if _stats_c == 200 else "—")
+        _col2.metric("Chats today", _stats_d.get("today", 0) if _stats_c == 200 else "—")
+        _col3.metric("Status", "🟢 Active")
+        st.markdown("---")
+        st.markdown("**Share your chat link:**")
+        _wa_msg = f"Chat with us anytime 👉 {_chat_url}"
+        st.link_button("📱 Share on WhatsApp", f"https://wa.me/?text={_wa_msg.replace(' ', '%20')}", use_container_width=True)
+        st.markdown("---")
+
+    # ── Setup / Update form ──────────────────────────────────────────
+    with st.expander("⚙️ " + ("Update chatbot settings" if _bot else "Set up your chatbot"), expanded=not _bot):
+        with st.form("chatbot_setup"):
+            _bname = st.text_input("Business name *", value=_bot.get("business_name","") if _bot else "")
+            _desc  = st.text_area("What does your business do?",
+                                  value=_bot.get("description","") if _bot else "",
+                                  placeholder="e.g. We sell fresh vegetables and groceries in Nairobi…", height=90)
+            _prods = st.text_area("Products / Services & Prices",
+                                  value=_bot.get("products","") if _bot else "",
+                                  placeholder="e.g. Tomatoes KES 50/kg, Spinach KES 30, Delivery available…", height=110)
+            _hours = st.text_input("Working hours", value=_bot.get("hours","") if _bot else "",
+                                   placeholder="e.g. Mon–Sat 7am–8pm, Sunday 9am–5pm")
+            _contact = st.text_input("Contact info (shown when bot can't answer)",
+                                     value=_bot.get("contact","") if _bot else "",
+                                     placeholder="e.g. 0712 345 678 or info@mybusiness.com")
+            _lang = st.selectbox("Reply language", ["English", "Swahili", "English & Swahili", "French", "Arabic"],
+                                 index=["English","Swahili","English & Swahili","French","Arabic"].index(
+                                     _bot.get("language","English")) if _bot else 0)
+            _submitted = st.form_submit_button("🚀 " + ("Update" if _bot else "Launch my chatbot"), type="primary")
+
+        if _submitted:
+            if not _bname.strip():
+                st.error("Please enter your business name.")
+            else:
+                _rc, _rd = api("POST", "/chatbot/register", {
+                    "business_name": _bname.strip(),
+                    "description": _desc.strip(),
+                    "products": _prods.strip(),
+                    "hours": _hours.strip(),
+                    "contact": _contact.strip(),
+                    "language": _lang,
+                })
+                if _rc == 200:
+                    st.success(f"✅ Chatbot live! Share: {_rd.get('chat_url','')}")
+                    st.rerun()
+                else:
+                    st.error(_rd.get("error", "Could not save. Try again."))
+
+    # ── How it works ─────────────────────────────────────────────────
+    if not _bot:
+        st.markdown("---")
+        st.markdown("### How it works")
+        st.markdown("""
+1. **Fill the form above** — your business name, products, hours
+2. **Get your chat link** — like `yourapp.com/chat/your-business`
+3. **Share the link** — WhatsApp status, Facebook, printed card, anywhere
+4. **Customers chat** — your AI replies instantly, 24/7
+5. **You relax** — check the conversation history anytime here
+        """)
+
+
+# ═══════════════════════════════════════════════════════════════════
 #  PROMOTER EARNINGS DASHBOARD  (?ref=USERNAME tracking)
 # ═══════════════════════════════════════════════════════════════════
 
@@ -4858,7 +4945,7 @@ if PAYMENT_URL and not ss.get("push_subscribed"):
     st.components.v1.html(_sw_html, height=0)
 
 # Pages that handle their own sign-in gate — don't redirect away from them.
-_OPEN_PAGES = ("home", "community", "account", "affiliate", "jobs", "tasks", "earnings", "verify", "store", "learning")
+_OPEN_PAGES = ("home", "community", "account", "affiliate", "jobs", "tasks", "earnings", "verify", "store", "learning", "chatbot")
 if not signed_in() and ss.page not in _OPEN_PAGES:
     ss.page, ss.track, ss.bundle = "home", None, None
 _sync_address()
@@ -4908,5 +4995,7 @@ elif page == "account":
     account_page()
 elif page == "admin":
     admin_page()
+elif page == "chatbot":
+    chatbot_page()
 else:
     home_page()
