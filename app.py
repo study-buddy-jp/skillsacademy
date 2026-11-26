@@ -1941,17 +1941,17 @@ def nav_bar(current=""):
     # Map current page to which gnav key is active
     _active_map = {"home":"gnav1","learning":"gnav2","skills":"gnav2","my_learning":"gnav2",
                    "jobs":"gnav3","affiliate":"gnav4","store":"gnav4",
-                   "tasks":"gnav5","earnings":"gnav6","admin":"gnav7","verify":"gnav7","account":"gnav7"}
+                   "tasks":"gnav5","earnings":"gnav6","chatbot":"gnav8","admin":"gnav7","verify":"gnav7","account":"gnav7"}
     _active = _active_map.get(current, "")
     _active_css = f".st-key-{_active} button{{background:#2563EB!important;color:#fff!important;}}" if _active else ""
     st.markdown(f"""<style>
     .st-key-gnav1 button,.st-key-gnav2 button,.st-key-gnav3 button,
-    .st-key-gnav4 button,.st-key-gnav5 button,.st-key-gnav6 button,.st-key-gnav7 button{{
+    .st-key-gnav4 button,.st-key-gnav5 button,.st-key-gnav6 button,.st-key-gnav7 button,.st-key-gnav8 button{{
       padding:8px 2px!important;font-size:12px!important;font-weight:700!important;
       border-radius:999px!important;border:2px solid #2563EB!important;
       background:#fff!important;color:#2563EB!important;width:100%!important;}}
     .st-key-gnav1 button p,.st-key-gnav2 button p,.st-key-gnav3 button p,
-    .st-key-gnav4 button p,.st-key-gnav5 button p,.st-key-gnav6 button p,.st-key-gnav7 button p{{
+    .st-key-gnav4 button p,.st-key-gnav5 button p,.st-key-gnav6 button p,.st-key-gnav7 button p,.st-key-gnav8 button p{{
       font-size:12px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}}
     {_active_css}
     </style>""", unsafe_allow_html=True)
