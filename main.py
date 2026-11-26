@@ -4100,3 +4100,295 @@ def admin_email_test(email, b):
     ok = send_email(to, "Skills Academy email test",
                     "<h2>✅ Email is working!</h2><p>Your Brevo integration is configured correctly.</p>")
     return jsonify(sent=ok, to=to, brevo_key_set=bool(BREVO_API_KEY), mail_from=MAIL_FROM)
+
+# ═══════════════════════════════════════════════════════════════════
+#  CHATBOT-AS-A-SERVICE  — hosted chat widget for businesses
+# ═══════════════════════════════════════════════════════════════════
+
+def _chatbot_slug(name):
+    """Turn a business name into a URL-safe slug."""
+    import re
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower().strip()).strip("-")
+    return slug[:40] or "business"
+
+
+@app.post("/chatbot/register")
+@need_user
+def chatbot_register(email, b):
+    """Business owner registers their chatbot profile."""
+    biz_name    = (b.get("business_name") or "").strip()[:80]
+    description = (b.get("description") or "").strip()[:500]
+    products    = (b.get("products") or "").strip()[:1000]
+    hours       = (b.get("hours") or "").strip()[:200]
+    contact     = (b.get("contact") or "").strip()[:200]
+    language    = (b.get("language") or "English").strip()[:40]
+    plan        = (b.get("plan") or "starter")  # starter / growth / pro
+    if not biz_name:
+        return jsonify(error="Business name is required."), 400
+    slug = _chatbot_slug(biz_name)
+    # Ensure unique slug
+    existing = db_select("chatbots", {"slug": f"eq.{slug}", "select": "id,email"})
+    if existing and existing[0].get("email") != email:
+        slug = slug + "-" + uid()[:4]
+    # Upsert
+    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "id"})
+    record = {
+        "email": email, "business_name": biz_name, "slug": slug,
+        "description": description, "products": products,
+        "hours": hours, "contact": contact, "language": language,
+        "plan": plan, "active": True, "created_ts": now(),
+    }
+    if rows:
+        supabase_patch("chatbots", {"email": f"eq.{email}"}, record)
+    else:
+        db_insert("chatbots", record)
+    chat_url = f"{PUBLIC_URL}/chat/{slug}"
+    return jsonify(ok=True, slug=slug, chat_url=chat_url)
+
+
+@app.get("/chatbot/mine")
+@need_user
+def chatbot_mine(email, b):
+    """Get the owner's chatbot profile."""
+    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "*"})
+    if not rows:
+        return jsonify(exists=False)
+    r = rows[0]
+    r["chat_url"] = f"{PUBLIC_URL}/chat/{r['slug']}"
+    return jsonify(exists=True, chatbot=r)
+
+
+@app.get("/chatbot/stats")
+@need_user
+def chatbot_stats(email, b):
+    """Conversation count for the owner's chatbot."""
+    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "slug"})
+    if not rows:
+        return jsonify(total=0, today=0)
+    slug = rows[0]["slug"]
+    all_convs  = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id"})
+    today_str  = now()[:10]
+    today_rows = db_select("chatbot_messages", {"slug": f"eq.{slug}", "ts": f"gte.{today_str}", "select": "id"})
+    return jsonify(total=len(all_convs), today=len(today_rows))
+
+
+@app.post("/chatbot/chat")
+def chatbot_chat():
+    """Public endpoint — customer sends a message, AI replies."""
+    b    = request.get_json(force=True, silent=True) or {}
+    slug = (b.get("slug") or "").strip()
+    msg  = (b.get("message") or "").strip()[:800]
+    history = b.get("history") or []  # list of {role, text}
+    if not slug or not msg:
+        return jsonify(error="Missing slug or message."), 400
+    rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "*"})
+    if not rows:
+        return jsonify(error="Chatbot not found."), 404
+    biz = rows[0]
+    # ── Trial / subscription limit check ────────────────────────────
+    import datetime as _dt
+    FREE_LIMIT = 10
+    OWNER_EMAILS = {ADMIN_EMAIL, "josephnjorogekinyanjui4@gmail.com"}  # always free
+    plan_expires = biz.get("plan_expires", "")
+    subscribed = bool(plan_expires and plan_expires >= _dt.date.today().isoformat())
+    is_owner_account = biz.get("email", "") in OWNER_EMAILS
+    if not subscribed and not is_owner_account:
+        total_msgs = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id"})
+        if len(total_msgs) >= FREE_LIMIT:
+            return jsonify(
+                error="trial_ended",
+                message=f"This business's free trial ({FREE_LIMIT} chats) has ended. The owner needs to activate a subscription to continue."
+            ), 402
+    # Build system context from business info
+    system = f"""You are a friendly customer support assistant for {biz['business_name']}.
+
+Business description: {biz.get('description') or 'A local business.'}
+Products/Services: {biz.get('products') or 'Various products and services.'}
+Working hours: {biz.get('hours') or 'Please contact us for hours.'}
+Contact info: {biz.get('contact') or 'Please message us for contact details.'}
+Reply language: {biz.get('language') or 'English'}
+
+Rules:
+- Be helpful, friendly and concise (2-3 sentences max per reply)
+- Only answer questions about this business
+- If you don't know something, say "Let me check that for you — please contact us at: {biz.get('contact') or 'our contact number'}"
+- Never make up prices or info not provided above
+- If asked about payment, mention M-Pesa or card options
+"""
+    # Build conversation for Gemini
+    conv_text = ""
+    for h in history[-6:]:  # last 6 exchanges for context
+        role = "Customer" if h.get("role") == "user" else "Assistant"
+        conv_text += f"{role}: {h.get('text','')}\n"
+    conv_text += f"Customer: {msg}\nAssistant:"
+    full_prompt = system + "\n\nConversation:\n" + conv_text
+    if not GEMINI_API_KEY:
+        reply = "Hello! Thanks for reaching out. We'll get back to you shortly."
+    else:
+        reply = gemini(full_prompt) or "Thank you for your message! We'll respond shortly."
+    # Log message
+    try:
+        db_insert("chatbot_messages", {
+            "slug": slug, "message": msg,
+            "reply": reply[:1000], "ts": now(),
+        })
+    except Exception:
+        pass
+    return jsonify(reply=reply)
+
+
+@app.get("/chat/<slug>")
+def chatbot_hosted_page(slug):
+    """Serve the hosted chat page for a business — no website needed."""
+    rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "business_name,description,language"})
+    biz_name = rows[0]["business_name"] if rows else "Business"
+    description = (rows[0].get("description") or "") if rows else ""
+    language = (rows[0].get("language") or "English") if rows else "English"
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chat with {biz_name}</title>
+<style>
+*{{box-sizing:border-box;margin:0;padding:0;}}
+body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:100vh;display:flex;flex-direction:column;}}
+#header{{background:#2563eb;color:#fff;padding:16px 20px;display:flex;align-items:center;gap:12px;}}
+#avatar{{width:44px;height:44px;border-radius:50%;background:#1d4ed8;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;}}
+#biz-name{{font-weight:700;font-size:1.05rem;}}
+#biz-desc{{font-size:.8rem;opacity:.85;margin-top:2px;}}
+#online{{font-size:.75rem;color:#86efac;margin-top:2px;}}
+#messages{{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;}}
+.msg{{max-width:80%;padding:10px 14px;border-radius:18px;font-size:.93rem;line-height:1.45;word-wrap:break-word;}}
+.msg.bot{{background:#fff;color:#1e293b;border-bottom-left-radius:4px;align-self:flex-start;box-shadow:0 1px 3px rgba(0,0,0,.08);}}
+.msg.user{{background:#2563eb;color:#fff;border-bottom-right-radius:4px;align-self:flex-end;}}
+.msg.typing{{background:#fff;color:#94a3b8;font-style:italic;}}
+#input-area{{padding:12px 16px;background:#fff;border-top:1px solid #e2e8f0;display:flex;gap:8px;}}
+#msg-input{{flex:1;border:1.5px solid #cbd5e1;border-radius:999px;padding:10px 16px;font-size:.93rem;outline:none;}}
+#msg-input:focus{{border-color:#2563eb;}}
+#send-btn{{background:#2563eb;color:#fff;border:none;border-radius:50%;width:42px;height:42px;font-size:18px;cursor:pointer;flex-shrink:0;}}
+#send-btn:disabled{{background:#94a3b8;cursor:not-allowed;}}
+#powered{{text-align:center;font-size:.7rem;color:#94a3b8;padding:4px;background:#fff;}}
+#powered a{{color:#2563eb;text-decoration:none;}}
+</style>
+</head>
+<body>
+<div id="header">
+  <div id="avatar">🏪</div>
+  <div>
+    <div id="biz-name">{biz_name}</div>
+    <div id="biz-desc">{description[:60] + ('…' if len(description)>60 else '')}</div>
+    <div id="online">● Online — replies instantly</div>
+  </div>
+</div>
+<div id="messages">
+  <div class="msg bot">👋 Hello! Welcome to <strong>{biz_name}</strong>. How can I help you today?</div>
+</div>
+<div id="input-area">
+  <input id="msg-input" type="text" placeholder="Type your message…" autocomplete="off"/>
+  <button id="send-btn" onclick="sendMsg()">➤</button>
+</div>
+<div id="powered">Powered by <a href="{PUBLIC_URL}" target="_blank">Skills Academy</a></div>
+<script>
+const SLUG="{slug}";
+const API="{PUBLIC_URL}";
+let history=[];
+const msgsEl=document.getElementById('messages');
+const input=document.getElementById('msg-input');
+const btn=document.getElementById('send-btn');
+
+function addMsg(text,role){{
+  const d=document.createElement('div');
+  d.className='msg '+role;
+  d.textContent=text;
+  msgsEl.appendChild(d);
+  msgsEl.scrollTop=msgsEl.scrollHeight;
+  return d;
+}}
+
+input.addEventListener('keydown',e=>{{if(e.key==='Enter'&&!e.shiftKey){{e.preventDefault();sendMsg();}}}});
+
+async function sendMsg(){{
+  const text=input.value.trim();
+  if(!text)return;
+  input.value='';
+  btn.disabled=true;
+  addMsg(text,'user');
+  history.push({{role:'user',text}});
+  const typing=addMsg('Typing…','bot typing');
+  try{{
+    const r=await fetch(API+'/chatbot/chat',{{
+      method:'POST',
+      headers:{{'Content-Type':'application/json'}},
+      body:JSON.stringify({{slug:SLUG,message:text,history}})
+    }});
+    const d=await r.json();
+    typing.remove();
+    if(r.status===402||d.error==='trial_ended'){{
+      addMsg('⚠️ This chatbot\'s free trial has ended. The business owner needs to activate a subscription to continue support.','bot');
+      input.disabled=true; btn.disabled=true;
+      input.placeholder='Chat unavailable — trial ended';
+      return;
+    }}
+    const reply=d.reply||'Sorry, I could not get a response. Please try again.';
+    addMsg(reply,'bot');
+    history.push({{role:'bot',text:reply}});
+  }}catch(e){{
+    typing.remove();
+    addMsg('Connection error. Please try again.','bot');
+  }}
+  btn.disabled=false;
+  input.focus();
+}}
+</script>
+</body>
+</html>"""
+    return html, 200, {"Content-Type": "text/html"}
+
+
+def supabase_patch(table, filters, data):
+    """Update rows in Supabase matching filters."""
+    params = "&".join(f"{k}={v}" for k, v in filters.items())
+    url = f"{SUPABASE_URL}/rest/v1/{table}?{params}"
+    r = requests.patch(url, json=data, timeout=15,
+                       headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {SUPABASE_KEY}",
+                                "Content-Type": "application/json", "Prefer": "return=minimal"})
+    return r.status_code < 300
+
+
+
+@app.post("/chatbot/subscribe")
+@need_user
+def chatbot_subscribe(email, b):
+    """Record chatbot subscription payment and set expiry."""
+    plan = (b.get("plan") or "starter")
+    phone = (b.get("phone") or "").strip()
+    amount_kes = {"starter": 500, "growth": 1500, "pro": 3000}.get(plan, 500)
+    # M-Pesa payment
+    if not phone:
+        return jsonify(error="Phone number required."), 400
+    phone = normalise_phone(phone)
+    checkout_id = "CB" + uid()[:16].upper()
+    ok = stk_push(phone, amount_kes, checkout_id, f"ChatBot {plan.title()} plan")
+    if not ok:
+        return jsonify(error="Could not initiate M-Pesa payment. Check your phone number."), 502
+    db_insert("payments", {
+        "checkout_id": checkout_id, "phone": phone,
+        "skill": f"chatbot_{plan}", "amount": amount_kes,
+        "status": "pending", "created_ts": now(), "email": email,
+    })
+    return jsonify(checkout_id=checkout_id)
+
+
+@app.post("/chatbot/activate")
+@need_user
+def chatbot_activate(email, b):
+    """Called after payment confirmed — set plan expiry 30 days."""
+    plan = (b.get("plan") or "starter")
+    import datetime
+    expiry = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "id"})
+    if rows:
+        supabase_patch("chatbots", {"email": f"eq.{email}"},
+                       {"plan": plan, "plan_expires": expiry, "active": True})
+    return jsonify(ok=True, expires=expiry)
