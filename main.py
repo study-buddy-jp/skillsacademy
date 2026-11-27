@@ -4428,4 +4428,3 @@ def chatbot_activate(email, b):
         supabase_patch("chatbots", {"email": f"eq.{email}"},
                        {"plan": plan, "plan_expires": expiry, "active": True})
     return jsonify(ok=True, expires=expiry)
-    
