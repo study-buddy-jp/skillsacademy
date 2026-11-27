@@ -4176,66 +4176,57 @@ def chatbot_stats(email, b):
 @app.post("/chatbot/chat")
 def chatbot_chat():
     """Public endpoint — customer sends a message, AI replies."""
-    b    = request.get_json(force=True, silent=True) or {}
-    slug = (b.get("slug") or "").strip()
-    msg  = (b.get("message") or "").strip()[:800]
-    history = b.get("history") or []  # list of {role, text}
-    if not slug or not msg:
-        return jsonify(error="Missing slug or message."), 400
-    rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "*"})
-    if not rows:
-        return jsonify(error="Chatbot not found."), 404
-    biz = rows[0]
-    # ── Trial / subscription limit check ────────────────────────────
-    import datetime as _dt
-    FREE_LIMIT = 10
-    OWNER_EMAILS = {ADMIN_EMAIL, "josephnjorogekinyanjui4@gmail.com"}  # always free
-    plan_expires = biz.get("plan_expires", "")
-    subscribed = bool(plan_expires and plan_expires >= _dt.date.today().isoformat())
-    is_owner_account = biz.get("email", "") in OWNER_EMAILS
-    if not subscribed and not is_owner_account:
-        total_msgs = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id"})
-        if len(total_msgs) >= FREE_LIMIT:
-            return jsonify(
-                error="trial_ended",
-                message=f"This business's free trial ({FREE_LIMIT} chats) has ended. The owner needs to activate a subscription to continue."
-            ), 402
-    # Build system context from business info
-    system = f"""You are a friendly customer support assistant for {biz['business_name']}.
-
-Business description: {biz.get('description') or 'A local business.'}
-Products/Services: {biz.get('products') or 'Various products and services.'}
-Working hours: {biz.get('hours') or 'Please contact us for hours.'}
-Contact info: {biz.get('contact') or 'Please message us for contact details.'}
-Reply language: {biz.get('language') or 'English'}
-
-Rules:
-- Be helpful, friendly and concise (2-3 sentences max per reply)
-- Only answer questions about this business
-- If you don't know something, say "Let me check that for you — please contact us at: {biz.get('contact') or 'our contact number'}"
-- Never make up prices or info not provided above
-- If asked about payment, mention M-Pesa or card options
-"""
-    # Build conversation for Gemini
-    conv_text = ""
-    for h in history[-6:]:  # last 6 exchanges for context
-        role = "Customer" if h.get("role") == "user" else "Assistant"
-        conv_text += f"{role}: {h.get('text','')}\n"
-    conv_text += f"Customer: {msg}\nAssistant:"
-    full_prompt = system + "\n\nConversation:\n" + conv_text
-    if not GEMINI_API_KEY:
-        reply = "Hello! Thanks for reaching out. We'll get back to you shortly."
-    else:
-        reply = gemini(full_prompt) or "Thank you for your message! We'll respond shortly."
-    # Log message
     try:
-        db_insert("chatbot_messages", {
-            "slug": slug, "message": msg,
-            "reply": reply[:1000], "ts": now(),
-        })
-    except Exception:
-        pass
-    return jsonify(reply=reply)
+        b    = request.get_json(force=True, silent=True) or {}
+        slug = (b.get("slug") or "").strip()
+        msg  = (b.get("message") or "").strip()[:800]
+        history = b.get("history") or []
+        if not slug or not msg:
+            return jsonify(error="Missing slug or message."), 400
+        rows = db_select("chatbots", {"slug": f"eq.{slug}", "select": "*"})
+        if not rows:
+            return jsonify(error="Chatbot not found."), 404
+        biz = rows[0]
+        import datetime as _dt
+        FREE_LIMIT = 10
+        OWNER_EMAILS = {ADMIN_EMAIL, "josephnjorogekinyanjui4@gmail.com"}
+        plan_expires = biz.get("plan_expires") or ""
+        subscribed = bool(plan_expires and plan_expires >= _dt.date.today().isoformat())
+        is_owner_account = biz.get("email", "") in OWNER_EMAILS
+        if not subscribed and not is_owner_account:
+            total_msgs = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id"})
+            if len(total_msgs) >= FREE_LIMIT:
+                return jsonify(error="trial_ended",
+                    message=f"Free trial ({FREE_LIMIT} chats) ended. Owner needs to activate a subscription."), 402
+        contact = biz.get("contact") or "our contact number"
+        system = (
+            f"You are a friendly customer support assistant for {biz['business_name']}.\n"
+            f"Business description: {biz.get('description') or 'A local business.'}\n"
+            f"Products/Services: {biz.get('products') or 'Various products and services.'}\n"
+            f"Working hours: {biz.get('hours') or 'Please contact us for hours.'}\n"
+            f"Contact info: {contact}\n"
+            f"Reply language: {biz.get('language') or 'English'}\n"
+            "Rules: Be helpful and concise (2-3 sentences). Only answer about this business. "
+            f"If unsure, say 'Please contact us at: {contact}'. Never make up prices or info."
+        )
+        conv_text = ""
+        for h in history[-6:]:
+            role = "Customer" if h.get("role") == "user" else "Assistant"
+            conv_text += f"{role}: {h.get('text','')}\n"
+        conv_text += f"Customer: {msg}\nAssistant:"
+        full_prompt = system + "\n\nConversation:\n" + conv_text
+        if GEMINI_API_KEY:
+            reply = gemini(full_prompt) or "Thank you for your message! We'll respond shortly."
+        else:
+            reply = "Hello! Thanks for reaching out. We'll get back to you shortly."
+        try:
+            db_insert("chatbot_messages", {"slug": slug, "message": msg, "reply": reply[:1000], "ts": now()})
+        except Exception:
+            pass
+        return jsonify(reply=reply)
+    except Exception as _e:
+        app.logger.exception("chatbot_chat error")
+        return jsonify(error=f"Server error: {str(_e)}"), 500
 
 
 @app.get("/chat/<slug>")
@@ -4311,36 +4302,38 @@ input.addEventListener('keydown',e=>{{if(e.key==='Enter'&&!e.shiftKey){{e.preven
 
 async function sendMsg(){{
   const text=input.value.trim();
-  if(!text)return;
+  if(!text||btn.disabled)return;
   input.value='';
   btn.disabled=true;
+  btn.textContent='...';
   addMsg(text,'user');
   history.push({{role:'user',text}});
   const typing=addMsg('Typing…','bot typing');
   try{{
-    const r=await fetch(API+'/chatbot/chat',{{
+    const r=await fetch('/chatbot/chat',{{
       method:'POST',
       headers:{{'Content-Type':'application/json'}},
       body:JSON.stringify({{slug:SLUG,message:text,history}})
     }});
     let d;
-    try{{ d=await r.json(); }}catch(je){{ typing.remove(); addMsg('Server error ('+r.status+'). Try again.','bot'); btn.disabled=false; return; }}
+    try{{ d=await r.json(); }}catch(je){{ typing.remove(); addMsg('Server error ('+r.status+'). Try again.','bot'); btn.disabled=false; btn.textContent='➤'; return; }}
     typing.remove();
-    if(!r.ok && r.status!==402){{ addMsg('Error '+r.status+': '+(d.error||'Unknown error'),'bot'); btn.disabled=false; return; }}
+    if(!r.ok && r.status!==402){{ addMsg('Error '+r.status+': '+(d.error||'Unknown error'),'bot'); btn.disabled=false; btn.textContent='➤'; return; }}
     if(r.status===402||d.error==='trial_ended'){{
-      addMsg('⚠️ This chatbot\'s free trial has ended. The business owner needs to activate a subscription to continue support.','bot');
+      addMsg('⚠️ Free trial ended. The owner needs to activate a subscription.','bot');
       input.disabled=true; btn.disabled=true;
       input.placeholder='Chat unavailable — trial ended';
       return;
     }}
-    const reply=d.reply||'Sorry, I could not get a response. Please try again.';
+    const reply=d.reply||'Sorry, could not get a response. Please try again.';
     addMsg(reply,'bot');
     history.push({{role:'bot',text:reply}});
   }}catch(e){{
     typing.remove();
-    addMsg('Connection error: '+e.message+'. Please try again.','bot');
+    addMsg('Error: '+e.message,'bot');
   }}
   btn.disabled=false;
+  btn.textContent='➤';
   input.focus();
 }}
 </script>
