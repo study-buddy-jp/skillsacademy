@@ -1786,8 +1786,8 @@ def gemini(prompt, json_mode=False):
         app.logger.info("Gemini status=%s body=%s", r.status_code, r.text[:300])
         rj = r.json()
         return (rj["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
-    except Exception:
-        app.logger.exception("Gemini call failed")
+    except Exception as _ge:
+        app.logger.error("Gemini call failed: %s", str(_ge))
         return None
 
 
