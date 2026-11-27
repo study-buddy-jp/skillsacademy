@@ -4249,6 +4249,7 @@ def chatbot_chat():
             "- End replies with a question or offer to help further, to keep the conversation going\n"
             "- If you don't know something specific, say so honestly and give the contact number\n"
             "- Never make up prices or facts not in the business info above\n"
+               "- Do NOT use markdown formatting like **bold** or *italic* — write plain text only\n"
             f"- If asked something outside this business, politely say you can only help with {biz['business_name']} and redirect"
         )
         conv_text = ""
@@ -4331,13 +4332,7 @@ const btn=document.getElementById('send-btn');
 function addMsg(text,role){{
   const d=document.createElement('div');
   d.className='msg '+role;
-  if(role==='bot'){{
-    var h=text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    h=h.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
-    h=h.replace(/\*([^*]+)\*/g,'<em>$1</em>');
-    h=h.replace(/\n/g,'<br>');
-    d.innerHTML=h;
-  }}else{{d.textContent=text;}}
+  d.textContent=text;
   msgsEl.appendChild(d);
   msgsEl.scrollTop=msgsEl.scrollHeight;
   return d;
