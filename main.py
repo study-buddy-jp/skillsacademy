@@ -1779,7 +1779,7 @@ def groq_chat(prompt):
     """Call Groq API — free and fast."""
     if not GROQ_API_KEY:
         return None
-    for model in ["llama-3.1-8b-instant", "llama3-8b-8192", "mixtral-8x7b-32768"]:
+    for model in ["llama-3.3-70b-versatile", "llama-3.1-70b-versatile", "llama3-70b-8192"]:
         try:
             r = requests.post("https://api.groq.com/openai/v1/chat/completions",
                               json={"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 800},
@@ -4428,3 +4428,4 @@ def chatbot_activate(email, b):
         supabase_patch("chatbots", {"email": f"eq.{email}"},
                        {"plan": plan, "plan_expires": expiry, "active": True})
     return jsonify(ok=True, expires=expiry)
+    
