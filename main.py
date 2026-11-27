@@ -58,7 +58,7 @@ MAIL_FROM = env("MAIL_FROM")                # a sender address you verified in B
 MAIL_FROM_NAME = env("MAIL_FROM_NAME", "Skills Academy")
 CRON_KEY = env("CRON_KEY")                  # secret for the daily reminder link (optional)
 GEMINI_API_KEY = env("GEMINI_API_KEY")        # lets the phone app write lessons and quizzes
-GEMINI_MODEL = env("GEMINI_MODEL", "gemini-1.5-pro")
+GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.8-flash")
 PAYSTACK_SECRET = "".join(c for c in env("PAYSTACK_SECRET_KEY") if c.isprintable() and not c.isspace())  # sk_live_...
 CARD_CURRENCY = env("CARD_CURRENCY", "KES").upper()   # KES (default) or USD, if USD is switched on in Paystack
 PAYSTACK = "https://api.paystack.co"
@@ -1780,7 +1780,7 @@ def gemini(prompt, json_mode=False):
     body = {"contents": [{"parts": [{"text": prompt}]}]}
     if json_mode:
         body["generationConfig"] = {"responseMimeType": "application/json"}
-    models_to_try = [GEMINI_MODEL, "gemini-1.5-flash", "gemini-1.0-pro"]
+    models_to_try = [GEMINI_MODEL, "gemini-3.6-flash", "gemini-3.5-flash-lite"]
     for model in models_to_try:
         try:
             r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
