@@ -4323,8 +4323,10 @@ async function sendMsg(){{
       headers:{{'Content-Type':'application/json'}},
       body:JSON.stringify({{slug:SLUG,message:text,history}})
     }});
-    const d=await r.json();
+    let d;
+    try{{ d=await r.json(); }}catch(je){{ typing.remove(); addMsg('Server error ('+r.status+'). Try again.','bot'); btn.disabled=false; return; }}
     typing.remove();
+    if(!r.ok && r.status!==402){{ addMsg('Error '+r.status+': '+(d.error||'Unknown error'),'bot'); btn.disabled=false; return; }}
     if(r.status===402||d.error==='trial_ended'){{
       addMsg('⚠️ This chatbot\'s free trial has ended. The business owner needs to activate a subscription to continue support.','bot');
       input.disabled=true; btn.disabled=true;
@@ -4336,7 +4338,7 @@ async function sendMsg(){{
     history.push({{role:'bot',text:reply}});
   }}catch(e){{
     typing.remove();
-    addMsg('Connection error. Please try again.','bot');
+    addMsg('Connection error: '+e.message+'. Please try again.','bot');
   }}
   btn.disabled=false;
   input.focus();
