@@ -775,7 +775,7 @@ if not ss.get("restored"):
             ss.token, ss.me = None, None
     _pg, _sk, _bd = _qp("pg") or _qp("page"), _qp("sk"), _qp("bd")
     if _pg in ("home", "community", "skills", "learning", "store", "jobs", "account", "admin", "affiliate", "tasks", "earnings", "chatbot") or (_pg == "skill" and _sk in ALL_SKILLS) or (_pg == "bundle" and _bd in BUNDLES):
-        if not ss.me and _pg not in ("home", "community", "account", "affiliate"):
+        if not ss.me and _pg not in ("home", "community", "account", "affiliate", "chatbot", "earnings", "tasks", "jobs"):
             _pg = None
         if _pg:
             ss.page, ss.track, ss.bundle = _pg, (_sk if _pg == "skill" else None), (_bd if _pg == "bundle" else None)
@@ -2433,8 +2433,12 @@ def after_sign_in(data):
         _return = "home"
     ss.return_to = None
     ss.page = _return
-    # Persist token in localStorage + 30-day cookie so user stays logged in
+    # Persist token in localStorage + cookie (JS) AND in URL query param (server-side, most reliable)
     _tok = ss.token or ""
+    try:
+        st.query_params["t"] = _tok
+    except Exception:
+        pass
     st.components.v1.html(f"""<script>
     try{{
       window.parent.localStorage.setItem('sa_token',{repr(_tok)});
