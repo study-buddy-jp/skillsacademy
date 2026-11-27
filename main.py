@@ -4292,7 +4292,7 @@ body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:100vh;display:f
 <div id="powered">Powered by <a href="{PUBLIC_URL}" target="_blank">Skills Academy</a></div>
 <script>
 const SLUG="{slug}";
-const API="{PUBLIC_URL}";
+const API="";
 let history=[];
 const msgsEl=document.getElementById('messages');
 const input=document.getElementById('msg-input');
