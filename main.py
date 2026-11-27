@@ -1783,9 +1783,13 @@ def gemini(prompt, json_mode=False):
     try:
         r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
                           json=body, headers={"x-goog-api-key": GEMINI_API_KEY}, timeout=90)
-        app.logger.info("Gemini status=%s body=%s", r.status_code, r.text[:300])
         rj = r.json()
-        return (rj["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
+        app.logger.info("Gemini status=%s body=%s", r.status_code, str(rj)[:400])
+        candidates = rj.get("candidates") or []
+        if not candidates:
+            app.logger.error("Gemini no candidates: %s", str(rj)[:400])
+            return None
+        return (candidates[0]["content"]["parts"][0]["text"] or "").strip()
     except Exception as _ge:
         app.logger.error("Gemini call failed: %s", str(_ge))
         return None
