@@ -4142,7 +4142,8 @@ def chatbot_register(email, b):
         supabase_patch("chatbots", {"email": f"eq.{email}"}, record)
     else:
         db_insert("chatbots", record)
-    chat_url = f"{PUBLIC_URL}/chat/{slug}"
+    _base = PUBLIC_URL or "https://skills-pay.onrender.com"
+    chat_url = f"{_base}/chat/{slug}"
     return jsonify(ok=True, slug=slug, chat_url=chat_url)
 
 
