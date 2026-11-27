@@ -1779,16 +1779,20 @@ def groq_chat(prompt):
     """Call Groq API — free and fast."""
     if not GROQ_API_KEY:
         return None
-    try:
-        r = requests.post("https://api.groq.com/openai/v1/chat/completions",
-                          json={"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": prompt}], "max_tokens": 800},
-                          headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
-                          timeout=30)
-        rj = r.json()
-        return (rj["choices"][0]["message"]["content"] or "").strip()
-    except Exception as _e:
-        app.logger.error("Groq failed: %s", str(_e))
-        return None
+    for model in ["llama-3.1-8b-instant", "llama3-8b-8192", "mixtral-8x7b-32768"]:
+        try:
+            r = requests.post("https://api.groq.com/openai/v1/chat/completions",
+                              json={"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 800},
+                              headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+                              timeout=30)
+            rj = r.json()
+            choices = rj.get("choices") or []
+            if choices:
+                return (choices[0]["message"]["content"] or "").strip()
+            app.logger.error("Groq %s no choices: %s", model, str(rj)[:200])
+        except Exception as _e:
+            app.logger.error("Groq %s failed: %s", model, str(_e))
+    return None
 
 
 def gemini(prompt, json_mode=False):
@@ -4324,10 +4328,17 @@ const msgsEl=document.getElementById('messages');
 const input=document.getElementById('msg-input');
 const btn=document.getElementById('send-btn');
 
+function mdToHtml(t){{
+  return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g,'<em>$1</em>')
+    .replace(/\n/g,'<br>');
+}}
 function addMsg(text,role){{
   const d=document.createElement('div');
   d.className='msg '+role;
-  d.textContent=text;
+  if(role.includes('bot')&&!role.includes('typing')){{d.innerHTML=mdToHtml(text);}}
+  else{{d.textContent=text;}}
   msgsEl.appendChild(d);
   msgsEl.scrollTop=msgsEl.scrollHeight;
   return d;
@@ -4423,4 +4434,3 @@ def chatbot_activate(email, b):
         supabase_patch("chatbots", {"email": f"eq.{email}"},
                        {"plan": plan, "plan_expires": expiry, "active": True})
     return jsonify(ok=True, expires=expiry)
-    
