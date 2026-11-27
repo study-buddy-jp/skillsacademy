@@ -714,7 +714,8 @@ def api(method, path, payload=None):
             data = {"error": f"Backend returned an unexpected response (HTTP {code}). The service may be starting up — wait 30 seconds and try again."}
     except Exception as _api_err:
         return 0, {"error": f"Could not reach the service ({type(_api_err).__name__}: {_api_err}). Check your internet or try again."}
-    if code == 401 and data.get("signed_out"):
+    _SAFE_PATHS = ("/chatbot/", "/affiliate/", "/tasks/")
+    if code == 401 and data.get("signed_out") and not any(path.startswith(p) for p in _SAFE_PATHS):
         ss.token, ss.me = None, None
     return code, data
 
@@ -4328,8 +4329,11 @@ function stopRec(){
                 })
                 if _rc == 200:
                     ss.cb_refresh = True
+                    ss.cb_bot = _rd.get("chatbot")  # update cache immediately
                     st.success(f"✅ Chatbot is live! Share this link: {_rd.get('chat_url','')}")
                     st.rerun()
+                elif _rc == 0:
+                    st.error("⚠️ Backend is starting up — wait 30 seconds and try again.")
                 else:
                     st.error(_rd.get("error", "Could not save. Try again."))
 
