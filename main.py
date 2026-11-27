@@ -58,7 +58,7 @@ MAIL_FROM = env("MAIL_FROM")                # a sender address you verified in B
 MAIL_FROM_NAME = env("MAIL_FROM_NAME", "Skills Academy")
 CRON_KEY = env("CRON_KEY")                  # secret for the daily reminder link (optional)
 GEMINI_API_KEY = env("GEMINI_API_KEY")        # lets the phone app write lessons and quizzes
-GEMINI_MODEL = env("GEMINI_MODEL", "gemini-flash-latest")
+GEMINI_MODEL = env("GEMINI_MODEL", "gemini-1.5-flash")
 PAYSTACK_SECRET = "".join(c for c in env("PAYSTACK_SECRET_KEY") if c.isprintable() and not c.isspace())  # sk_live_...
 CARD_CURRENCY = env("CARD_CURRENCY", "KES").upper()   # KES (default) or USD, if USD is switched on in Paystack
 PAYSTACK = "https://api.paystack.co"
@@ -1783,7 +1783,9 @@ def gemini(prompt, json_mode=False):
     try:
         r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
                           json=body, headers={"x-goog-api-key": GEMINI_API_KEY}, timeout=90)
-        return (r.json()["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
+        app.logger.info("Gemini status=%s body=%s", r.status_code, r.text[:300])
+        rj = r.json()
+        return (rj["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
     except Exception:
         app.logger.exception("Gemini call failed")
         return None
