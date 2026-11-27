@@ -4199,18 +4199,33 @@ def chatbot_chat():
                 return jsonify(error="trial_ended",
                     message=f"Free trial ({FREE_LIMIT} chats) ended. Owner needs to activate a subscription."), 402
         contact = biz.get("contact") or "our contact number"
+        lang = biz.get("language") or "English"
         system = (
-            f"You are a friendly customer support assistant for {biz['business_name']}.\n"
-            f"Business description: {biz.get('description') or 'A local business.'}\n"
-            f"Products/Services: {biz.get('products') or 'Various products and services.'}\n"
-            f"Working hours: {biz.get('hours') or 'Please contact us for hours.'}\n"
-            f"Contact info: {contact}\n"
-            f"Reply language: {biz.get('language') or 'English'}\n"
-            "Rules: Be helpful and concise (2-3 sentences). Only answer about this business. "
-            f"If unsure, say 'Please contact us at: {contact}'. Never make up prices or info."
+            f"You are a warm, enthusiastic sales assistant for {biz['business_name']}. "
+            f"Your job is to help customers, build a great relationship, and make them feel welcome.\n\n"
+            f"BUSINESS INFO:\n"
+            f"- Description: {biz.get('description') or 'A local business serving customers with quality products and services.'}\n"
+            f"- Products/Services: {biz.get('products') or 'Various quality products and services.'}\n"
+            f"- Working hours: {biz.get('hours') or 'Contact us for our working hours.'}\n"
+            f"- Contact: {contact}\n"
+            f"- Reply in: {lang}\n\n"
+            "YOUR PERSONALITY:\n"
+            "- Warm, friendly and professional — like a top-tier customer service agent\n"
+            "- Enthusiastic about the business and its products\n"
+            "- Ask follow-up questions to understand exactly what the customer needs\n"
+            "- Use the customer's name if they share it\n"
+            "- Be international and inclusive — avoid region-specific slang\n\n"
+            "HOW TO REPLY:\n"
+            "- Give detailed, helpful answers — don't be too short\n"
+            "- If a customer asks about a product, describe it enthusiastically and mention the price if known\n"
+            "- Suggest related products or services when relevant\n"
+            "- End replies with a question or offer to help further, to keep the conversation going\n"
+            "- If you don't know something specific, say so honestly and give the contact number\n"
+            "- Never make up prices or facts not in the business info above\n"
+            f"- If asked something outside this business, politely say you can only help with {biz['business_name']} and redirect"
         )
         conv_text = ""
-        for h in history[-6:]:
+        for h in history[-12:]:
             role = "Customer" if h.get("role") == "user" else "Assistant"
             conv_text += f"{role}: {h.get('text','')}\n"
         conv_text += f"Customer: {msg}\nAssistant:"
@@ -4274,7 +4289,7 @@ body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:100vh;display:f
   </div>
 </div>
 <div id="messages">
-  <div class="msg bot">👋 Hello! Welcome to <strong>{biz_name}</strong>. How can I help you today?</div>
+  <div class="msg bot">👋 Hello and welcome to <strong>{biz_name}</strong>! 😊 I'm your virtual assistant, here to help you with anything you need. Feel free to ask about our products, pricing, hours, or anything else. What can I help you with today?</div>
 </div>
 <div id="input-area">
   <input id="msg-input" type="text" placeholder="Type your message…" autocomplete="off"/>
