@@ -4335,7 +4335,7 @@ function stopRec(){
                 elif _rc == 0:
                     st.error("⚠️ Backend is starting up — wait 30 seconds and try again.")
                 else:
-                    st.error(_rd.get("error", "Could not save. Try again."))
+                    st.error(f"Error {_rc}: {_rd.get('error', str(_rd))}")
 
     # ── How it works ─────────────────────────────────────────────────
     if not _bot:
