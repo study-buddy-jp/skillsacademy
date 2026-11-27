@@ -4328,17 +4328,16 @@ const msgsEl=document.getElementById('messages');
 const input=document.getElementById('msg-input');
 const btn=document.getElementById('send-btn');
 
-function mdToHtml(t){{
-  return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-    .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g,'<em>$1</em>')
-    .replace(/\n/g,'<br>');
-}}
 function addMsg(text,role){{
   const d=document.createElement('div');
   d.className='msg '+role;
-  if(role.includes('bot')&&!role.includes('typing')){{d.innerHTML=mdToHtml(text);}}
-  else{{d.textContent=text;}}
+  if(role==='bot'){{
+    var h=text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    h=h.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+    h=h.replace(/\*([^*]+)\*/g,'<em>$1</em>');
+    h=h.replace(/\n/g,'<br>');
+    d.innerHTML=h;
+  }}else{{d.textContent=text;}}
   msgsEl.appendChild(d);
   msgsEl.scrollTop=msgsEl.scrollHeight;
   return d;
