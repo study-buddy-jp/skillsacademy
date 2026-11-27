@@ -59,6 +59,7 @@ MAIL_FROM_NAME = env("MAIL_FROM_NAME", "Skills Academy")
 CRON_KEY = env("CRON_KEY")                  # secret for the daily reminder link (optional)
 GEMINI_API_KEY = env("GEMINI_API_KEY")        # lets the phone app write lessons and quizzes
 GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.8-flash")
+GROQ_API_KEY = env("GROQ_API_KEY")           # free, fast LLM for chatbot
 PAYSTACK_SECRET = "".join(c for c in env("PAYSTACK_SECRET_KEY") if c.isprintable() and not c.isspace())  # sk_live_...
 CARD_CURRENCY = env("CARD_CURRENCY", "KES").upper()   # KES (default) or USD, if USD is switched on in Paystack
 PAYSTACK = "https://api.paystack.co"
@@ -1772,6 +1773,22 @@ def special_rules(track):
               "anyone else's systems, accounts or data, and never write malware or working exploits. "
               "Remind learners that unauthorised access is a crime. ")
     return p
+
+
+def groq_chat(prompt):
+    """Call Groq API — free and fast."""
+    if not GROQ_API_KEY:
+        return None
+    try:
+        r = requests.post("https://api.groq.com/openai/v1/chat/completions",
+                          json={"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": prompt}], "max_tokens": 800},
+                          headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+                          timeout=30)
+        rj = r.json()
+        return (rj["choices"][0]["message"]["content"] or "").strip()
+    except Exception as _e:
+        app.logger.error("Groq failed: %s", str(_e))
+        return None
 
 
 def gemini(prompt, json_mode=False):
@@ -4236,10 +4253,7 @@ def chatbot_chat():
             conv_text += f"{role}: {h.get('text','')}\n"
         conv_text += f"Customer: {msg}\nAssistant:"
         full_prompt = system + "\n\nConversation:\n" + conv_text
-        if GEMINI_API_KEY:
-            reply = gemini(full_prompt) or "Thank you for your message! We'll respond shortly."
-        else:
-            reply = "Hello! Thanks for reaching out. We'll get back to you shortly."
+        reply = groq_chat(full_prompt) or gemini(full_prompt) or "Sorry, our AI is busy right now. Please try again in a moment."
         try:
             db_insert("chatbot_messages", {"slug": slug, "message": msg, "reply": reply[:1000], "ts": now()})
         except Exception:
@@ -4409,3 +4423,4 @@ def chatbot_activate(email, b):
         supabase_patch("chatbots", {"email": f"eq.{email}"},
                        {"plan": plan, "plan_expires": expiry, "active": True})
     return jsonify(ok=True, expires=expiry)
+    
