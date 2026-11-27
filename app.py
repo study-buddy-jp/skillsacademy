@@ -4172,8 +4172,9 @@ def chatbot_page():
     if _bot:
         _chat_url = _bot.get("chat_url", "")
         _status_label = "🟢 Active" if _subscribed or not _expires else "🔴 Paused"
-        st.success(f"✅ Your chatbot is live! Share this link with customers:")
+        st.markdown("### 🔗 Your chat link")
         st.code(_chat_url, language=None)
+        st.caption("Share this link with your customers — they can chat with your AI assistant anytime.")
         _col1, _col2, _col3 = st.columns(3)
         _col1.metric("Total chats", _stats_d.get("total", 0) if _stats_c == 200 else "—")
         _col2.metric("Chats today", _stats_d.get("today", 0) if _stats_c == 200 else "—")
@@ -4328,9 +4329,20 @@ function stopRec(){
                     "language": _lang,
                 })
                 if _rc == 200:
-                    ss.cb_refresh = True
-                    ss.cb_bot = _rd.get("chatbot")  # update cache immediately
-                    st.success(f"✅ Chatbot is live! Share this link: {_rd.get('chat_url','')}")
+                    # Immediately cache the bot so the link shows on rerun
+                    ss.cb_bot = {
+                        "business_name": _bname.strip(),
+                        "products": _prods.strip(),
+                        "hours": _hours.strip(),
+                        "contact": _contact.strip(),
+                        "language": _lang,
+                        "slug": _rd.get("slug", ""),
+                        "chat_url": _rd.get("chat_url", ""),
+                        "plan_expires": "",
+                        "active": True,
+                    }
+                    ss.cb_bot_cache_user = (ss.me or {}).get("id")
+                    ss.cb_refresh = False
                     st.rerun()
                 elif _rc == 0:
                     st.error("⚠️ Backend is starting up — wait 30 seconds and try again.")
