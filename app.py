@@ -640,6 +640,7 @@ for _k, _v in {"open_group": None, "page": "home", "track": None, "bundle": None
 # Auto-login: read token from localStorage/cookie and inject into URL
 if not ss.get("ls_inject_done"):
     ss.ls_inject_done = True
+    ss.ls_checking = True  # flag: we just fired the JS, show spinner not sign-in
     st.components.v1.html("""<script>
     (function(){
       try{
@@ -651,14 +652,14 @@ if not ss.get("ls_inject_done"):
         }
         if(t && t.length > 10){
           var u = new URL(window.parent.location.href);
-          if(!u.searchParams.get('t')){
-            u.searchParams.set('t', t);
-            window.parent.location.replace(u.toString());
-          }
+          u.searchParams.set('t', t);
+          window.parent.location.replace(u.toString());
         }
       }catch(e){}
     })();
     </script>""", height=0)
+else:
+    ss.ls_checking = False
 
 ABOUT_PROMPT = (
     f"You are the friendly guide for {APP_NAME}, a paid learning platform that teaches: {', '.join(ALL_SKILLS)}. "
@@ -5119,6 +5120,12 @@ if not signed_in() and ss.page not in _OPEN_PAGES:
     ss.page, ss.track, ss.bundle = "home", None, None
 _sync_address()
 page = ss.page or "home"
+# If localStorage JS just fired (first render of a fresh session), show a brief loading screen
+# so the user doesn't see a flash of sign-in before the auto-login redirect completes.
+if ss.get("ls_checking") and not signed_in():
+    st.markdown("## ⏳ Signing you in...")
+    st.caption("One moment...")
+    st.stop()
 if page == "home":
     home_page()
 elif page == "skills":
