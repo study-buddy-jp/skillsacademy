@@ -4287,7 +4287,7 @@ body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:100vh;display:f
 </div>
 <div id="input-area">
   <input id="msg-input" type="text" placeholder="Type your message…" autocomplete="off"/>
-  <button id="send-btn" onclick="sendMsg()">➤</button>
+  <button id="send-btn" type="button" onclick="sendMsg()">➤</button>
 </div>
 <div id="powered">Powered by <a href="{PUBLIC_URL}" target="_blank">Skills Academy</a></div>
 <script>
