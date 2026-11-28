@@ -1795,6 +1795,26 @@ def groq_chat(prompt):
     return None
 
 
+def groq_chat(prompt):
+    """Call Groq API — free and fast."""
+    if not GROQ_API_KEY:
+        return None
+    for model in ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b"]:
+        try:
+            r = requests.post("https://api.groq.com/openai/v1/chat/completions",
+                              json={"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 800},
+                              headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+                              timeout=30)
+            rj = r.json()
+            choices = rj.get("choices") or []
+            if choices:
+                return (choices[0]["message"]["content"] or "").strip()
+            app.logger.error("Groq %s no choices: %s", model, str(rj)[:200])
+        except Exception as _e:
+            app.logger.error("Groq %s failed: %s", model, str(_e))
+    return None
+
+
 def gemini(prompt, json_mode=False):
     if not GEMINI_API_KEY:
         return None
@@ -4243,14 +4263,15 @@ def chatbot_chat():
             "- Use the customer's name if they share it\n"
             "- Be international and inclusive — avoid region-specific slang\n\n"
             "HOW TO REPLY:\n"
-            "- Give detailed, helpful answers — don't be too short\n"
-            "- If a customer asks about a product, describe it enthusiastically and mention the price if known\n"
-            "- Suggest related products or services when relevant\n"
-            "- End replies with a question or offer to help further, to keep the conversation going\n"
-            "- If you don't know something specific, say so honestly and give the contact number\n"
-            "- Never make up prices or facts not in the business info above\n"
-               "- Do NOT use markdown formatting like **bold** or *italic* — write plain text only\n"
-            f"- If asked something outside this business, politely say you can only help with {biz['business_name']} and redirect"
+            "- Match reply length to what was asked. A greeting (hi, hello, hey) gets a short warm reply of 1-2 sentences max.\n"
+            "- Only give detailed answers when asked about products, services, prices or hours.\n"
+            "- When asked what you sell or offer, list items one by one clearly with prices if known.\n"
+            "- Be natural and human — don't over-explain or repeat yourself.\n"
+            "- End with a short follow-up question to keep the conversation going.\n"
+            "- If you don't know something, say so honestly and give the contact number.\n"
+            "- Never make up prices or facts not in the business info above.\n"
+            "- Do NOT use markdown like **bold** or *italic* — plain text only.\n"
+            f"- If asked something outside this business, politely redirect to {biz['business_name']}."
         )
         conv_text = ""
         for h in history[-12:]:
