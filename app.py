@@ -4146,9 +4146,10 @@ def chatbot_page():
                         break
         if _c == 200:
             _bot = _d.get("chatbot") if _d.get("exists") else None
-            ss.cb_bot_cache_user = (ss.me or {}).get("id")
         else:
             _bot = ss.get("cb_bot")  # keep last known bot on failure
+        # Always set cache user so we don't retry on every rerun
+        ss.cb_bot_cache_user = (ss.me or {}).get("id")
         _stats_c, _stats_d = api("GET", "/chatbot/stats", {})
         ss.cb_bot = _bot
         ss.cb_stats = (_stats_c, _stats_d)
@@ -4376,7 +4377,13 @@ function stopRec(){
                                      placeholder="e.g. 0712 345 678",
                                      label_visibility="collapsed")
 
-            st.markdown("#### 5️⃣ Which language should the bot reply in?")
+            st.markdown("#### 5️⃣ Payment/order link (optional)")
+            st.caption("If customers can pay on your website, paste the link. The bot will direct them there to buy.")
+            _payment_url = st.text_input("Payment URL", value=_bot.get("payment_url","") if _bot else "",
+                                         placeholder="e.g. https://skillsacademy.onrender.com/app",
+                                         label_visibility="collapsed")
+
+            st.markdown("#### 6️⃣ Which language should the bot reply in?")
             _lang = st.selectbox("Language",
                                  ["English", "Swahili", "English & Swahili", "French", "Arabic"],
                                  index=["English","Swahili","English & Swahili","French","Arabic"].index(
@@ -4404,6 +4411,7 @@ function stopRec(){
                     "hours": _hours.strip(),
                     "contact": _contact.strip(),
                     "language": _lang,
+                    "payment_url": _payment_url.strip(),
                 })
                 if _rc == 200:
                     # Immediately cache the bot so the link shows on rerun
