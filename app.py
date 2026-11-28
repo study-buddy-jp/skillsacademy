@@ -4146,13 +4146,12 @@ def chatbot_page():
                         break
         if _c == 200:
             _bot = _d.get("chatbot") if _d.get("exists") else None
+            ss.cb_bot_cache_user = (ss.me or {}).get("id")
         else:
-            _bot = ss.get("cb_bot")
+            _bot = ss.get("cb_bot")  # keep last known bot on failure
         _stats_c, _stats_d = api("GET", "/chatbot/stats", {})
         ss.cb_bot = _bot
         ss.cb_stats = (_stats_c, _stats_d)
-        if _c == 200:
-            ss.cb_bot_cache_user = (ss.me or {}).get("id")
         ss.cb_refresh = False
     else:
         _bot = ss.get("cb_bot")
