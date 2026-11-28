@@ -4135,15 +4135,23 @@ def chatbot_page():
     # Load existing chatbot profile — cache in session so form reruns don't wipe state
     if ss.get("cb_bot_cache_user") != (ss.me or {}).get("id") or ss.get("cb_refresh"):
         _c, _d = api("GET", "/chatbot/mine", {})
+        if _c == 0:
+            # Backend sleeping — show spinner and retry
+            with st.spinner("⏳ Connecting to server... (may take 30 seconds on first load)"):
+                import time as _time
+                for _ in range(6):
+                    _time.sleep(5)
+                    _c, _d = api("GET", "/chatbot/mine", {})
+                    if _c == 200:
+                        break
         if _c == 200:
             _bot = _d.get("chatbot") if _d.get("exists") else None
         else:
-            # Backend sleeping or error — keep existing cache if any
             _bot = ss.get("cb_bot")
         _stats_c, _stats_d = api("GET", "/chatbot/stats", {})
         ss.cb_bot = _bot
         ss.cb_stats = (_stats_c, _stats_d)
-        if _c == 200:  # only lock cache when backend responded properly
+        if _c == 200:
             ss.cb_bot_cache_user = (ss.me or {}).get("id")
         ss.cb_refresh = False
     else:
