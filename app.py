@@ -4215,6 +4215,26 @@ def chatbot_page():
             )
         st.markdown("---")
 
+    if _bot:
+        with st.expander("⚙️ Update chatbot settings", expanded=False):
+            with st.form("cb_update_form"):
+                _bname2 = st.text_input("Business name", value=_bot.get("business_name",""))
+                _hours2 = st.text_input("Hours", value=_bot.get("hours",""))
+                _contact2 = st.text_input("WhatsApp", value=_bot.get("contact",""))
+                _products2 = st.text_area("Products / services (one per line, name - price)", value=_bot.get("products",""), height=200)
+                if st.form_submit_button("💾 Save changes"):
+                    _rc, _rd = api("POST", "/chatbot/register", {
+                        "business_name": _bname2, "hours": _hours2,
+                        "contact": _contact2, "products": _products2,
+                    })
+                    if _rc == 200:
+                        ss.cb_refresh = True
+                        st.success("✅ Updated!")
+                        st.rerun()
+                    else:
+                        st.error(_rd.get("error", "Could not save."))
+        return
+
     # ── Voice-to-setup component ─────────────────────────────────────
     _voice_html = """
 <style>
