@@ -4420,17 +4420,36 @@ def chatbot_subscribe(email, b):
     plan = (b.get("plan") or "starter")
     phone = (b.get("phone") or "").strip()
     amount_kes = {"starter": 500, "growth": 1500, "pro": 3000}.get(plan, 500)
-    # M-Pesa payment
     if not phone:
         return jsonify(error="Phone number required."), 400
     phone = normalize_phone(phone)
-    checkout_id = "CB" + uid()[:16].upper()
-    ok = stk_push(phone, amount_kes, checkout_id, f"ChatBot {plan.title()} plan")
-    if not ok:
-        return jsonify(error="Could not initiate M-Pesa payment. Check your phone number."), 502
+    if not phone:
+        return jsonify(error="Enter a valid Safaricom number, like 0712345678."), 400
+    amount = int(TEST_AMOUNT) if TEST_AMOUNT.isdigit() else amount_kes
+    try:
+        ts, pw = stamp_and_password()
+        payload = {
+            "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+            "TransactionType": "CustomerBuyGoodsOnline", "Amount": amount,
+            "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
+            "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
+            "AccountReference": "ChatBot", "TransactionDesc": f"ChatBot {plan.title()} plan",
+        }
+        r = requests.post(
+            f"{DARAJA}/mpesa/stkpush/v1/processrequest",
+            json=payload, headers={"Authorization": f"Bearer {get_token()}"}, timeout=30,
+        )
+        data = r.json()
+    except Exception:
+        app.logger.exception("chatbot_subscribe STK push failed")
+        return jsonify(error="Could not reach M-Pesa. Please try again."), 502
+    if str(data.get("ResponseCode")) != "0":
+        app.logger.error("chatbot_subscribe STK rejected: %s", data)
+        return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
+    checkout_id = data["CheckoutRequestID"]
     db_insert("payments", {
         "checkout_id": checkout_id, "phone": phone,
-        "skill": f"chatbot_{plan}", "amount": amount_kes,
+        "skill": f"chatbot_{plan}", "amount": amount,
         "status": "pending", "created_ts": now(), "email": email,
     })
     return jsonify(checkout_id=checkout_id)
