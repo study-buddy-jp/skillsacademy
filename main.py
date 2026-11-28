@@ -4179,6 +4179,7 @@ def chatbot_register(email, b):
     hours       = (b.get("hours") or "").strip()[:200]
     contact     = (b.get("contact") or "").strip()[:200]
     language    = (b.get("language") or "English").strip()[:40]
+    payment_url = (b.get("payment_url") or "").strip()[:200]
     plan        = (b.get("plan") or "starter")  # starter / growth / pro
     if not biz_name:
         return jsonify(error="Business name is required."), 400
@@ -4193,6 +4194,7 @@ def chatbot_register(email, b):
         "email": email, "business_name": biz_name, "slug": slug,
         "description": description, "products": products,
         "hours": hours, "contact": contact, "language": language,
+        "payment_url": payment_url,
         "plan": plan, "active": True, "created_ts": now(),
     }
     if rows:
@@ -4257,7 +4259,45 @@ def chatbot_chat():
                     message=f"Free trial ({FREE_LIMIT} chats) ended. Owner needs to activate a subscription."), 402
         contact = biz.get("contact") or "our contact number"
         lang = biz.get("language") or "English"
-        system = (
+        _is_skills_academy = biz.get("email") in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
+        if _is_skills_academy:
+            system = (
+                "You are a friendly sales assistant for Digital Growth Studio / Skills Academy, an online learning platform based in Kenya.\n\n"
+                "COURSES AND PRICES (list each on its OWN line when asked):\n"
+                f"{biz.get('products') or ''}\n\n"
+                "HOW TO REPLY:\n"
+                "- Greetings (hi, hello) get a short warm reply of 1-2 sentences only.\n"
+                "- When asked what we offer, list each course on its OWN separate line. Format: Course name - Price. Never list in a sentence.\n"
+                "- Do NOT use markdown like **bold** or *italic* — plain text only.\n"
+                "- Never make up prices not listed above.\n"
+                "- End with a short question to keep the conversation going.\n"
+                f"- Reply in: {lang}\n\n"
+                "HOW BUYING/PAYMENT WORKS:\n"
+                "1. Go to https://skillsacademy.onrender.com/app\n"
+                "2. Create a free account or sign in\n"
+                "3. Find your course and click Pay\n"
+                "4. Enter your M-Pesa number and confirm the prompt on your phone, OR pay with Visa/Mastercard\n"
+                "5. Your course unlocks instantly after payment\n\n"
+                "ABOUT AFFILIATE MARKETING (explain when asked):\n"
+                "- Students who complete the Affiliate Marketing course can earn by promoting our courses and other digital products\n"
+                "- You get a unique referral link to share\n"
+                "- Every time someone buys through your link, you earn a commission\n"
+                "- Commissions are paid via M-Pesa\n"
+                "- Go to the Affiliate section in the app after unlocking the course\n\n"
+                "ABOUT JOBS AND TASKS (explain when asked):\n"
+                "- The app has a Jobs section with real online tasks you can do to earn money\n"
+                "- Tasks include data entry, transcribing, content creation, AI training and more\n"
+                "- Each task shows the pay and instructions\n"
+                "- You apply, complete the task, and get paid via M-Pesa\n"
+                "- Some tasks require you to have the related course first\n\n"
+                "ABOUT THE APP IN GENERAL:\n"
+                "- Skills Academy is a platform to learn digital skills, earn money online, and grow your career\n"
+                "- It has: Courses, Jobs/Tasks, Affiliate marketing, Certificates, and a Leaderboard\n"
+                "- It works on any phone browser — no download needed\n"
+                "- Link: https://skillsacademy.onrender.com/app\n"
+            )
+        else:
+            system = (
             f"You are a warm, enthusiastic sales assistant for {biz['business_name']}. "
             f"Your job is to help customers, build a great relationship, and make them feel welcome.\n\n"
             f"BUSINESS INFO:\n"
@@ -4275,13 +4315,17 @@ def chatbot_chat():
             "HOW TO REPLY:\n"
             "- Match reply length to what was asked. A greeting (hi, hello, hey) gets a short warm reply of 1-2 sentences max.\n"
             "- Only give detailed answers when asked about products, services, prices or hours.\n"
-            "- When asked what you sell or offer, list items one by one clearly with prices if known.\n"
+            "- When asked what you sell or offer, list each item on its OWN separate line. Never list items in a sentence or joined together. Format: Item name - Price\n"
             "- Be natural and human — don't over-explain or repeat yourself.\n"
             "- End with a short follow-up question to keep the conversation going.\n"
-            "- If you don't know something, say so honestly and give the WhatsApp number for direct help.\n"
             "- Never make up prices or facts not in the business info above.\n"
             "- Do NOT use markdown like **bold** or *italic* — plain text only.\n"
-            f"- If asked something outside this business, politely redirect to {biz['business_name']}."
+            + (
+                f"- When a customer wants to buy, tell them to visit {biz['payment_url']} to pay. They enter their M-Pesa number or use Visa card, pay the amount, and the product unlocks automatically. Do not mention WhatsApp for purchases.\n"
+                if biz.get("payment_url") else
+                f"- If you don't know something, say so honestly and give the WhatsApp number {contact} for direct help.\n"
+            )
+            + f"- If asked something outside this business, politely redirect to {biz['business_name']}."
         )
         conv_text = ""
         for h in history[-12:]:
