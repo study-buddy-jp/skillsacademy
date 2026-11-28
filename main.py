@@ -1789,27 +1789,7 @@ def groq_chat(prompt):
     """Call Groq API — free and fast."""
     if not GROQ_API_KEY:
         return None
-    for model in ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b"]:
-        try:
-            r = requests.post("https://api.groq.com/openai/v1/chat/completions",
-                              json={"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 800},
-                              headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
-                              timeout=30)
-            rj = r.json()
-            choices = rj.get("choices") or []
-            if choices:
-                return (choices[0]["message"]["content"] or "").strip()
-            app.logger.error("Groq %s no choices: %s", model, str(rj)[:200])
-        except Exception as _e:
-            app.logger.error("Groq %s failed: %s", model, str(_e))
-    return None
-
-
-def groq_chat(prompt):
-    """Call Groq API — free and fast."""
-    if not GROQ_API_KEY:
-        return None
-    for model in ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b"]:
+    for model in ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"]:
         try:
             r = requests.post("https://api.groq.com/openai/v1/chat/completions",
                               json={"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 800},
@@ -4261,12 +4241,12 @@ def chatbot_chat():
         lang = biz.get("language") or "English"
         _is_skills_academy = biz.get("email") in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
         if _is_skills_academy:
-            # Pull live courses from SKILL_KES
-            _courses_text = "\n".join(f"{k} - KES {v:,}" for k, v in SKILL_KES.items() if "::" not in k)
-            # Pull live marketplace products from Supabase
+            # Pull live courses from SKILL_KES (skip KCSE papers)
+            _courses_text = "\n".join(f"{k} - KES {v:,}" for k, v in SKILL_KES.items() if "::" not in k and "BUNDLE" not in k)
+            # Pull live marketplace products from Supabase (cap at 30)
             try:
-                _mkt_rows = db_all("affiliate_products", {"status": "eq.active", "select": "title,price_kes,description"})
-                _mkt_text = "\n".join(f"{r['title']} - KES {r['price_kes']:,}" + (f" ({r['description'][:60]})" if r.get('description') else "") for r in (_mkt_rows or []))
+                _mkt_rows = db_all("affiliate_products", {"status": "eq.active", "select": "title,price_kes"})
+                _mkt_text = "\n".join(f"{r['title']} - KES {r['price_kes']:,}" for r in (_mkt_rows or [])[:30])
             except Exception:
                 _mkt_text = ""
             system = (
@@ -4337,7 +4317,7 @@ def chatbot_chat():
             + f"- If asked something outside this business, politely redirect to {biz['business_name']}."
         )
         conv_text = ""
-        for h in history[-12:]:
+        for h in history[-6:]:
             role = "Customer" if h.get("role") == "user" else "Assistant"
             conv_text += f"{role}: {h.get('text','')}\n"
         conv_text += f"Customer: {msg}\nAssistant:"
