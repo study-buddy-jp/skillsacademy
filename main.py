@@ -4423,7 +4423,7 @@ def chatbot_subscribe(email, b):
     # M-Pesa payment
     if not phone:
         return jsonify(error="Phone number required."), 400
-    phone = normalise_phone(phone)
+    phone = normalize_phone(phone)
     checkout_id = "CB" + uid()[:16].upper()
     ok = stk_push(phone, amount_kes, checkout_id, f"ChatBot {plan.title()} plan")
     if not ok:
