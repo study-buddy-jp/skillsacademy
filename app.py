@@ -4275,6 +4275,38 @@ function stopRec(){
 """
     st.components.v1.html(_voice_html, height=260)
 
+    # ── Product items state ──────────────────────────────────────────
+    _items_key = "cb_items_" + str((ss.me or {}).get("id",""))
+    if _items_key not in ss:
+        # Pre-fill from existing bot products
+        _existing = []
+        if _bot and _bot.get("products"):
+            for _line in _bot["products"].split("\n"):
+                _line = _line.strip()
+                if _line:
+                    if " - " in _line:
+                        _n, _p = _line.split(" - ", 1)
+                        _existing.append({"name": _n.strip(), "price": _p.strip()})
+                    else:
+                        _existing.append({"name": _line, "price": ""})
+        ss[_items_key] = _existing
+
+    st.markdown("#### 2️⃣ What do you sell?")
+    st.caption("Add each product or service with its price.")
+    _to_delete = None
+    for _i, _item in enumerate(ss[_items_key]):
+        _c1, _c2, _c3 = st.columns([3, 2, 1])
+        _item["name"] = _c1.text_input("Name", value=_item["name"], key=f"iname_{_i}", label_visibility="collapsed", placeholder="Product/service name")
+        _item["price"] = _c2.text_input("Price", value=_item["price"], key=f"iprice_{_i}", label_visibility="collapsed", placeholder="e.g. KES 100")
+        if _c3.button("✕", key=f"idel_{_i}"):
+            _to_delete = _i
+    if _to_delete is not None:
+        ss[_items_key].pop(_to_delete)
+        st.rerun()
+    if st.button("➕ Add item", key="cb_add_item"):
+        ss[_items_key].append({"name": "", "price": ""})
+        st.rerun()
+
     # ── Setup / Update form ──────────────────────────────────────────
     with st.expander("⚙️ " + ("Update chatbot settings" if _bot else "Set up your chatbot"), expanded=not _bot):
         st.caption("💡 Tip: Use the voice button above to speak your details, then copy them into the boxes below.")
@@ -4286,18 +4318,15 @@ function stopRec(){
                                    label_visibility="collapsed")
 
             st.markdown("#### 2️⃣ What do you sell?")
-            st.caption("List your products or services and their prices. One per line is fine.")
-            _prods = st.text_area("Products", value=_bot.get("products","") if _bot else "",
-                                  placeholder="Tomatoes - KES 50\nSpinach - KES 30\nOnions - KES 40\nDelivery available",
-                                  height=120, label_visibility="collapsed")
+            st.caption("Add each product or service with its price.")
 
             st.markdown("#### 3️⃣ What are your working hours?")
             _hours = st.text_input("Hours", value=_bot.get("hours","") if _bot else "",
                                    placeholder="e.g. Every day 7am to 8pm",
                                    label_visibility="collapsed")
 
-            st.markdown("#### 4️⃣ Your phone number (for customers)")
-            _contact = st.text_input("Phone", value=_bot.get("contact","") if _bot else "",
+            st.markdown("#### 4️⃣ Your WhatsApp number (for customers)")
+            _contact = st.text_input("WhatsApp", value=_bot.get("contact","") if _bot else "",
                                      placeholder="e.g. 0712 345 678",
                                      label_visibility="collapsed")
 
@@ -4313,10 +4342,12 @@ function stopRec(){
                                    type="primary", use_container_width=True)
 
         if _submitted:
+            _prods = "\n".join(f"{it['name']} - {it['price']}" if it.get('price') else it['name']
+                               for it in ss[_items_key] if it.get('name','').strip())
             if not _bname.strip():
                 st.error("❌ Please enter your business name.")
             elif not _prods.strip():
-                st.error("❌ Please list at least one product or service.")
+                st.error("❌ Please add at least one product or service.")
             elif not _contact.strip():
                 st.error("❌ Please add your phone number so customers can reach you.")
             else:
@@ -4343,6 +4374,7 @@ function stopRec(){
                     }
                     ss.cb_bot_cache_user = (ss.me or {}).get("id")
                     ss.cb_refresh = False
+                    ss.pop(_items_key, None)
                     st.rerun()
                 elif _rc == 0:
                     st.error("⚠️ Backend is starting up — wait 30 seconds and try again.")
