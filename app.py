@@ -4161,7 +4161,8 @@ def chatbot_page():
     import datetime as _dt
     _today = _dt.date.today().isoformat()
     _expires = (_bot or {}).get("plan_expires", "")
-    _subscribed = bool(_expires and _expires >= _today)
+    _EXEMPT_EMAILS = {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
+    _subscribed = bool(_expires and _expires >= _today) or (ss.me or {}).get("email", "") in _EXEMPT_EMAILS
 
     # Show subscription prompt only if bot exists but subscription expired
     if _bot and not _subscribed and _expires:
