@@ -4304,7 +4304,7 @@ function stopRec(){
         ss[_items_key] = _existing
 
     # ── Setup / Update form ──────────────────────────────────────────
-    with st.expander("⚙️ " + ("Update chatbot settings" if _bot else "Set up your chatbot"), expanded=not _bot):
+    with st.expander("⚙️ Update chatbot settings", expanded=False) if _bot else st.expander("⚙️ Set up your chatbot", expanded=True):
         st.caption("💡 Tip: Use the voice button above to speak your details, then copy them into the boxes below.")
 
         st.markdown("#### 2️⃣ What do you sell?")
