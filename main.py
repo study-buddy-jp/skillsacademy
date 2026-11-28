@@ -4261,11 +4261,20 @@ def chatbot_chat():
         lang = biz.get("language") or "English"
         _is_skills_academy = biz.get("email") in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
         if _is_skills_academy:
+            # Pull live courses from SKILL_KES
+            _courses_text = "\n".join(f"{k} - KES {v:,}" for k, v in SKILL_KES.items() if "::" not in k)
+            # Pull live marketplace products from Supabase
+            try:
+                _mkt_rows = db_all("affiliate_products", {"status": "eq.active", "select": "title,price_kes,description"})
+                _mkt_text = "\n".join(f"{r['title']} - KES {r['price_kes']:,}" + (f" ({r['description'][:60]})" if r.get('description') else "") for r in (_mkt_rows or []))
+            except Exception:
+                _mkt_text = ""
             system = (
                 "You are a friendly sales assistant for Digital Growth Studio / Skills Academy, an online learning platform based in Kenya.\n\n"
                 "COURSES AND PRICES (list each on its OWN line when asked):\n"
-                f"{biz.get('products') or ''}\n\n"
-                "HOW TO REPLY:\n"
+                f"{_courses_text}\n\n"
+                + (f"MARKETPLACE PRODUCTS (list each on its OWN line when asked):\n{_mkt_text}\n\n" if _mkt_text else "")
+                + "HOW TO REPLY:\n"
                 "- Greetings (hi, hello) get a short warm reply of 1-2 sentences only.\n"
                 "- When asked what we offer, list each course on its OWN separate line. Format: Course name - Price. Never list in a sentence.\n"
                 "- Do NOT use markdown like **bold** or *italic* — plain text only.\n"
@@ -4347,10 +4356,18 @@ def chatbot_chat():
 @app.get("/chat/<slug>")
 def chatbot_hosted_page(slug):
     """Serve the hosted chat page for a business — no website needed."""
-    rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "business_name,description,language"})
+    rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "business_name,description,language,contact"})
     biz_name = rows[0]["business_name"] if rows else "Business"
     description = (rows[0].get("description") or "") if rows else ""
     language = (rows[0].get("language") or "English") if rows else "English"
+    contact_raw = (rows[0].get("contact") or "") if rows else ""
+    # Build WhatsApp number — strip spaces, dashes, brackets; convert 07xx to 2547xx
+    import re as _re
+    _wa = _re.sub(r"[^0-9+]", "", contact_raw)
+    if _wa.startswith("07"): _wa = "254" + _wa[1:]
+    elif _wa.startswith("7") and len(_wa) == 9: _wa = "254" + _wa
+    elif _wa.startswith("+254"): _wa = _wa[1:]
+    wa_link = f"https://wa.me/{_wa}" if _wa else ""
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -4377,6 +4394,7 @@ body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:100vh;display:f
 #send-btn:disabled{{background:#94a3b8;cursor:not-allowed;}}
 #powered{{text-align:center;font-size:.7rem;color:#94a3b8;padding:4px;background:#fff;}}
 #powered a{{color:#2563eb;text-decoration:none;}}
+#wa-btn{{margin-left:auto;background:#25d366;color:#fff;border:none;border-radius:999px;padding:8px 14px;font-size:.85rem;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px;text-decoration:none;flex-shrink:0;}}
 </style>
 </head>
 <body>
@@ -4386,6 +4404,7 @@ body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:100vh;display:f
     <div id="biz-name">{biz_name}</div>
     <div id="online">● Online — replies instantly</div>
   </div>
+  {f'<a id="wa-btn" href="{wa_link}" target="_blank">&#128222; WhatsApp</a>' if wa_link else ''}
 </div>
 <div id="messages">
   <div class="msg bot">👋 Hello and welcome to <strong>{biz_name}</strong>! 😊 I'm your virtual assistant, here to help you with anything you need. Feel free to ask about our products, pricing, hours, or anything else. What can I help you with today?</div>
