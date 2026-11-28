@@ -654,6 +654,16 @@ def record_result(checkout_id, code, desc, metadata):
             app.logger.info("Task %s unlocked for %s", task_id, row["email"])
         except Exception:
             app.logger.exception("Failed to unlock task for %s", checkout_id)
+    elif skill.startswith("chatbot_"):
+        try:
+            import datetime as _dt
+            plan = skill[len("chatbot_"):]
+            expiry = (_dt.date.today() + _dt.timedelta(days=30)).isoformat()
+            db_update("chatbots", {"email": row["email"]},
+                      {"plan": plan, "plan_expires": expiry, "active": True})
+            app.logger.info("Chatbot plan %s activated for %s until %s", plan, row["email"], expiry)
+        except Exception:
+            app.logger.exception("Failed to activate chatbot plan for %s", checkout_id)
 
 
 # ---------------- Routes: health ----------------
