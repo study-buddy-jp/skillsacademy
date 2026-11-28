@@ -4330,7 +4330,6 @@ body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:100vh;display:f
   <div id="avatar">🏪</div>
   <div>
     <div id="biz-name">{biz_name}</div>
-    <div id="biz-desc">{description[:60] + ('…' if len(description)>60 else '')}</div>
     <div id="online">● Online — replies instantly</div>
   </div>
 </div>
