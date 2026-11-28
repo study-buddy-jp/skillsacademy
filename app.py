@@ -4329,7 +4329,20 @@ function stopRec(){
         st.caption("💡 Tip: Use the voice button above to speak your details, then copy them into the boxes below.")
 
         st.markdown("#### 2️⃣ What do you sell?")
-        st.caption("Add each product or service with its price.")
+        st.caption("Paste many items at once below (one per line: **Product - Price**), then click Add all. Or add one by one.")
+        _bulk = st.text_area("Paste items here", placeholder="e.g.\nMilk - KES 50\nBread - KES 80\nEggs - KES 20", height=120, key="cb_bulk_paste", label_visibility="collapsed")
+        if st.button("➕ Add all from paste", key="cb_bulk_add"):
+            for _line in _bulk.splitlines():
+                _line = _line.strip()
+                if not _line:
+                    continue
+                if " - " in _line:
+                    _n, _p = _line.split(" - ", 1)
+                    ss[_items_key].append({"name": _n.strip(), "price": _p.strip()})
+                else:
+                    ss[_items_key].append({"name": _line, "price": ""})
+            st.rerun()
+        st.caption("Items added:")
         _to_delete = None
         for _i, _item in enumerate(ss[_items_key]):
             _c1, _c2, _c3 = st.columns([3, 2, 1])
@@ -4340,7 +4353,7 @@ function stopRec(){
         if _to_delete is not None:
             ss[_items_key].pop(_to_delete)
             st.rerun()
-        if st.button("➕ Add item", key="cb_add_item"):
+        if st.button("➕ Add one item", key="cb_add_item"):
             ss[_items_key].append({"name": "", "price": ""})
             st.rerun()
 
