@@ -4135,11 +4135,16 @@ def chatbot_page():
     # Load existing chatbot profile — cache in session so form reruns don't wipe state
     if ss.get("cb_bot_cache_user") != (ss.me or {}).get("id") or ss.get("cb_refresh"):
         _c, _d = api("GET", "/chatbot/mine", {})
-        _bot = _d.get("chatbot") if _c == 200 and _d.get("exists") else None
+        if _c == 200:
+            _bot = _d.get("chatbot") if _d.get("exists") else None
+        else:
+            # Backend sleeping or error — keep existing cache if any
+            _bot = ss.get("cb_bot")
         _stats_c, _stats_d = api("GET", "/chatbot/stats", {})
         ss.cb_bot = _bot
         ss.cb_stats = (_stats_c, _stats_d)
-        ss.cb_bot_cache_user = (ss.me or {}).get("id")
+        if _c == 200:  # only lock cache when backend responded properly
+            ss.cb_bot_cache_user = (ss.me or {}).get("id")
         ss.cb_refresh = False
     else:
         _bot = ss.get("cb_bot")
@@ -4291,25 +4296,26 @@ function stopRec(){
                         _existing.append({"name": _line, "price": ""})
         ss[_items_key] = _existing
 
-    st.markdown("#### 2️⃣ What do you sell?")
-    st.caption("Add each product or service with its price.")
-    _to_delete = None
-    for _i, _item in enumerate(ss[_items_key]):
-        _c1, _c2, _c3 = st.columns([3, 2, 1])
-        _item["name"] = _c1.text_input("Name", value=_item["name"], key=f"iname_{_i}", label_visibility="collapsed", placeholder="Product/service name")
-        _item["price"] = _c2.text_input("Price", value=_item["price"], key=f"iprice_{_i}", label_visibility="collapsed", placeholder="e.g. KES 100")
-        if _c3.button("✕", key=f"idel_{_i}"):
-            _to_delete = _i
-    if _to_delete is not None:
-        ss[_items_key].pop(_to_delete)
-        st.rerun()
-    if st.button("➕ Add item", key="cb_add_item"):
-        ss[_items_key].append({"name": "", "price": ""})
-        st.rerun()
-
     # ── Setup / Update form ──────────────────────────────────────────
     with st.expander("⚙️ " + ("Update chatbot settings" if _bot else "Set up your chatbot"), expanded=not _bot):
         st.caption("💡 Tip: Use the voice button above to speak your details, then copy them into the boxes below.")
+
+        st.markdown("#### 2️⃣ What do you sell?")
+        st.caption("Add each product or service with its price.")
+        _to_delete = None
+        for _i, _item in enumerate(ss[_items_key]):
+            _c1, _c2, _c3 = st.columns([3, 2, 1])
+            _item["name"] = _c1.text_input("Name", value=_item["name"], key=f"iname_{_i}", label_visibility="collapsed", placeholder="Product/service name")
+            _item["price"] = _c2.text_input("Price", value=_item["price"], key=f"iprice_{_i}", label_visibility="collapsed", placeholder="e.g. KES 100")
+            if _c3.button("✕", key=f"idel_{_i}"):
+                _to_delete = _i
+        if _to_delete is not None:
+            ss[_items_key].pop(_to_delete)
+            st.rerun()
+        if st.button("➕ Add item", key="cb_add_item"):
+            ss[_items_key].append({"name": "", "price": ""})
+            st.rerun()
+
         with st.form("cb_setup_form"):
             # Step-by-step with big icons
             st.markdown("#### 1️⃣ What is your business called?")
@@ -4317,8 +4323,7 @@ function stopRec(){
                                    placeholder="e.g. Mama Mboga Groceries",
                                    label_visibility="collapsed")
 
-            st.markdown("#### 2️⃣ What do you sell?")
-            st.caption("Add each product or service with its price.")
+            st.markdown("#### 2️⃣ Products added above ✓")
 
             st.markdown("#### 3️⃣ What are your working hours?")
             _hours = st.text_input("Hours", value=_bot.get("hours","") if _bot else "",
