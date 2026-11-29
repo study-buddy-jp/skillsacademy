@@ -23,6 +23,33 @@ from werkzeug.security import check_password_hash, generate_password_hash
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 20 * 1024 * 1024  # 20 MB — allow image uploads
 
+ALLOWED_ORIGINS = {
+    'https://dgs1.vercel.app',
+    'https://dgsapp.vercel.app',
+    'http://localhost:3000',
+    'http://localhost:8501',
+}
+
+@app.after_request
+def add_cors(response):
+    origin = request.headers.get('Origin', '')
+    if origin in ALLOWED_ORIGINS:
+        response.headers['Access-Control-Allow-Origin'] = origin
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token'
+        response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+    return response
+
+@app.before_request
+def handle_preflight():
+    if request.method == 'OPTIONS':
+        origin = request.headers.get('Origin', '')
+        resp = app.make_default_options_response()
+        if origin in ALLOWED_ORIGINS:
+            resp.headers['Access-Control-Allow-Origin'] = origin
+            resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token'
+            resp.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+        return resp
+
 
 def env(name, default=""):
     return os.environ.get(name, default).strip()
@@ -664,6 +691,53 @@ def record_result(checkout_id, code, desc, metadata):
             app.logger.info("Chatbot plan %s activated for %s until %s", plan, row["email"], expiry)
         except Exception:
             app.logger.exception("Failed to activate chatbot plan for %s", checkout_id)
+    elif skill.startswith("cv_service:"):
+        try:
+            # Mark cv_order as paid so admin knows to work on it
+            db_update("cv_orders", {"checkout_id": checkout_id}, {"status": "paid_awaiting_work"})
+            app.logger.info("CV order confirmed for %s, checkout %s", row["email"], checkout_id)
+        except Exception:
+            app.logger.exception("Failed to mark cv_order for %s", checkout_id)
+    elif skill.startswith("coaching:"):
+        try:
+            # Mark coaching booking as confirmed
+            db_update("coaching_bookings", {"checkout_id": checkout_id}, {"status": "confirmed"})
+            app.logger.info("Coaching booking confirmed for %s, checkout %s", row["email"], checkout_id)
+        except Exception:
+            app.logger.exception("Failed to confirm coaching booking for %s", checkout_id)
+    elif skill.startswith("sponsor_job:"):
+        try:
+            import json as _json, datetime as _dt
+            meta_str = skill[len("sponsor_job:"):]
+            meta = _json.loads(meta_str)
+            tier_key = meta.get("tier", "featured")
+            tier_info = {"featured": 7, "top": 3, "premium": 14}.get(tier_key, 7)
+            expires_ts = time.time() + tier_info * 86400
+            badge = {"featured": "⭐", "top": "🔥", "premium": "👑"}.get(tier_key, "⭐")
+            db_insert("sponsored_jobs", {
+                "id": uid(), "email": meta.get("email", row["email"]),
+                "tier": tier_key, "badge": badge,
+                "title": meta.get("title", ""), "company": meta.get("company", ""),
+                "description": meta.get("desc", ""),
+                "apply_url": meta.get("link", ""),
+                "salary": meta.get("salary", ""),
+                "category": meta.get("category", "Remote"),
+                "status": "active",
+                "expires_ts": expires_ts, "created_ts": now(),
+            })
+            app.logger.info("Sponsored job posted by %s tier=%s", row["email"], tier_key)
+        except Exception:
+            app.logger.exception("Failed to post sponsored job for %s", checkout_id)
+    elif skill == "community_premium":
+        try:
+            import datetime as _dt
+            expiry = (_dt.date.today() + _dt.timedelta(days=30)).isoformat()
+            # Upsert premium membership in users table
+            db_update("users", {"email": row["email"]},
+                      {"premium_until": expiry})
+            app.logger.info("Premium community activated for %s until %s", row["email"], expiry)
+        except Exception:
+            app.logger.exception("Failed to activate premium for %s", checkout_id)
 
 
 # ---------------- Routes: health ----------------
@@ -4506,6 +4580,423 @@ def chatbot_subscribe(email, b):
         "status": "pending", "created_ts": now(), "email": email,
     })
     return jsonify(checkout_id=checkout_id)
+
+
+# ═══════════════════════════════════════════════════════════════
+# NEW INCOME FEATURES
+# ═══════════════════════════════════════════════════════════════
+
+# ── CV Writing Service ────────────────────────────────────────
+CV_PACKAGES = {
+    "basic":    {"name": "Basic CV",          "price_kes": 500,  "desc": "1-page professional CV"},
+    "standard": {"name": "Standard CV + Cover","price_kes": 1000, "desc": "CV + cover letter"},
+    "premium":  {"name": "Premium Bundle",     "price_kes": 1500, "desc": "CV + cover letter + LinkedIn optimisation"},
+}
+
+@app.post("/cv/request")
+@need_user
+def cv_request(email, b):
+    package = (b.get("package") or "basic").strip()
+    if package not in CV_PACKAGES:
+        return jsonify(error="Unknown package."), 400
+    phone = normalize_phone(b.get("phone") or "")
+    if not phone:
+        return jsonify(error="Phone number required."), 400
+    pkg = CV_PACKAGES[package]
+    amount = int(TEST_AMOUNT) if TEST_AMOUNT.isdigit() else pkg["price_kes"]
+    try:
+        ts, pw = stamp_and_password()
+        payload = {
+            "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+            "TransactionType": "CustomerBuyGoodsOnline", "Amount": amount,
+            "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
+            "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
+            "AccountReference": "CVWrite", "TransactionDesc": f"CV Writing - {pkg['name']}",
+        }
+        r = requests.post(
+            f"{DARAJA}/mpesa/stkpush/v1/processrequest",
+            json=payload, headers={"Authorization": f"Bearer {get_token()}"}, timeout=30,
+        )
+        data = r.json()
+    except Exception:
+        app.logger.exception("cv_request STK push failed")
+        return jsonify(error="Could not reach M-Pesa. Please try again."), 502
+    if str(data.get("ResponseCode")) != "0":
+        return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
+    checkout_id = data["CheckoutRequestID"]
+    details = b.get("details") or ""
+    db_insert("payments", {
+        "checkout_id": checkout_id, "phone": phone,
+        "skill": f"cv_service:{package}", "amount": amount,
+        "status": "pending", "created_ts": now(), "email": email,
+    })
+    # Store the order details
+    db_insert("cv_orders", {
+        "id": uid(), "email": email, "package": package,
+        "details": details[:2000], "status": "pending_payment",
+        "checkout_id": checkout_id, "created_ts": now(),
+    })
+    return jsonify(checkout_id=checkout_id)
+
+
+@app.post("/cv/request/card")
+@need_user
+def cv_request_card(email, b):
+    package = (b.get("package") or "basic").strip()
+    if package not in CV_PACKAGES:
+        return jsonify(error="Unknown package."), 400
+    if not PAYSTACK_SECRET:
+        return jsonify(error="Card payments are not switched on yet."), 503
+    pkg = CV_PACKAGES[package]
+    details = b.get("details") or ""
+    ref = "CV" + uid()[:16].upper()
+    try:
+        data = paystack_call("POST", "/transaction/initialize", {
+            "email": email, "amount": pkg["price_kes"] * 100, "currency": "KES", "reference": ref,
+            "callback_url": f"{PUBLIC_URL}/paid",
+            "metadata": {"purpose": f"cv_service:{package}"},
+        })
+    except Exception:
+        return jsonify(error="Could not reach the card service. Please try again."), 502
+    if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
+        return jsonify(error=f"Paystack: {data.get('message', str(data))}"), 502
+    db_insert("payments", {
+        "checkout_id": ref, "phone": "card-kes", "skill": f"cv_service:{package}",
+        "amount": pkg["price_kes"], "status": "pending", "created_ts": now(), "email": email,
+    })
+    db_insert("cv_orders", {
+        "id": uid(), "email": email, "package": package,
+        "details": details[:2000], "status": "pending_payment",
+        "checkout_id": ref, "created_ts": now(),
+    })
+    return jsonify(checkout_id=ref, url=data["data"]["authorization_url"])
+
+
+@app.post("/cv/orders")
+@need_user
+def cv_orders_mine(email, b):
+    rows = db_select("cv_orders", {"email": f"eq.{email}", "select": "*", "order": "created_ts.desc", "limit": "20"}) or []
+    return jsonify(orders=rows)
+
+
+@app.post("/admin/cv/orders")
+@need_user
+def admin_cv_orders(email, b):
+    if not is_admin(email):
+        return jsonify(error="Forbidden"), 403
+    rows = db_select("cv_orders", {"select": "*", "order": "created_ts.desc", "limit": "50"}) or []
+    return jsonify(orders=rows)
+
+
+@app.post("/admin/cv/update")
+@need_user
+def admin_cv_update(email, b):
+    if not is_admin(email):
+        return jsonify(error="Forbidden"), 403
+    order_id = b.get("id")
+    status = (b.get("status") or "").strip()
+    download_url = (b.get("download_url") or "").strip()
+    if not order_id:
+        return jsonify(error="Order ID required."), 400
+    updates = {}
+    if status:
+        updates["status"] = status
+    if download_url:
+        updates["download_url"] = download_url
+    if updates:
+        db_update("cv_orders", {"id": order_id}, updates)
+    return jsonify(ok=True)
+
+
+# ── Coaching Booking ────────────────────────────────────────────
+COACHING_SLOTS = {
+    "30min": {"name": "30-min Strategy Call",  "price_kes": 500,  "minutes": 30},
+    "60min": {"name": "60-min Deep Dive",       "price_kes": 1000, "minutes": 60},
+    "90min": {"name": "90-min Full Audit",      "price_kes": 1500, "minutes": 90},
+}
+
+@app.post("/coaching/book")
+@need_user
+def coaching_book(email, b):
+    slot_type = (b.get("slot_type") or "30min").strip()
+    if slot_type not in COACHING_SLOTS:
+        return jsonify(error="Unknown slot type."), 400
+    phone = normalize_phone(b.get("phone") or "")
+    if not phone:
+        return jsonify(error="Phone number required."), 400
+    slot = COACHING_SLOTS[slot_type]
+    amount = int(TEST_AMOUNT) if TEST_AMOUNT.isdigit() else slot["price_kes"]
+    topic = (b.get("topic") or "")[:500]
+    preferred_time = (b.get("preferred_time") or "")[:100]
+    try:
+        ts, pw = stamp_and_password()
+        payload = {
+            "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+            "TransactionType": "CustomerBuyGoodsOnline", "Amount": amount,
+            "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
+            "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
+            "AccountReference": "Coaching", "TransactionDesc": f"Coaching - {slot['name']}",
+        }
+        r = requests.post(
+            f"{DARAJA}/mpesa/stkpush/v1/processrequest",
+            json=payload, headers={"Authorization": f"Bearer {get_token()}"}, timeout=30,
+        )
+        data = r.json()
+    except Exception:
+        app.logger.exception("coaching_book STK push failed")
+        return jsonify(error="Could not reach M-Pesa. Please try again."), 502
+    if str(data.get("ResponseCode")) != "0":
+        return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
+    checkout_id = data["CheckoutRequestID"]
+    db_insert("payments", {
+        "checkout_id": checkout_id, "phone": phone,
+        "skill": f"coaching:{slot_type}", "amount": amount,
+        "status": "pending", "created_ts": now(), "email": email,
+    })
+    db_insert("coaching_bookings", {
+        "id": uid(), "email": email, "slot_type": slot_type,
+        "topic": topic, "preferred_time": preferred_time,
+        "status": "pending_payment", "checkout_id": checkout_id, "created_ts": now(),
+    })
+    return jsonify(checkout_id=checkout_id)
+
+
+@app.post("/coaching/book/card")
+@need_user
+def coaching_book_card(email, b):
+    slot_type = (b.get("slot_type") or "30min").strip()
+    if slot_type not in COACHING_SLOTS:
+        return jsonify(error="Unknown slot type."), 400
+    if not PAYSTACK_SECRET:
+        return jsonify(error="Card payments are not switched on yet."), 503
+    slot = COACHING_SLOTS[slot_type]
+    topic = (b.get("topic") or "")[:500]
+    preferred_time = (b.get("preferred_time") or "")[:100]
+    ref = "COACH" + uid()[:14].upper()
+    try:
+        data = paystack_call("POST", "/transaction/initialize", {
+            "email": email, "amount": slot["price_kes"] * 100, "currency": "KES", "reference": ref,
+            "callback_url": f"{PUBLIC_URL}/paid",
+            "metadata": {"purpose": f"coaching:{slot_type}"},
+        })
+    except Exception:
+        return jsonify(error="Could not reach the card service. Please try again."), 502
+    if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
+        return jsonify(error=f"Paystack: {data.get('message', str(data))}"), 502
+    db_insert("payments", {
+        "checkout_id": ref, "phone": "card-kes", "skill": f"coaching:{slot_type}",
+        "amount": slot["price_kes"], "status": "pending", "created_ts": now(), "email": email,
+    })
+    db_insert("coaching_bookings", {
+        "id": uid(), "email": email, "slot_type": slot_type,
+        "topic": topic, "preferred_time": preferred_time,
+        "status": "pending_payment", "checkout_id": ref, "created_ts": now(),
+    })
+    return jsonify(checkout_id=ref, url=data["data"]["authorization_url"])
+
+
+@app.post("/coaching/my")
+@need_user
+def coaching_my(email, b):
+    rows = db_select("coaching_bookings", {"email": f"eq.{email}", "select": "*", "order": "created_ts.desc", "limit": "10"}) or []
+    return jsonify(bookings=rows)
+
+
+@app.post("/admin/coaching/list")
+@need_user
+def admin_coaching_list(email, b):
+    if not is_admin(email):
+        return jsonify(error="Forbidden"), 403
+    rows = db_select("coaching_bookings", {"select": "*", "order": "created_ts.desc", "limit": "50"}) or []
+    return jsonify(bookings=rows)
+
+
+@app.post("/admin/coaching/update")
+@need_user
+def admin_coaching_update(email, b):
+    if not is_admin(email):
+        return jsonify(error="Forbidden"), 403
+    booking_id = b.get("id")
+    status = (b.get("status") or "").strip()
+    meeting_link = (b.get("meeting_link") or "").strip()
+    confirmed_time = (b.get("confirmed_time") or "").strip()
+    if not booking_id:
+        return jsonify(error="Booking ID required."), 400
+    updates = {}
+    if status:
+        updates["status"] = status
+    if meeting_link:
+        updates["meeting_link"] = meeting_link
+    if confirmed_time:
+        updates["confirmed_time"] = confirmed_time
+    if updates:
+        db_update("coaching_bookings", {"id": booking_id}, updates)
+    return jsonify(ok=True)
+
+
+# ── Sponsored / Featured Job Listings ─────────────────────────
+SPONSOR_TIERS = {
+    "featured": {"name": "Featured (7 days)",   "price_kes": 500,  "days": 7,  "badge": "⭐"},
+    "top":      {"name": "Top of board (3 days)","price_kes": 1000, "days": 3,  "badge": "🔥"},
+    "premium":  {"name": "Premium (14 days)",    "price_kes": 1500, "days": 14, "badge": "👑"},
+}
+
+@app.post("/jobs/sponsor")
+@need_user
+def jobs_sponsor(email, b):
+    tier = (b.get("tier") or "featured").strip()
+    if tier not in SPONSOR_TIERS:
+        return jsonify(error="Unknown tier."), 400
+    phone = normalize_phone(b.get("phone") or "")
+    if not phone:
+        return jsonify(error="Phone number required."), 400
+    t = SPONSOR_TIERS[tier]
+    # Job listing details
+    title   = (b.get("title")       or "").strip()[:150]
+    company = (b.get("company")     or "").strip()[:100]
+    desc    = (b.get("description") or "").strip()[:2000]
+    link    = (b.get("apply_url")   or "").strip()[:500]
+    salary  = (b.get("salary")      or "").strip()[:100]
+    category= (b.get("category")    or "Remote").strip()[:60]
+    if not title or not company or not desc or not link:
+        return jsonify(error="Title, company, description and apply link required."), 400
+    amount = int(TEST_AMOUNT) if TEST_AMOUNT.isdigit() else t["price_kes"]
+    try:
+        ts, pw = stamp_and_password()
+        payload = {
+            "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+            "TransactionType": "CustomerBuyGoodsOnline", "Amount": amount,
+            "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
+            "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
+            "AccountReference": "SponsorJob", "TransactionDesc": f"Sponsored Job - {t['name']}",
+        }
+        r = requests.post(
+            f"{DARAJA}/mpesa/stkpush/v1/processrequest",
+            json=payload, headers={"Authorization": f"Bearer {get_token()}"}, timeout=30,
+        )
+        data = r.json()
+    except Exception:
+        app.logger.exception("jobs_sponsor STK push failed")
+        return jsonify(error="Could not reach M-Pesa. Please try again."), 502
+    if str(data.get("ResponseCode")) != "0":
+        return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
+    checkout_id = data["CheckoutRequestID"]
+    import json as _json
+    db_insert("payments", {
+        "checkout_id": checkout_id, "phone": phone,
+        "skill": f"sponsor_job:{_json.dumps({'tier':tier,'title':title,'company':company,'desc':desc,'link':link,'salary':salary,'category':category,'email':email})}",
+        "amount": amount, "status": "pending", "created_ts": now(), "email": email,
+    })
+    return jsonify(checkout_id=checkout_id)
+
+
+@app.post("/jobs/sponsor/card")
+@need_user
+def jobs_sponsor_card(email, b):
+    tier = (b.get("tier") or "featured").strip()
+    if tier not in SPONSOR_TIERS:
+        return jsonify(error="Unknown tier."), 400
+    if not PAYSTACK_SECRET:
+        return jsonify(error="Card payments are not switched on yet."), 503
+    t = SPONSOR_TIERS[tier]
+    title   = (b.get("title")       or "").strip()[:150]
+    company = (b.get("company")     or "").strip()[:100]
+    desc    = (b.get("description") or "").strip()[:2000]
+    link    = (b.get("apply_url")   or "").strip()[:500]
+    salary  = (b.get("salary")      or "").strip()[:100]
+    category= (b.get("category")    or "Remote").strip()[:60]
+    if not title or not company or not desc or not link:
+        return jsonify(error="Title, company, description and apply link required."), 400
+    ref = "JOB" + uid()[:15].upper()
+    import json as _json
+    skill_val = f"sponsor_job:{_json.dumps({'tier':tier,'title':title,'company':company,'desc':desc,'link':link,'salary':salary,'category':category,'email':email})}"
+    try:
+        data = paystack_call("POST", "/transaction/initialize", {
+            "email": email, "amount": t["price_kes"] * 100, "currency": "KES", "reference": ref,
+            "callback_url": f"{PUBLIC_URL}/paid",
+            "metadata": {"purpose": "sponsor_job", "tier": tier},
+        })
+    except Exception:
+        return jsonify(error="Could not reach the card service. Please try again."), 502
+    if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
+        return jsonify(error=f"Paystack: {data.get('message', str(data))}"), 502
+    db_insert("payments", {
+        "checkout_id": ref, "phone": "card-kes", "skill": skill_val,
+        "amount": t["price_kes"], "status": "pending", "created_ts": now(), "email": email,
+    })
+    return jsonify(checkout_id=ref, url=data["data"]["authorization_url"])
+
+
+@app.post("/jobs/sponsored/list")
+def jobs_sponsored_list():
+    rows = db_select("sponsored_jobs", {
+        "status": "eq.active", "select": "*",
+        "order": "created_ts.desc", "limit": "20"
+    }) or []
+    # filter expired
+    import datetime as _dt
+    today_ts = time.time()
+    active = [r for r in rows if float(r.get("expires_ts") or 0) > today_ts]
+    return jsonify(jobs=active)
+
+
+# ── Premium Community ───────────────────────────────────────────
+@app.post("/community/premium/subscribe")
+@need_user
+def community_premium_subscribe(email, b):
+    phone = normalize_phone(b.get("phone") or "")
+    if not phone:
+        return jsonify(error="Phone number required."), 400
+    amount = int(TEST_AMOUNT) if TEST_AMOUNT.isdigit() else 300
+    try:
+        ts, pw = stamp_and_password()
+        payload = {
+            "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+            "TransactionType": "CustomerBuyGoodsOnline", "Amount": amount,
+            "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
+            "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
+            "AccountReference": "Premium", "TransactionDesc": "Premium Community - 30 days",
+        }
+        r = requests.post(
+            f"{DARAJA}/mpesa/stkpush/v1/processrequest",
+            json=payload, headers={"Authorization": f"Bearer {get_token()}"}, timeout=30,
+        )
+        data = r.json()
+    except Exception:
+        app.logger.exception("community_premium STK push failed")
+        return jsonify(error="Could not reach M-Pesa. Please try again."), 502
+    if str(data.get("ResponseCode")) != "0":
+        return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
+    checkout_id = data["CheckoutRequestID"]
+    db_insert("payments", {
+        "checkout_id": checkout_id, "phone": phone,
+        "skill": "community_premium", "amount": amount,
+        "status": "pending", "created_ts": now(), "email": email,
+    })
+    return jsonify(checkout_id=checkout_id)
+
+
+@app.post("/community/premium/subscribe/card")
+@need_user
+def community_premium_card(email, b):
+    if not PAYSTACK_SECRET:
+        return jsonify(error="Card payments are not switched on yet."), 503
+    ref = "PREM" + uid()[:14].upper()
+    try:
+        data = paystack_call("POST", "/transaction/initialize", {
+            "email": email, "amount": 300 * 100, "currency": "KES", "reference": ref,
+            "callback_url": f"{PUBLIC_URL}/paid",
+            "metadata": {"purpose": "community_premium"},
+        })
+    except Exception:
+        return jsonify(error="Could not reach the card service. Please try again."), 502
+    if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
+        return jsonify(error=f"Paystack: {data.get('message', str(data))}"), 502
+    db_insert("payments", {
+        "checkout_id": ref, "phone": "card-kes", "skill": "community_premium",
+        "amount": 300, "status": "pending", "created_ts": now(), "email": email,
+    })
+    return jsonify(checkout_id=ref, url=data["data"]["authorization_url"])
 
 
 @app.post("/chatbot/activate")
