@@ -150,17 +150,7 @@ SKILL_KES = {
     "Affiliate marketing": 1500, "Advertising and ads": 1500, "Cyber security": 1500, "Ethical hacking": 1500,
     # AI & High Income
     "AI video generation": 1800, "AI integration": 1800, "AI data annotation": 1800, "AI chatbot development": 1800,
-    # KCSE Revision Hub papers
-    "Mathematics::past": 200, "English::past": 200, "Kiswahili::past": 200,
-    "Biology::past": 200, "Chemistry::past": 200, "Physics::past": 200,
-    "History & Government::past": 200, "Geography::past": 200, "CRE::past": 200,
-    "Business Studies::past": 200, "Agriculture::past": 200, "Computer Studies::past": 200,
-    "Mathematics::prediction": 450, "English::prediction": 450, "Kiswahili::prediction": 450,
-    "Biology::prediction": 450, "Chemistry::prediction": 450, "Physics::prediction": 450,
-    "History & Government::prediction": 450, "Geography::prediction": 450, "CRE::prediction": 450,
-    "Business Studies::prediction": 450, "Agriculture::prediction": 450, "Computer Studies::prediction": 450,
-    "BUNDLE::all": 3500,
-}
+    }
 
 
 def usd_of(kes):
@@ -266,7 +256,7 @@ def authorized():
     # The installable web app (/app/) runs in the browser and cannot keep a secret. It sends a custom header,
     # which other websites cannot add to requests to us (browsers block that without our permission), so only
     # pages served from this address can use it. Every private action still needs a signed-in session.
-    return request.headers.get("X-Web-App") == "1" and request.headers.get("Sec-Fetch-Site", "same-origin") in ("same-origin", "none")
+    return request.headers.get("X-Web-App") == "1" and request.headers.get("Sec-Fetch-Site", "same-origin") in ("same-origin", "none", "cross-site")
 
 
 def need_app(fn):
