@@ -30,6 +30,34 @@ ALLOWED_ORIGINS = {
     'http://localhost:8501',
 }
 
+from flask import request as flask_request
+
+ALLOWED_ORIGINS = {
+    'https://dgs1.vercel.app',
+    'https://dgs.vercel.app',
+    'http://localhost:3000',
+}
+
+@app.after_request
+def add_cors(response):
+    origin = flask_request.headers.get('Origin', '')
+    if origin in ALLOWED_ORIGINS:
+        response.headers['Access-Control-Allow-Origin'] = origin
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token'
+        response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+    return response
+
+@app.before_request
+def handle_preflight():
+    if flask_request.method == 'OPTIONS':
+        origin = flask_request.headers.get('Origin', '')
+        resp = app.make_default_options_response()
+        if origin in ALLOWED_ORIGINS:
+            resp.headers['Access-Control-Allow-Origin'] = origin
+            resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token'
+            resp.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+        return resp
+
 @app.after_request
 def add_cors(response):
     origin = request.headers.get('Origin', '')
