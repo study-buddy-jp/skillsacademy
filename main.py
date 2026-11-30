@@ -4881,7 +4881,9 @@ def _chatbot_sales_reply(message, history, raw_products, country, business_name)
     item = matches[0]
     unit = _chatbot_price(item["price"], item["currency"], country, rate)
     total = _chatbot_price(item["price"] * q, item["currency"], country, rate)
-    return "{} × {} = {}\nItem: {}\nUnit price: {}\nQuantity: {}\nTotal: {}".format(q, unit, total, item["name"], unit, q, total)
+    if country == "INTL":
+        return "Item: {}\\nApproximate unit price: {}\\nQuantity: {}\\nEstimated total: {}".format(item["name"], unit, q, total)
+    return "{} × {} = {}\\nItem: {}\\nUnit price: {}\\nQuantity: {}\\nTotal: {}".format(q, unit, total, item["name"], unit, q, total)
 
 
 @app.post("/chatbot/chat")
