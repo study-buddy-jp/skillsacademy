@@ -4800,6 +4800,85 @@ def chatbot_payment_history(email, b):
     return jsonify(payments=rows)
 
 
+
+def _chatbot_catalogue(raw):
+    items = []
+    for line in (raw or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        m = re.match(r"^(.*?)\s+(?:-|—|:)\s*(?:(KSh|KES|USD|US\$|\$)\s*)?([\d,]+(?:\.\d{1,2})?)\s*$", line, re.I)
+        if m:
+            cur = (m.group(2) or "KES").upper().replace("US$", "USD").replace("$", "USD")
+            items.append({"name": m.group(1).strip(), "price": float(m.group(3).replace(",", "")), "currency": cur})
+        else:
+            p = re.match(r"^(.*?)\s+(?:-|—|:)\s*(.+)$", line)
+            items.append({"name": (p.group(1) if p else line).strip(), "price": None, "currency": "KES"})
+    return items
+
+
+def _chatbot_fx():
+    try:
+        r = requests.get("https://open.er-api.com/v6/latest/KES", timeout=4)
+        r.raise_for_status()
+        rate = float((r.json().get("rates") or {}).get("USD") or 0)
+        if 0 < rate < 1:
+            return rate
+    except Exception:
+        app.logger.warning("Live KES/USD rate unavailable; using approximate fallback.")
+    return 1 / 129
+
+
+def _chatbot_price(price, currency, country, rate):
+    if country == "KE":
+        if currency == "USD":
+            return "KSh {:,.2f}".format(price / rate)
+        return "KSh {:,.2f}".format(price).replace(".00", "")
+    if currency == "USD":
+        return "$" + "{:,.2f}".format(price)
+    return "$" + "{:,.2f}".format(price * rate)
+
+
+def _chatbot_owner_request(message):
+    return bool(re.search(r"\b(owner|boss|proprietor|manager|human|personally|speak to someone|talk to someone|real person)\b", (message or "").casefold()))
+
+
+def _chatbot_catalogue_request(message):
+    return bool(re.search(r"\b(commodities|products|items|goods|services|what do you have|what do you sell|what do you offer|catalogue|catalog|menu)\b", (message or "").casefold()))
+
+
+def _chatbot_sales_reply(message, history, raw_products, country, business_name):
+    items = _chatbot_catalogue(raw_products)
+    if not items:
+        return None
+    if country not in ("KE", "INTL"):
+        return "Which country are you ordering from? I'll show Kenyan prices in KSh and international prices in US dollars."
+    rate = _chatbot_fx() if country == "INTL" else 1 / 129
+    if _chatbot_catalogue_request(message):
+        rows = ["| Commodity / Service | Price |", "|---|---:|"]
+        for item in items:
+            price = "Ask for price" if item["price"] is None else _chatbot_price(item["price"], item["currency"], country, rate)
+            rows.append("| " + item["name"] + " | " + price + " |")
+        note = "\n\nUSD amounts are approximate conversions using the current exchange rate." if country == "INTL" else ""
+        return "Here is the full list from " + business_name + ":\n\n" + "\n".join(rows) + note
+
+    context = " ".join([str(h.get("text", "")) for h in (history or [])[-6:] if h.get("role") == "user"] + [message]).casefold()
+    matches = [item for item in items if item["name"].casefold() in context and item["price"] is not None]
+    if len(matches) != 1:
+        return None
+    words = {"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10}
+    numbers = re.findall(r"\b(\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)\b", message.casefold())
+    if not numbers:
+        return None
+    q = words.get(numbers[-1], int(numbers[-1]) if numbers[-1].isdigit() else 0)
+    if not 1 <= q <= 10000:
+        return None
+    item = matches[0]
+    unit = _chatbot_price(item["price"], item["currency"], country, rate)
+    total = _chatbot_price(item["price"] * q, item["currency"], country, rate)
+    return "{} × {} = {}\nItem: {}\nUnit price: {}\nQuantity: {}\nTotal: {}".format(q, unit, total, item["name"], unit, q, total)
+
+
 @app.post("/chatbot/chat")
 def chatbot_chat():
     """Public endpoint — customer sends a message, AI replies."""
