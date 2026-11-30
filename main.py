@@ -4804,20 +4804,26 @@ def chatbot_payment_history(email, b):
 
 
 def _chatbot_catalogue(raw):
+    """Parse owner-entered catalogue lines with optional pickup details.
+    Example: Item name - KSh 50 | Pickup: Main market, near the bus stage
+    """
     items = []
     for line in (raw or "").splitlines():
         line = line.strip()
         if not line:
             continue
+        pickup = ""
+        parts = re.split(r"\s*\|\s*(?:pickup(?:\s+location)?|collection(?:\s+point)?)\s*:\s*", line, maxsplit=1, flags=re.I)
+        if len(parts) == 2:
+            line, pickup = parts[0].strip(), parts[1].strip()[:240]
         m = re.match(r"^(.*?)\s+(?:-|—|:)\s*(?:(KSh|KES|USD|US\$|\$)\s*)?([\d,]+(?:\.\d{1,2})?)\s*$", line, re.I)
         if m:
             cur = (m.group(2) or "KES").upper().replace("US$", "USD").replace("$", "USD")
-            items.append({"name": m.group(1).strip(), "price": float(m.group(3).replace(",", "")), "currency": cur})
+            items.append({"name": m.group(1).strip(), "price": float(m.group(3).replace(",", "")), "currency": cur, "pickup": pickup})
         else:
             p = re.match(r"^(.*?)\s+(?:-|—|:)\s*(.+)$", line)
-            items.append({"name": (p.group(1) if p else line).strip(), "price": None, "currency": "KES"})
+            items.append({"name": (p.group(1) if p else line).strip(), "price": None, "currency": "KES", "pickup": pickup})
     return items
-
 
 def _chatbot_fx():
     try:
@@ -4863,7 +4869,7 @@ def _chatbot_sales_reply(message, history, raw_products, country, business_name)
         rows = ["| Commodity / Service | Price |", "|---|---:|"]
         for item in items:
             price = "Ask for price" if item["price"] is None else _chatbot_price(item["price"], item["currency"], country, rate)
-            rows.append("| " + item["name"] + " | " + price + " |")
+            rows.append("| " + item["name"] + ((" — Pickup: " + item["pickup"]) if item.get("pickup") else "") + " | " + price + " |")
         note = "\n\nUSD amounts are estimates and may vary with exchange rates." if country == "INTL" else ""
         return "Here is the full list from " + business_name + ":\n\n" + "\n".join(rows) + note
 
@@ -4960,7 +4966,7 @@ def chatbot_chat():
                 "- End with a short question to keep the conversation going.\n"
                 f"- Reply in: {lang}\n\n"
                 "HOW BUYING/PAYMENT WORKS:\n"
-                "1. Go to https://skillsacademy.onrender.com/app\n"
+                "1. Go to https://dgs1.vercel.app\n"
                 "2. Create a free account or sign in\n"
                 "3. Find your course and click Pay\n"
                 "4. Enter your M-Pesa number and confirm the prompt on your phone, OR pay with Visa/Mastercard\n"
