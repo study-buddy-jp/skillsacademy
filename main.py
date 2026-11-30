@@ -4138,10 +4138,10 @@ def earnings_my(email, b):
 def admin_earnings_summary(email, b):
     """Admin: all sales, platform cuts, payout queue."""
     week = (b.get("week") or "").strip()
-    params = {"select": "*", "order": "ts.desc", "limit": "200"}
+    params = {"select": "*", "order": "ts.desc"}
     if week:
         params["payout_week"] = f"eq.{week}"
-    sales = db_select("task_sales", params) or []
+    sales = db_all("task_sales", params)
     total_platform = sum(r["platform_cut"] for r in sales)
     total_sellers  = sum(r["seller_cut"]   for r in sales)
     total_promoters= sum(r["promoter_cut"] for r in sales)
