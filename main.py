@@ -2647,6 +2647,32 @@ def admin_stats(email, b):
     )
 
 
+@app.post("/admin/chatbots")
+@need_admin
+def admin_chatbots(email, b):
+    """Admin-only chatbot portfolio and subscription payment overview."""
+    bots = db_all("chatbots", {"select": "email,business_name,slug,plan,plan_expires,active,created_ts"})
+    pays = db_all("payments", {"skill": "like.chatbot_*", "select": "checkout_id,email,skill,amount,status,created_ts"})
+    bots = sorted(bots or [], key=lambda x: x.get("created_ts") or 0, reverse=True)
+    pays = sorted(pays or [], key=lambda x: x.get("created_ts") or 0, reverse=True)
+    today = __import__("datetime").date.today().isoformat()
+    for bot in bots:
+        expiry = bot.get("plan_expires") or ""
+        bot["subscription_status"] = "active" if expiry and expiry >= today else ("expired" if expiry else "not activated")
+        bot["chat_url"] = "https://dgs1.vercel.app/chat/" + (bot.get("slug") or "")
+    return jsonify(
+        chatbots=bots,
+        payments=[{"checkout_id": p.get("checkout_id") or "", "email": p.get("email") or "",
+                   "skill": p.get("skill") or "", "amount": p.get("amount") or 0,
+                   "status": p.get("status") or "", "created_ts": p.get("created_ts") or 0} for p in pays],
+        chatbot_count=len(bots),
+        active_count=sum(1 for x in bots if x["subscription_status"] == "active"),
+        expired_count=sum(1 for x in bots if x["subscription_status"] == "expired"),
+        pending_count=sum(1 for x in pays if x.get("status") == "pending"),
+        paid_total=sum(int(x.get("amount") or 0) for x in pays if x.get("status") == "paid")
+    )
+
+
 @app.post("/admin/job")
 @need_admin
 def admin_job(email, b):
@@ -4709,6 +4735,40 @@ def chatbot_stats(email, b):
     return jsonify(total=len(all_convs), today=len(today_rows))
 
 
+@app.post("/chatbot/analytics")
+@need_user
+def chatbot_analytics(email, b):
+    """Owner-only analytics derived from this chatbot's own messages and catalogue."""
+    bots = db_select("chatbots", {"email": f"eq.{email}", "select": "slug,products"})
+    if not bots:
+        return jsonify(popular_products=[], top_enquiries=[])
+    bot = bots[0]
+    slug = bot["slug"]
+    messages = db_select("chatbot_messages", {
+        "slug": f"eq.{slug}", "select": "message", "order": "ts.desc", "limit": "1000"
+    })
+    message_texts = [(m.get("message") or "").casefold() for m in messages]
+    popular = []
+    for line in (bot.get("products") or "").splitlines():
+        item = line.strip()
+        if not item:
+            continue
+        parts = re.match(r"^(.*?)\\s+(?:-|—|:)\\s+(.+)$", item)
+        name = (parts.group(1) if parts else item).strip()
+        if name:
+            count = sum(1 for msg in message_texts if name.casefold() in msg)
+            popular.append({"product": name, "enquiries": count})
+    popular.sort(key=lambda x: x["enquiries"], reverse=True)
+    stop = {"about","would","could","there","their","please","hello","thanks","thank","what","when","where","which","with","from","your","have","does","want","need","price","cost","tell","this","that","them","they","into","just","like","make","help","good","know"}
+    words = {}
+    for msg in message_texts:
+        for word in re.findall(r"[a-z][a-z0-9'-]{3,}", msg):
+            if word not in stop:
+                words[word] = words.get(word, 0) + 1
+    top = [{"topic": k, "mentions": v} for k, v in sorted(words.items(), key=lambda x: (-x[1], x[0]))[:10]]
+    return jsonify(popular_products=popular[:10], top_enquiries=top, messages_analyzed=len(message_texts))
+
+
 @app.post("/chatbot/conversations")
 @need_user
 def chatbot_conversations(email, b):
@@ -4855,7 +4915,7 @@ def chatbot_chat():
             + (
                 f"- When a customer wants to buy, tell them to visit {biz['payment_url']} to pay. They enter their M-Pesa number or use Visa card, pay the amount, and the product unlocks automatically. Do not mention WhatsApp for purchases.\n"
                 if biz.get("payment_url") else
-                f"- If you don't know something, say so honestly and give the WhatsApp number {contact} for direct help.\n"
+                f"- If you don't know something, say so honestly and direct the customer to tap the WhatsApp icon at the top of this chat to contact the business owner directly. Do not ask the customer to provide their phone number in chat.\n"
             )
             + f"- If asked something outside this business, politely redirect to {biz['business_name']}."
         )
