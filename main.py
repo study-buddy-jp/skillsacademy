@@ -5135,22 +5135,19 @@ def chatbot_chat():
         if not rows:
             return jsonify(error="Chatbot not found."), 404
         biz = rows[0]
-        import datetime as _dt
-        FREE_LIMIT = 10
-        OWNER_EMAILS = {ADMIN_EMAIL, "josephnjorogekinyanjui4@gmail.com"}
-        plan_expires = biz.get("plan_expires") or ""
-        subscribed = bool(plan_expires and plan_expires >= _dt.date.today().isoformat())
-        is_owner_account = biz.get("email", "") in OWNER_EMAILS
-        if not subscribed and not is_owner_account:
-            # Once a paid plan has expired, stop new chats immediately. Keep the
-            # business profile and message history intact so renewal can restore service.
+        # Every business bot requires a currently valid paid subscription.
+        # There is no free-chat allowance and no owner/admin bypass: test accounts
+        # must follow the same entitlement rule as customer-owned bots.
+        plan_expires = str(biz.get("plan_expires") or "").strip()
+        subscribed = bool(plan_expires and plan_expires >= datetime.utcnow().date().isoformat())
+        if not subscribed:
             if plan_expires:
                 return jsonify(error="subscription_expired",
-                    message="This business chatbot subscription has expired. Please ask the owner to renew."), 402
-            total_msgs = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id"})
-            if len(total_msgs) >= FREE_LIMIT:
-                return jsonify(error="trial_ended",
-                    message=f"Free trial ({FREE_LIMIT} chats) ended. Owner needs to activate a subscription."), 402
+                    message="This business chatbot subscription has expired. Please ask the owner to renew it to continue chatting.",
+                    subscription_required=True), 402
+            return jsonify(error="subscription_required",
+                message="This business chatbot is not subscribed yet. Please ask the owner to activate a plan before chatting.",
+                subscription_required=True), 402
         contact = biz.get("contact") or "our contact number"
         lang = biz.get("language") or "English"
         country_hint = str(b.get("customer_country") or "").strip().upper()
@@ -5306,9 +5303,12 @@ def chatbot_chat():
 @app.get("/chat/<slug>")
 def chatbot_hosted_page(slug):
     """Serve the hosted chat page for a business — no website needed."""
-    rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "business_name,description,language,contact"})
+    rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "business_name,description,language,contact,plan_expires"})
     if not rows:
         return "Business chat not found.", 404
+    plan_expires = str(rows[0].get("plan_expires") or "").strip()
+    if not plan_expires or plan_expires < datetime.utcnow().date().isoformat():
+        return ("This business chatbot is not currently subscribed. Please ask the owner to activate or renew its subscription.", 402)
     from html import escape as html_escape
     biz_name = html_escape(rows[0].get("business_name") or "Business")
     description = html_escape(rows[0].get("description") or "")
