@@ -498,7 +498,7 @@ def send_email(to, subject, html):
             timeout=20,
         )
         if r.status_code >= 300:
-            app.logger.error(f"Brevo error {r.status_code}: {r.text[:300]}")
+            app.logger.error(f"Brevo HTTP {r.status_code}: {r.text[:300]}")
         return r.status_code < 300
     except Exception:
         app.logger.exception("Email failed")
@@ -1156,14 +1156,31 @@ def due_reminders():
 
 def run_reminders(send):
     due = due_reminders()
+    email_ready = email_enabled()
+    attempted = 0
     sent = 0
-    if send and email_enabled():
+    failed = 0
+    if send and email_ready:
         for d in due[:REMIND_PER_RUN]:
-            if send_email(d["email"], f"Carry on with {d['skill']}", reminder_email_html(d["name"], d["skill"], d["lesson"])):
+            attempted += 1
+            delivered = send_email(
+                d["email"],
+                f"Carry on with {d['skill']}",
+                reminder_email_html(d["name"], d["skill"], d["lesson"]),
+            )
+            if delivered:
                 db_update("users", {"email": d["email"]}, {"last_reminder": now()})
                 sent += 1
+            else:
+                failed += 1
             time.sleep(0.2)
-    return {"due": len(due), "sent": sent, "email_ready": email_enabled()}
+    return {
+        "due": len(due),
+        "attempted": attempted,
+        "sent": sent,
+        "failed": failed,
+        "email_ready": email_ready,
+    }
 
 
 @app.post("/admin/remind")
