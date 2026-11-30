@@ -4788,6 +4788,32 @@ def chatbot_conversations(email, b):
     return jsonify(conversations=messages)
 
 
+
+@app.post("/chatbot/orders")
+@need_user
+def chatbot_orders(email, b):
+    """Owner-only order inbox, scoped to the signed-in owner's chatbot slug."""
+    bots = db_select("chatbots", {"email": f"eq.{email}", "select": "slug"})
+    if not bots:
+        return jsonify(orders=[])
+    slug = bots[0]["slug"]
+    rows = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id,message,reply,ts",
+                                          "order": "ts.desc", "limit": "500"})
+    orders = []
+    for row in rows:
+        raw = row.get("message") or ""
+        if not raw.startswith("__DGS_ORDER__"):
+            continue
+        try:
+            order = json.loads(raw[len("__DGS_ORDER__"):])
+            order["reply"] = row.get("reply", "")
+            order["ts"] = row.get("ts")
+            orders.append(order)
+        except (ValueError, TypeError):
+            app.logger.warning("Ignoring malformed chatbot order record for slug %s", slug)
+    return jsonify(orders=orders)
+
+
 @app.post("/chatbot/payments")
 @need_user
 def chatbot_payment_history(email, b):
@@ -4890,6 +4916,80 @@ def _chatbot_sales_reply(message, history, raw_products, country, business_name)
     if country == "INTL":
         return "Item: {}\nApproximate unit price: {}\nQuantity: {}\nEstimated total: {}".format(item["name"], unit, q, total) + (("\\nPickup location: " + item["pickup"]) if item.get("pickup") else "")
     return "{} × {} = {}\nItem: {}\nUnit price: {}\nQuantity: {}\nTotal: {}".format(q, unit, total, item["name"], unit, q, total) + (("\\nPickup location: " + item["pickup"]) if item.get("pickup") else "")
+
+
+
+def _chatbot_order_items(text, raw_products):
+    """Resolve an order only against this bot's saved catalogue."""
+    items = _chatbot_catalogue(raw_products)
+    found = []
+    source = (text or "").casefold()
+    for item in items:
+        if item.get("price") is None or not item.get("name"):
+            continue
+        name = item["name"]
+        match = re.search(r"\\b(\\d{1,4})\\s*(?:x|×|pcs?|pieces?|items?)?\\s+" + re.escape(name.casefold()) + r"\\b", source)
+        if not match:
+            match = re.search(re.escape(name.casefold()) + r"\\s*(?:x|×|[-:]|,)?\\s*(\\d{1,4})\\b", source)
+        if match:
+            qty = int(match.group(1))
+            if 1 <= qty <= 1000:
+                found.append({"name": name, "quantity": qty, "unit_price": item["price"],
+                              "currency": item["currency"], "pickup": item.get("pickup", "")})
+        elif re.search(r"\\b" + re.escape(name.casefold()) + r"\\b", source):
+            found.append({"name": name, "quantity": 1, "unit_price": item["price"],
+                          "currency": item["currency"], "pickup": item.get("pickup", "")})
+    return found
+
+
+def _chatbot_order_reply(message, history, raw_products, country, business_name, slug):
+    """Create a quote/order using only the owner's saved products and existing message table."""
+    if country not in ("KE", "INTL"):
+        if re.search(r"\\b(order|buy|purchase|quote|cart)\\b", (message or "").casefold()):
+            return "Which country are you ordering from? I'll calculate Kenyan orders in KSh and international orders in US dollars."
+        return None
+    prior_text = " ".join(str(h.get("text", "")) for h in (history or [])[-12:] if h.get("role") == "user")
+    is_confirm = bool(re.search(r"\\b(confirm(?:\\s+order)?|place order|yes,? place it)\\b", (message or "").casefold()))
+    if is_confirm:
+        items = _chatbot_order_items(prior_text, raw_products)
+        if not items:
+            return None
+        rate = _chatbot_fx() if country == "INTL" else 1 / 129
+        total = sum(x["unit_price"] * x["quantity"] for x in items)
+        order = {"order_id": "DGS-" + uuid.uuid4().hex[:8].upper(), "business": business_name,
+                 "items": items, "total": total, "currency": items[0]["currency"],
+                 "country": country, "created_ts": now(), "status": "New"}
+        try:
+            db_insert("chatbot_messages", {"slug": slug, "message": "__DGS_ORDER__" + json.dumps(order, separators=(",", ":")),
+                                           "reply": "Order " + order["order_id"] + " received. The business owner will confirm availability and payment with you.",
+                                           "ts": now()})
+        except Exception:
+            app.logger.exception("Could not save chatbot order")
+            return "I couldn't save that order just now. Please contact the business owner using the WhatsApp button."
+        lines = ["Order " + order["order_id"] + " received."]
+        for item in items:
+            unit = _chatbot_price(item["unit_price"], item["currency"], country, rate)
+            lines.append("- {} × {} = {}".format(item["name"], item["quantity"], _chatbot_price(item["unit_price"] * item["quantity"], item["currency"], country, rate)))
+            if item.get("pickup"):
+                lines.append("  Pickup: " + item["pickup"])
+        lines.append("Total: " + _chatbot_price(total, order["currency"], country, rate))
+        lines.append("The owner will confirm availability and payment shortly.")
+        return "\\n".join(lines)
+    combined = (prior_text + " " + (message or "")).casefold()
+    items = _chatbot_order_items(combined, raw_products)
+    wants_order = bool(re.search(r"\\b(order|buy|purchase|quote|cart|i want|i need)\\b", (message or "").casefold()))
+    if not wants_order or not items:
+        return None
+    rate = _chatbot_fx() if country == "INTL" else 1 / 129
+    total = sum(x["unit_price"] * x["quantity"] for x in items)
+    lines = ["Here is your order summary:"]
+    for item in items:
+        lines.append("- {} × {} = {}".format(item["name"], item["quantity"], _chatbot_price(item["unit_price"] * item["quantity"], item["currency"], country, rate)))
+        if item.get("pickup"):
+            lines.append("  Pickup: " + item["pickup"])
+    lines.append("Estimated total: " + _chatbot_price(total, items[0]["currency"], country, rate))
+    lines.append("Reply CONFIRM ORDER to send this order to the business, or tell me what to change.")
+    return "\\n".join(lines)
 
 
 @app.post("/chatbot/chat")
@@ -5032,6 +5132,16 @@ def chatbot_chat():
             "\n".join(part for part in (_courses_text, _mkt_text) if part)
             if _is_skills_academy else (biz.get("products") or "")
         )
+        order_reply = None if _is_skills_academy else _chatbot_order_reply(
+            msg, history, sales_catalogue, customer_country,
+            biz.get("business_name") or "this business", slug
+        )
+        if order_reply:
+            try:
+                db_insert("chatbot_messages", {"slug": slug, "message": msg, "reply": order_reply[:1000], "ts": now()})
+            except Exception:
+                pass
+            return jsonify(reply=order_reply)
         sales_reply = _chatbot_sales_reply(
             msg, history, sales_catalogue, customer_country,
             biz.get("business_name") or "this business"
