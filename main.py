@@ -4686,6 +4686,8 @@ def chatbot_register(email, b):
     plan        = (b.get("plan") or "starter")  # starter / growth / pro
     if not biz_name:
         return jsonify(error="Business name is required."), 400
+    if not contact:
+        return jsonify(error="Add your WhatsApp number so customers can reach you directly from the chat."), 400
     slug = _chatbot_slug(biz_name)
     # Ensure unique slug
     existing = db_select("chatbots", {"slug": f"eq.{slug}", "select": "id,email"})
