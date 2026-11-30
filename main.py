@@ -678,8 +678,8 @@ def _record_store_ref_sale(payment_row, checkout_id):
     sale_id = hashlib.sha256(f"DGSREF:{checkout_id}".encode()).hexdigest()[:32]
     if db_select("task_sales", {"id": f"eq.{sale_id}", "select": "id"}):
         return
-    # DGS platform-store referral split: 35% to promoter, remainder to platform.
-    promoter_cut = int(amount * 0.35)
+    # DGS platform-store referral split: 25% to promoter, remainder to platform.
+    promoter_cut = int(amount * 0.25)
     seller_cut = amount - promoter_cut
     import datetime as _dt
     db_insert("task_sales", {
@@ -3966,8 +3966,8 @@ def affiliate_ref_sale():
             is_platform_product = (p["owner_email"] == ADMIN_EMAIL)
             if is_platform_product:
                 # Platform's OWN digital product sold by a promoter
-                # Promoter: 35%, Platform (owner): 65%
-                promoter_cut = int(amount_kes * 0.35)
+                # Promoter: 25%, Platform (owner): 75%
+                promoter_cut = int(amount_kes * 0.25)
                 platform_cut = 0   # owner IS the platform; recorded as seller_cut
                 seller_cut   = amount_kes - promoter_cut
             else:
@@ -4294,7 +4294,7 @@ def affiliate_apply(email, b):
         if not store_product or not store_product.get("active"):
             return jsonify(error="Product not found"), 404
         owner_email = ADMIN_EMAIL
-        payout_kes = int(int(store_product.get("price_kes") or 0) * 0.35)
+        payout_kes = int(int(store_product.get("price_kes") or 0) * 0.25)
     if owner_email == email:
         return jsonify(error="You cannot promote your own product."), 400
     existing = db_select("affiliate_applications",
