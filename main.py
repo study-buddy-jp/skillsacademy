@@ -4852,7 +4852,7 @@ def _chatbot_sales_reply(message, history, raw_products, country, business_name)
     if not items:
         return None
     if country not in ("KE", "INTL"):
-        price_question = _chatbot_catalogue_request(message) or bool(re.search(r"\\b(price|cost|how much|order|buy|quantity|items)\\b", (message or "").casefold()))
+        price_question = _chatbot_catalogue_request(message) or bool(re.search(r"\b(price|cost|how much|order|buy|quantity|items)\b", (message or "").casefold()))
         if price_question:
             return "Which country are you ordering from? I'll show Kenyan prices in KSh and international prices in US dollars."
         return None
