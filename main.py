@@ -5002,7 +5002,8 @@ def chatbot_chat():
             "- End with a short follow-up question to keep the conversation going.\n"
             "- Never make up prices or facts not in the business info above.\n"
             "- If the customer wants to speak to the owner, or needs help the bot cannot provide, tell them to tap the WhatsApp icon at the top of this chat. The icon opens the owner's WhatsApp directly. Never ask the customer to submit their phone number in chat.\n"
-            "- Do NOT use markdown like **bold** or *italic* — plain text only.\n"
+            "- Keep answers concise and direct; explain more only when necessary or requested.\n"
+            "- When asked for the full catalogue, use a two-column Markdown table with every saved product/service and its price.\n"
             + (
                 f"- When a customer wants to buy, tell them to visit {biz['payment_url']} to pay. They enter their M-Pesa number or use Visa card, pay the amount, and the product unlocks automatically. Do not mention WhatsApp for purchases.\n"
                 if biz.get("payment_url") else
@@ -5205,7 +5206,7 @@ async function sendMsg(){{
     const r=await fetch(`${{API}}/chatbot/chat`,{{
       method:'POST',
       headers:{{'Content-Type':'application/json'}},
-      body:JSON.stringify({{slug:SLUG,message:text,history}})
+      body:JSON.stringify({{slug:SLUG,message:text,history,customer_timezone:(Intl.DateTimeFormat().resolvedOptions().timeZone||''),customer_country:(function(){{try{{const tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'';if(tz==='Africa/Nairobi')return 'KE';const region=new Intl.Locale(navigator.language||'').region||'';return region==='KE'?'KE':(region?'INTL':'');}}catch(e){{return '';}}}})()}})
     }});
     let d;
     try{{ d=await r.json(); }}catch(je){{ typing.remove(); addMsg('Server error ('+r.status+'). Try again.','bot'); btn.disabled=false; btn.textContent='➤'; return; }}
