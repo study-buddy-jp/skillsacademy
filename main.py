@@ -630,11 +630,78 @@ def query_stk(checkout_id):
     return r.json()
 
 
+def _validated_store_ref(email, skill, ref):
+    """Return a referral username only when it belongs to this store product and another member."""
+    ref = (ref or "").strip().lower()
+    if not ref or not isinstance(skill, str) or not skill.startswith("PROD:"):
+        return ""
+    product_id = skill[5:]
+    product = get_product(product_id)
+    if not product or not product.get("active"):
+        return ""
+    links = db_select("affiliate_ref_links", {
+        "product_id": f"eq.{product_id}", "ref_username": f"eq.{ref}", "select": "promoter_email"
+    }) or []
+    if not links or links[0].get("promoter_email") == email:
+        return ""
+    return ref
+
+
+def _record_store_ref_sale(payment_row):
+    """Credit a verified store referral once, after the payment provider confirms payment."""
+    skill = payment_row.get("skill") or ""
+    if not skill.startswith("PROD:"):
+        return
+    ref = (payment_row.get("result_desc") or "")
+    if not ref.startswith("DGSREF:"):
+        return
+    ref = ref[len("DGSREF:"):].strip().lower()
+    product_id = skill[5:]
+    product = get_product(product_id)
+    if not product:
+        return
+    links = db_select("affiliate_ref_links", {
+        "product_id": f"eq.{product_id}", "ref_username": f"eq.{ref}", "select": "*"
+    }) or []
+    if not links:
+        return
+    link = links[0]
+    buyer_email = (payment_row.get("email") or "").strip().lower()
+    promoter_email = (link.get("promoter_email") or "").strip().lower()
+    if not promoter_email or promoter_email == buyer_email:
+        return
+    amount = int(payment_row.get("amount") or 0)
+    if amount <= 0:
+        return
+    # DGS platform-store referral split: 35% to promoter, remainder to platform.
+    promoter_cut = int(amount * 0.35)
+    seller_cut = amount - promoter_cut
+    import datetime as _dt
+    db_insert("task_sales", {
+        "id": uid(), "sale_type": "affiliate", "product_id": product_id,
+        "product_title": product.get("title") or "Marketplace product",
+        "buyer_email": buyer_email, "seller_email": ADMIN_EMAIL,
+        "promoter_email": promoter_email, "ref_username": ref,
+        "amount_kes": amount, "platform_cut": 0, "seller_cut": seller_cut,
+        "promoter_cut": promoter_cut, "status": "verified",
+        "owner_confirmed": True, "buyer_confirmed": True,
+        "payout_week": _dt.datetime.utcnow().strftime("%Y-%W"), "ts": now()
+    })
+    db_update("affiliate_ref_links", {"id": link["id"]}, {
+        "sales_count": int(link.get("sales_count") or 0) + 1,
+        "total_earned": int(link.get("total_earned") or 0) + promoter_cut,
+        "pending_payout": int(link.get("pending_payout") or 0) + promoter_cut
+    })
+
+
 def record_result(checkout_id, code, desc, metadata):
     rows = db_select("payments", {"checkout_id": f"eq.{checkout_id}", "select": "*"})
     if not rows:
         return
     row = rows[0]
+    # Payment callbacks can be delivered more than once; do not re-run credits.
+    if row.get("status") == "paid":
+        return
     if str(code) != "0":
         if row["status"] == "pending":
             db_update("payments", {"checkout_id": checkout_id}, {"status": "failed", "result_desc": desc or "Payment failed"})
@@ -651,6 +718,10 @@ def record_result(checkout_id, code, desc, metadata):
     if items.get("MpesaReceiptNumber"):
         fields["receipt"] = str(items["MpesaReceiptNumber"]).upper()
     db_update("payments", {"checkout_id": checkout_id}, fields)
+    try:
+        _record_store_ref_sale(row)
+    except Exception:
+        app.logger.exception("Could not credit store referral for M-Pesa payment %s", checkout_id)
     # Post-payment actions based on skill type
     skill = row.get("skill", "")
     if skill.startswith("coin_topup:"):
@@ -1371,9 +1442,11 @@ def pay(email, b):
         return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
 
     checkout_id = data["CheckoutRequestID"]
+    referral = _validated_store_ref(email, skill, b.get("ref"))
     db_insert("payments", {
         "checkout_id": checkout_id, "phone": phone, "skill": skill, "amount": amount,
         "status": "pending", "created_ts": now(), "email": email,
+        "result_desc": f"DGSREF:{referral}" if referral else "",
     })
     return jsonify(checkout_id=checkout_id)
 
@@ -1446,8 +1519,10 @@ def pay_card(email, b):
         app.logger.error("Paystack rejected: %s", data)
         ps_msg = data.get("message") or str(data)
         return jsonify(error=f"Paystack: {ps_msg}"), 502
+    referral = _validated_store_ref(email, skill, b.get("ref"))
     db_insert("payments", {"checkout_id": ref, "phone": "card-usd" if cur == "USD" else "card", "skill": skill, "amount": int(base_price),
-                           "status": "pending", "created_ts": now(), "email": email})
+                           "status": "pending", "created_ts": now(), "email": email,
+                           "result_desc": f"DGSREF:{referral}" if referral else ""})
     return jsonify(checkout_id=ref, url=data["data"]["authorization_url"], currency=cur)
 
 
@@ -1516,8 +1591,12 @@ def settle_card(ref):
         if d.get("currency") != cur or int(d.get("amount") or 0) < amount:
             db_update("payments", {"checkout_id": ref}, {"status": "failed", "result_desc": "Amount paid was too low"})
             return
-        db_update("payments", {"checkout_id": ref}, {"status": "paid", "result_desc": "Paid by card",
+        db_update("payments", {"checkout_id": ref}, {"status": "paid", "result_desc": row.get("result_desc") or "Paid by card",
                                                       "receipt": "PS-" + ref})
+        try:
+            _record_store_ref_sale(row)
+        except Exception:
+            app.logger.exception("Could not credit store referral for card payment %s", ref)
     elif st_ in ("failed", "reversed"):
         db_update("payments", {"checkout_id": ref}, {"status": "failed", "result_desc": "The card payment was not completed."})
 
@@ -3785,6 +3864,9 @@ def affiliate_ref_register(email, b):
     product_id = (b.get("product_id") or "").strip()
     if not product_id:
         return jsonify(error="product_id required."), 400
+    # DGS marketplace products live in products; older affiliate listings live in affiliate_products.
+    if not get_product(product_id) and not db_select("affiliate_products", {"id": f"eq.{product_id}", "select": "id"}):
+        return jsonify(error="Product not found."), 404
     existing = db_select("affiliate_ref_links", {
         "product_id": f"eq.{product_id}", "promoter_email": f"eq.{email}",
         "select": "id,ref_username,clicks,sales_count,total_earned,pending_payout"
@@ -4181,15 +4263,22 @@ def affiliate_apply(email, b):
     if not pid:
         return jsonify(error="Missing product_id"), 400
     prod = db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id,owner_email,title,payout_kes,price_kes"})
-    if not prod:
-        return jsonify(error="Product not found"), 404
-    p = prod[0]
-    if p["owner_email"] == email:
+    if prod:
+        p = prod[0]
+        owner_email = p.get("owner_email")
+        payout_kes = int(p.get("payout_kes") or 0)
+    else:
+        store_product = get_product(str(pid))
+        if not store_product or not store_product.get("active"):
+            return jsonify(error="Product not found"), 404
+        owner_email = ADMIN_EMAIL
+        payout_kes = int(int(store_product.get("price_kes") or 0) * 0.35)
+    if owner_email == email:
         return jsonify(error="You cannot promote your own product."), 400
     existing = db_select("affiliate_applications",
                          {"product_id": f"eq.{pid}", "affiliate_email": f"eq.{email}", "select": "id"})
     if existing:
-        return jsonify(ok=True, payout_kes=p["payout_kes"], already=True)
+        return jsonify(ok=True, payout_kes=payout_kes, already=True)
     # No coin deduction here — coins are deducted at ref/register (link generation)
     me = db_select("users", {"email": f"eq.{email}", "select": "name"})
     name = me[0]["name"] if me else email.split("@")[0]
@@ -4197,11 +4286,11 @@ def affiliate_apply(email, b):
         "product_id": pid,
         "affiliate_email": email,
         "affiliate_name": name,
-        "payout_kes": p["payout_kes"],
+        "payout_kes": payout_kes,
         "status": "active",
         "ts": now(),
     })
-    return jsonify(ok=True, payout_kes=p["payout_kes"])
+    return jsonify(ok=True, payout_kes=payout_kes)
 
 
 # ═══════════════════════════════════════════════════════════════════
