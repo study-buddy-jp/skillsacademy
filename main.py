@@ -4862,7 +4862,7 @@ def _chatbot_sales_reply(message, history, raw_products, country, business_name)
         for item in items:
             price = "Ask for price" if item["price"] is None else _chatbot_price(item["price"], item["currency"], country, rate)
             rows.append("| " + item["name"] + " | " + price + " |")
-        note = "\n\nUSD amounts are approximate conversions using the current exchange rate." if country == "INTL" else ""
+        note = "\n\nUSD amounts are estimates and may vary with exchange rates." if country == "INTL" else ""
         return "Here is the full list from " + business_name + ":\n\n" + "\n".join(rows) + note
 
     context = " ".join([str(h.get("text", "")) for h in (history or [])[-6:] if h.get("role") == "user"] + [message]).casefold()
@@ -4988,6 +4988,7 @@ def chatbot_chat():
             f"- Products/Services: {biz.get('products') or 'Various quality products and services.'}\n"
             f"- Working hours: {biz.get('hours') or 'Contact us for our working hours.'}\n"
             f"- WhatsApp: {contact} (this is a WhatsApp number, not for calls)\n"
+            f"- Customer currency display: {'KSh' if customer_country == 'KE' else 'USD' if customer_country == 'INTL' else 'ask the customer for their country before quoting prices'}\n"
             f"- Reply in: {lang}\n\n"
             "YOUR PERSONALITY:\n"
             "- Warm, friendly and professional — like a top-tier customer service agent\n"
