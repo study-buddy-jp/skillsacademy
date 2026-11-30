@@ -2375,7 +2375,8 @@ def admin_stats(email, b):
         d = by.setdefault(p["skill"], {"skill": p["skill"], "sales": 0, "revenue": 0})
         d["sales"] += 1
         d["revenue"] += p["amount"]
-    recent = sorted(pays, key=lambda p: p["created_ts"], reverse=True)[:30]
+    # Return the complete payment history to the owner-only admin dashboard.
+    recent = sorted(pays, key=lambda p: p["created_ts"], reverse=True)
     new_users = sorted(users, key=lambda u: u["created_ts"], reverse=True)[:15]
     return jsonify(
         revenue_total=sum(p["amount"] for p in real), revenue_today=revenue(1),
@@ -2387,7 +2388,7 @@ def admin_stats(email, b):
         quiz_attempts=len(qr), quiz_passed=sum(1 for r in qr if r["passed"]),
         certificates=len(certs), jobs=len(jobs),
         by_skill=sorted(by.values(), key=lambda d: d["revenue"], reverse=True),
-        recent=[{"when": p["created_ts"], "phone": mask_phone(p["phone"]), "skill": p["skill"],
+        recent=[{"checkout_id": p.get("checkout_id") or "", "when": p["created_ts"], "phone": mask_phone(p["phone"]), "skill": p["skill"],
                  "amount": p["amount"], "status": p["status"], "email": p.get("email") or ""} for p in recent],
         new_users=[{"name": u["name"], "email": u["email"], "when": u["created_ts"]} for u in new_users],
         job_emails_ready=email_enabled(),
