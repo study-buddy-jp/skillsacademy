@@ -4761,6 +4761,11 @@ def chatbot_chat():
         subscribed = bool(plan_expires and plan_expires >= _dt.date.today().isoformat())
         is_owner_account = biz.get("email", "") in OWNER_EMAILS
         if not subscribed and not is_owner_account:
+            # Once a paid plan has expired, stop new chats immediately. Keep the
+            # business profile and message history intact so renewal can restore service.
+            if plan_expires:
+                return jsonify(error="subscription_expired",
+                    message="This business chatbot subscription has expired. Please ask the owner to renew."), 402
             total_msgs = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id"})
             if len(total_msgs) >= FREE_LIMIT:
                 return jsonify(error="trial_ended",
