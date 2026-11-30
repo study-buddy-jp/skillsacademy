@@ -5017,6 +5017,9 @@ def _chatbot_order_reply(message, history, raw_products, country, business_name,
     prior_text = " ".join(str(h.get("text", "")) for h in (history or [])[-12:] if h.get("role") == "user")
     is_confirm = bool(re.search(r"\b(confirm(?:\s+order)?|place order|yes,? place it)\b", (message or "").casefold()))
     if is_confirm:
+        if any(re.search(r"Order DGS-[A-Z0-9]+ received", str(h.get("text", "")), flags=re.I)
+               for h in (history or [])[-8:] if h.get("role") == "assistant"):
+            return "Your order has already been submitted. The business owner will confirm availability and payment shortly."
         items = _chatbot_order_items(prior_text, raw_products)
         if not items:
             return None
