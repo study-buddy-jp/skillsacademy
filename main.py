@@ -5018,7 +5018,7 @@ def chatbot_chat():
             + f"- If asked something outside this business, politely redirect to {biz['business_name']}."
         )
         sales_catalogue = (
-            "\\n".join(part for part in (_courses_text, _mkt_text) if part)
+            "\n".join(part for part in (_courses_text, _mkt_text) if part)
             if _is_skills_academy else (biz.get("products") or "")
         )
         sales_reply = _chatbot_sales_reply(
