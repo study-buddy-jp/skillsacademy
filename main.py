@@ -917,6 +917,22 @@ def web_app(name="index.html"):
     return resp
 
 
+# Email account verification: codes are short-lived and single-use.
+VERIFICATION_MINUTES = 15
+VERIFICATION_SECONDS = VERIFICATION_MINUTES * 60
+VERIFICATION_MAX_ATTEMPTS = 5
+
+
+def verification_email_html(name, code):
+    return (
+        f"<h2>Verify your {esc(MAIL_FROM_NAME)} account</h2>"
+        f"<p>Hi {esc(name)}, enter this six-digit code to finish creating your account:</p>"
+        f"<p style='font-size:28px;letter-spacing:6px'><b>{esc(code)}</b></p>"
+        f"<p>This code expires in {VERIFICATION_MINUTES} minutes. If you did not create this account, "
+        "you can ignore this email.</p>"
+    )
+
+
 # ---------------- Routes: accounts ----------------
 @app.post("/signup")
 @need_app
@@ -933,6 +949,8 @@ def signup():
         return jsonify(error="Choose a password of at least 8 characters."), 400
     if not b.get("adult"):
         return jsonify(error="You must confirm that you are 18 or older."), 400
+    if not email_enabled():
+        return jsonify(error="Email verification is temporarily unavailable. Please try again later."), 503
     try:
         if count_attempts("signup", "global", 3600) >= 40:
             return jsonify(error="Too many sign-ups right now. Please try again later."), 429
@@ -944,16 +962,99 @@ def signup():
         goal = (b.get("goal") or "").strip()
         db_insert("users", {"email": email, "name": name, "pw_hash": generate_password_hash(password),
                             "alerts": bool(b.get("alerts", True)), "created_ts": now(),
-                            "national_id": national_id, "whatsapp": phone, "goal": goal})
-        # Notify the configured owner without exposing passwords, tokens or other secrets.
-        if ADMIN_EMAIL and email_enabled():
-            send_email(ADMIN_EMAIL, "New Skills Academy member",
-                       f"<p>A new member has registered.</p><p>Name: {esc(name)}</p><p>Email: {esc(email)}</p>")
-        token = make_session(email)
-        return jsonify(token=token, me=build_me(email))
+                            "national_id": national_id, "whatsapp": phone, "goal": goal,
+                            "account_verified": False})
+        code = f"{secrets.randbelow(1000000):06d}"
+        db_delete("account_verification_codes", {"email": email})
+        db_insert("account_verification_codes", {
+            "id": str(uuid.uuid4()), "email": email, "code_hash": _code_hash(email, code),
+            "expires_ts": now() + VERIFICATION_SECONDS, "attempts": 0, "created_ts": now()
+        })
+        sent = send_email(email, f"Verify your {MAIL_FROM_NAME} account",
+                          verification_email_html(name, code))
+        if not sent:
+            app.logger.warning("Verification email could not be delivered for a new account.")
+            return jsonify(error="Your account was created, but we could not send the verification email. Use Resend code to try again.",
+                           verification_required=True, email=email), 503
+        return jsonify(ok=True, verification_required=True, email=email,
+                       message="A verification code has been sent to your email.")
     except Exception:
         app.logger.exception("signup failed")
         return jsonify(error="Could not create the account. Please try again."), 502
+
+
+@app.post("/verify-email")
+@need_app
+def verify_email():
+    b = body()
+    email = clean_email(b.get("email"))
+    code = str(b.get("code") or "").strip()
+    if not email or not re.fullmatch(r"\\d{6}", code):
+        return jsonify(error="Enter the six-digit code sent to your email."), 400
+    try:
+        users = db_select("users", {"email": f"eq.{email}", "select": "email,account_verified"})
+        if not users:
+            return jsonify(error="No account was found for this email."), 404
+        if users[0].get("account_verified"):
+            token = make_session(email)
+            return jsonify(token=token, me=build_me(email), verified=True)
+        rows = db_select("account_verification_codes", {
+            "email": f"eq.{email}", "select": "id,code_hash,expires_ts,attempts",
+            "order": "created_ts.desc", "limit": "1"
+        })
+        if not rows:
+            return jsonify(error="Your code has expired or is unavailable. Request a new code."), 400
+        row = rows[0]
+        if int(row.get("expires_ts") or 0) < now():
+            db_delete("account_verification_codes", {"email": email})
+            return jsonify(error="Your code has expired. Request a new one."), 400
+        if int(row.get("attempts") or 0) >= VERIFICATION_MAX_ATTEMPTS:
+            db_delete("account_verification_codes", {"email": email})
+            return jsonify(error="Too many incorrect attempts. Request a new code."), 429
+        if not hmac.compare_digest(str(row.get("code_hash") or ""), _code_hash(email, code)):
+            db_update("account_verification_codes", {"id": row["id"]},
+                      {"attempts": int(row.get("attempts") or 0) + 1})
+            return jsonify(error="That code is not correct. Check your email and try again."), 400
+        db_update("users", {"email": email}, {"account_verified": True})
+        db_delete("account_verification_codes", {"email": email})
+        token = make_session(email)
+        return jsonify(token=token, me=build_me(email), verified=True)
+    except Exception:
+        app.logger.exception("email verification failed")
+        return jsonify(error="Could not verify your email right now. Please try again."), 502
+
+
+@app.post("/resend-verification")
+@need_app
+def resend_verification():
+    b = body()
+    email = clean_email(b.get("email"))
+    if not email:
+        return jsonify(error="Enter a valid email address."), 400
+    if not email_enabled():
+        return jsonify(error="Email verification is temporarily unavailable."), 503
+    try:
+        users = db_select("users", {"email": f"eq.{email}", "select": "email,name,account_verified"})
+        if not users:
+            return jsonify(error="No account was found for this email."), 404
+        if users[0].get("account_verified"):
+            return jsonify(error="This account is already verified. Please sign in."), 409
+        if count_attempts("verify_resend", email, 3600) >= 3:
+            return jsonify(error="You have requested too many codes. Please wait an hour."), 429
+        log_attempt("verify_resend", email)
+        code = f"{secrets.randbelow(1000000):06d}"
+        db_delete("account_verification_codes", {"email": email})
+        db_insert("account_verification_codes", {
+            "id": str(uuid.uuid4()), "email": email, "code_hash": _code_hash(email, code),
+            "expires_ts": now() + VERIFICATION_SECONDS, "attempts": 0, "created_ts": now()
+        })
+        if not send_email(email, f"Your {MAIL_FROM_NAME} verification code",
+                          verification_email_html(users[0].get("name") or "there", code)):
+            return jsonify(error="We could not send the email. Please try again later."), 502
+        return jsonify(ok=True, message="A new verification code has been sent.")
+    except Exception:
+        app.logger.exception("verification resend failed")
+        return jsonify(error="Could not resend the code. Please try again."), 502
 
 
 @app.post("/login")
@@ -967,10 +1068,13 @@ def login():
     try:
         if count_attempts("login", email, 900) >= 5:
             return jsonify(error="Too many wrong attempts. Please wait 15 minutes and try again."), 429
-        rows = db_select("users", {"email": f"eq.{email}", "select": "email,pw_hash"})
+        rows = db_select("users", {"email": f"eq.{email}", "select": "email,pw_hash,account_verified"})
         if not rows or not check_password_hash(rows[0]["pw_hash"], password):
             log_attempt("login", email)
             return jsonify(error="Wrong email or password."), 401
+        if not rows[0].get("account_verified", True):
+            return jsonify(error="Please verify your email before signing in.",
+                           verification_required=True, email=email), 403
         token = make_session(email)
         return jsonify(token=token, me=build_me(email))
     except Exception:
