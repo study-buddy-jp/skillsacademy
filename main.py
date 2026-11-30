@@ -4097,8 +4097,9 @@ def affiliate_ref_my_links(email, b):
     result = []
     for r in rows:
         prod = db_select("affiliate_products", {"id": f"eq.{r['product_id']}", "select": "title,price_kes"})
-        r["product_title"] = prod[0]["title"] if prod else r["product_id"]
-        r["product_price"] = prod[0]["price_kes"] if prod else 0
+        store_product = get_product(r["product_id"]) if not prod else None
+        r["product_title"] = prod[0]["title"] if prod else (store_product.get("title") if store_product else r["product_id"])
+        r["product_price"] = prod[0]["price_kes"] if prod else (store_product.get("price_kes", 0) if store_product else 0)
         result.append(r)
     return jsonify(links=result)
 
