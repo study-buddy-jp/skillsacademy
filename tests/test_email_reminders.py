@@ -16,6 +16,7 @@ class BrevoDeliveryTests(unittest.TestCase):
             patch.object(main, "email_enabled", return_value=True),
             patch.object(main, "BREVO_API_KEY", "test-api-key"),
             patch.object(main, "MAIL_FROM", "verified@example.com"),
+            patch.object(main, "PUBLIC_URL", ""),
             patch("main.requests.post", return_value=response),
             self.assertLogs(main.app.logger, level="ERROR") as captured,
         ):
