@@ -715,39 +715,7 @@ def _record_store_ref_sale(payment_row, checkout_id):
     })
 
 
-def record_result(checkout_id, code, desc, metadata):
-    rows = db_select("payments", {"checkout_id": f"eq.{checkout_id}", "select": "*"})
-    if not rows:
-        return
-    row = rows[0]
-    # Payment callbacks can be delivered more than once; do not re-run credits.
-    if row.get("status") == "paid":
-        try:
-            _record_store_ref_sale(row, checkout_id)
-        except Exception:
-            app.logger.exception("Could not retry store referral credit for payment %s", checkout_id)
-        return
-    if str(code) != "0":
-        if row["status"] == "pending":
-            db_update("payments", {"checkout_id": checkout_id}, {"status": "failed", "result_desc": desc or "Payment failed"})
-        return
-    items = {i.get("Name"): i.get("Value") for i in (metadata or {}).get("Item", [])}
-    try:
-        paid = float(items.get("Amount") or 0)
-    except (TypeError, ValueError):
-        paid = 0.0
-    if paid + 0.001 < row["amount"]:
-        db_update("payments", {"checkout_id": checkout_id}, {"status": "failed", "result_desc": "Amount paid was too low"})
-        return
-    ref_marker = f" [DGSREF:{row['result_desc'][len('DGSREF:'):]}]" if (row.get("result_desc") or "").startswith("DGSREF:") else ""
-    fields = {"status": "paid", "result_desc": (desc or "Paid") + ref_marker}
-    if items.get("MpesaReceiptNumber"):
-        fields["receipt"] = str(items["MpesaReceiptNumber"]).upper()
-    db_update("payments", {"checkout_id": checkout_id}, fields)
-    try:
-        _record_store_ref_sale(row, checkout_id)
-    except Exception:
-        app.logger.exception("Could not credit store referral for M-Pesa payment %s", checkout_id)
+def apply_payment_fulfillment(row, checkout_id):
     # Post-payment actions based on skill type
     skill = row.get("skill", "")
     if skill.startswith("coin_topup:"):
@@ -839,6 +807,42 @@ def record_result(checkout_id, code, desc, metadata):
             app.logger.info("Premium community activated for %s until %s", row["email"], expiry)
         except Exception:
             app.logger.exception("Failed to activate premium for %s", checkout_id)
+
+
+def record_result(checkout_id, code, desc, metadata):
+    rows = db_select("payments", {"checkout_id": f"eq.{checkout_id}", "select": "*"})
+    if not rows:
+        return
+    row = rows[0]
+    # Payment callbacks can be delivered more than once; do not re-run credits.
+    if row.get("status") == "paid":
+        try:
+            _record_store_ref_sale(row, checkout_id)
+        except Exception:
+            app.logger.exception("Could not retry store referral credit for payment %s", checkout_id)
+        return
+    if str(code) != "0":
+        if row["status"] == "pending":
+            db_update("payments", {"checkout_id": checkout_id}, {"status": "failed", "result_desc": desc or "Payment failed"})
+        return
+    items = {i.get("Name"): i.get("Value") for i in (metadata or {}).get("Item", [])}
+    try:
+        paid = float(items.get("Amount") or 0)
+    except (TypeError, ValueError):
+        paid = 0.0
+    if paid + 0.001 < row["amount"]:
+        db_update("payments", {"checkout_id": checkout_id}, {"status": "failed", "result_desc": "Amount paid was too low"})
+        return
+    ref_marker = f" [DGSREF:{row['result_desc'][len('DGSREF:'):]}]" if (row.get("result_desc") or "").startswith("DGSREF:") else ""
+    fields = {"status": "paid", "result_desc": (desc or "Paid") + ref_marker}
+    if items.get("MpesaReceiptNumber"):
+        fields["receipt"] = str(items["MpesaReceiptNumber"]).upper()
+    db_update("payments", {"checkout_id": checkout_id}, fields)
+    try:
+        _record_store_ref_sale(row, checkout_id)
+    except Exception:
+        app.logger.exception("Could not credit store referral for M-Pesa payment %s", checkout_id)
+    apply_payment_fulfillment(row, checkout_id)
 
 
 # ---------------- Routes: health ----------------
@@ -1022,6 +1026,30 @@ def coins_buy(email, b):
         "status": "pending", "created_ts": now(), "email": email,
     })
     return jsonify(ok=True, coins_to_receive=coins, checkout_id=checkout_id)
+
+
+
+@app.post("/coins/buy/card")
+@need_user
+def coins_buy_card(email, b):
+    try:
+        coins_req = int(b.get("coins") or 0)
+        kes_req = int(b.get("kes") or 0)
+    except (TypeError, ValueError):
+        return jsonify(error="Enter a valid coin amount."), 400
+    if coins_req > 0:
+        coins = coins_req
+        kes = coins * COIN_VALUE_KES
+    elif kes_req >= COIN_VALUE_KES:
+        kes = kes_req
+        coins = kes // COIN_VALUE_KES
+        kes = coins * COIN_VALUE_KES
+    else:
+        return jsonify(error=f"Minimum top-up is KES {COIN_VALUE_KES} (1 coin)."), 400
+    ref, url, error = _start_card_kes_payment(email, f"coin_topup:{coins}", kes, f"Coin top-up ({coins} coins)", "COIN")
+    if error:
+        return jsonify(error=error), 503 if "not switched on" in error else 502
+    return jsonify(ok=True, coins_to_receive=coins, checkout_id=ref, url=url)
 
 
 @app.post("/alerts")
@@ -1524,6 +1552,29 @@ def paystack_call(method, path, payload=None):
     return r.json()
 
 
+def _start_card_kes_payment(email, skill, amount_kes, description, prefix="GN"):
+    """Create a server-priced KES Paystack checkout and matching pending payment row."""
+    if not PAYSTACK_SECRET:
+        return None, None, "Card payments are not switched on yet."
+    try:
+        ref = prefix + uid()[:16].upper()
+        data = paystack_call("POST", "/transaction/initialize", {
+            "email": email, "amount": int(amount_kes) * 100, "currency": "KES",
+            "reference": ref, "callback_url": f"{PUBLIC_URL}/paid",
+            "metadata": {"purpose": skill, "description": description[:120]},
+        })
+    except Exception:
+        app.logger.exception("Could not initialize card checkout for %s", skill)
+        return None, None, "Could not reach the card service. Please try again."
+    if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
+        return None, None, f"Paystack: {data.get('message', 'Card payment could not start.')}"
+    db_insert("payments", {
+        "checkout_id": ref, "phone": "card-kes", "skill": skill,
+        "amount": int(amount_kes), "status": "pending", "created_ts": now(), "email": email,
+    })
+    return ref, data["data"]["authorization_url"], None
+
+
 @app.post("/pay/card")
 @need_user
 def pay_card(email, b):
@@ -1658,8 +1709,9 @@ def settle_card(ref):
                                                       "receipt": "PS-" + ref})
         try:
             _record_store_ref_sale(row, ref)
+            apply_payment_fulfillment(row, ref)
         except Exception:
-            app.logger.exception("Could not credit store referral for card payment %s", ref)
+            app.logger.exception("Could not fulfil card payment %s", ref)
     elif st_ in ("failed", "reversed"):
         db_update("payments", {"checkout_id": ref}, {"status": "failed", "result_desc": "The card payment was not completed."})
 
@@ -2437,6 +2489,26 @@ def jobs_open(email, b):
     })
     return jsonify(ok=True, pending=True, checkout_id=checkout_id,
                    message="M-Pesa prompt sent! Enter your PIN to unlock this job.")
+
+
+
+@app.post("/jobs/open/card")
+@need_user
+def jobs_open_card(email, b):
+    job_id = (b.get("job_id") or "").strip()
+    if not job_id:
+        return jsonify(error="job_id required."), 400
+    job = db_select("jobs", {"id": f"eq.{job_id}", "select": "id,title"})
+    if not job:
+        return jsonify(error="Job not found."), 404
+    already = db_select("task_unlocks", {"task_id": f"eq.{job_id}", "email": f"eq.{email}", "select": "id"})
+    if already:
+        return jsonify(ok=True, already=True)
+    kes = JOB_OPEN_COINS * COIN_VALUE_KES
+    ref, url, error = _start_card_kes_payment(email, f"task_open:{job_id}", kes, f"Unlock job: {job[0].get('title','Job')}", "JOB")
+    if error:
+        return jsonify(error=error), 503 if "not switched on" in error else 502
+    return jsonify(ok=True, checkout_id=ref, url=url, message="Complete the card checkout; the job unlocks after confirmation.")
 
 
 RSS_FEEDS = [
@@ -3816,6 +3888,26 @@ def tasks_open(email, b):
                    message=f"M-Pesa prompt sent! Enter your PIN to unlock this task.")
 
 
+
+@app.post("/tasks/open/card")
+@need_user
+def tasks_open_card(email, b):
+    task_id = (b.get("task_id") or "").strip()
+    if not task_id:
+        return jsonify(error="task_id required."), 400
+    task = db_select("freelance_tasks", {"id": f"eq.{task_id}", "select": "id,title,status"})
+    if not task:
+        return jsonify(error="Task not found."), 404
+    already = db_select("task_unlocks", {"task_id": f"eq.{task_id}", "email": f"eq.{email}", "select": "id"})
+    if already:
+        return jsonify(ok=True, already=True)
+    kes = TASK_OPEN_COINS * COIN_VALUE_KES
+    ref, url, error = _start_card_kes_payment(email, f"task_open:{task_id}", kes, f"Unlock task: {task[0].get('title','Task')}", "TASK")
+    if error:
+        return jsonify(error=error), 503 if "not switched on" in error else 502
+    return jsonify(ok=True, checkout_id=ref, url=url, message="Complete the card checkout; the task unlocks after confirmation.")
+
+
 @app.post("/tasks/my")
 @need_user
 def tasks_my(email, b):
@@ -4412,6 +4504,27 @@ def affiliate_list_fee(email, b):
 
 # ═══════════════════════════════════════════════════════════════════
 
+
+@app.post("/affiliate/list_fee/card")
+@need_user
+def affiliate_list_fee_card(email, b):
+    title = (b.get("title") or "").strip()
+    desc = (b.get("description") or "").strip()
+    try:
+        price = int(b.get("price_kes") or 0)
+    except (TypeError, ValueError):
+        price = 0
+    link = (b.get("link") or "").strip()
+    if not title or not desc or price < 100:
+        return jsonify(error="Title, description and price (min KES 100) required."), 400
+    fee = max(10, int(price * 0.10))
+    meta = json.dumps({"title": title, "desc": desc, "price": price, "link": link, "email": email})
+    ref, url, error = _start_card_kes_payment(email, f"list_fee:{meta}", fee, f"Marketplace listing fee: {title}", "LIST")
+    if error:
+        return jsonify(error=error), 503 if "not switched on" in error else 502
+    return jsonify(ok=True, checkout_id=ref, url=url)
+
+
 @app.post("/affiliate/post")
 @need_user
 def affiliate_post(email, b):
@@ -4966,6 +5079,20 @@ def chatbot_subscribe(email, b):
         "status": "pending", "created_ts": now(), "email": email,
     })
     return jsonify(checkout_id=checkout_id)
+
+
+
+@app.post("/chatbot/subscribe/card")
+@need_user
+def chatbot_subscribe_card(email, b):
+    plan = (b.get("plan") or "starter").strip().lower()
+    amount_kes = {"starter": 500, "growth": 1500, "pro": 3000}.get(plan)
+    if amount_kes is None:
+        return jsonify(error="Choose a valid chatbot plan."), 400
+    ref, url, error = _start_card_kes_payment(email, f"chatbot_{plan}", amount_kes, f"Chatbot {plan.title()} plan", "BOT")
+    if error:
+        return jsonify(error=error), 503 if "not switched on" in error else 502
+    return jsonify(ok=True, checkout_id=ref, url=url)
 
 
 # ═══════════════════════════════════════════════════════════════
