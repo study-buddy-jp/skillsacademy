@@ -989,7 +989,7 @@ def verify_email():
     b = body()
     email = clean_email(b.get("email"))
     code = str(b.get("code") or "").strip()
-    if not email or not re.fullmatch(r"\\d{6}", code):
+    if not email or not re.fullmatch(r"\d{6}", code):
         return jsonify(error="Enter the six-digit code sent to your email."), 400
     try:
         users = db_select("users", {"email": f"eq.{email}", "select": "email,account_verified"})
