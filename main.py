@@ -4987,7 +4987,7 @@ def chatbot_chat():
                 "- Skills Academy is a platform to learn digital skills, earn money online, and grow your career\n"
                 "- It has: Courses, Jobs/Tasks, Affiliate marketing, Certificates, and a Leaderboard\n"
                 "- It works on any phone browser — no download needed\n"
-                "- Link: https://skillsacademy.onrender.com/app\n"
+                "- Link: https://dgs1.vercel.app\n"
             )
         else:
             system = (
