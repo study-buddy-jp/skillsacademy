@@ -4476,7 +4476,14 @@ def chatbot_chat():
                     message=f"Free trial ({FREE_LIMIT} chats) ended. Owner needs to activate a subscription."), 402
         contact = biz.get("contact") or "our contact number"
         lang = biz.get("language") or "English"
-        _is_skills_academy = biz.get("email") in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
+        # Only the explicitly named DGS/Skills Academy profile may use the platform catalogue.
+        # Other business profiles—even when created under a known owner email—must use
+        # only the products and services saved in that specific chatbot row.
+        _is_skills_academy = (
+            biz.get("email") in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
+            and (biz.get("business_name") or "").strip().casefold()
+                in {"digital growth studio", "skills academy"}
+        )
         if _is_skills_academy:
             # Pull live courses from SKILL_KES (skip KCSE papers)
             _courses_text = "\n".join(f"{k} - KES {v:,}" for k, v in SKILL_KES.items() if "::" not in k and "BUNDLE" not in k)
@@ -4493,8 +4500,9 @@ def chatbot_chat():
                 + (f"MARKETPLACE PRODUCTS (list each on its OWN line when asked):\n{_mkt_text}\n\n" if _mkt_text else "")
                 + "HOW TO REPLY:\n"
                 "- Greetings (hi, hello) get a short warm reply of 1-2 sentences only.\n"
-                "- When asked what we offer, list each course on its OWN separate line. Format: Course name - Price. Never list in a sentence.\n"
-                "- Do NOT use markdown like **bold** or *italic* — plain text only.\n"
+                "- When asked what we offer, show the courses in a Markdown table with exactly two columns: Course / Service and Price.\n"
+                "- Use one table row per item; do not combine multiple items in a paragraph.\n"
+                "- Do not invent or estimate prices.\n"
                 "- Never make up prices not listed above.\n"
                 "- End with a short question to keep the conversation going.\n"
                 f"- Reply in: {lang}\n\n"
@@ -4541,7 +4549,9 @@ def chatbot_chat():
             "HOW TO REPLY:\n"
             "- Match reply length to what was asked. A greeting (hi, hello, hey) gets a short warm reply of 1-2 sentences max.\n"
             "- Only give detailed answers when asked about products, services, prices or hours.\n"
-            "- When asked what you sell or offer, list each item on its OWN separate line. Never list items in a sentence or joined together. Format: Item name - Price\n"
+            "- When asked what you sell or offer, display the saved products/services in a Markdown table with exactly two columns: Commodity / Service and Price.\n"
+            "- Put one saved item on each row. Use only prices explicitly present in this business profile; if an item's price is not provided, write \"Ask for price\".\n"
+            "- Never include products, prices, or business facts from another business or from the platform-wide catalogue.\n"
             "- Be natural and human — don't over-explain or repeat yourself.\n"
             "- End with a short follow-up question to keep the conversation going.\n"
             "- Never make up prices or facts not in the business info above.\n"
@@ -4609,6 +4619,8 @@ body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:var(--chat-view
 .msg.bot{{background:#fff;color:#1e293b;border-bottom-left-radius:4px;align-self:flex-start;box-shadow:0 1px 3px rgba(0,0,0,.08);}}
 .msg.user{{background:#2563eb;color:#fff;border-bottom-right-radius:4px;align-self:flex-end;}}
 .msg.typing{{background:#fff;color:#94a3b8;font-style:italic;}}
+.msg.bot{{white-space:normal;}}
+.msg.bot table{{white-space:normal;}}
 #input-area{{padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e2e8f0;display:flex;gap:8px;flex:0 0 auto;align-items:center;}}
 #msg-input{{flex:1;min-width:0;border:1.5px solid #cbd5e1;border-radius:999px;padding:11px 16px;font-size:16px;outline:none;}}
 #msg-input:focus{{border-color:#2563eb;}}
@@ -4662,10 +4674,58 @@ input.addEventListener('focus',()=>{{
   setTimeout(()=>{{msgsEl.scrollTop=msgsEl.scrollHeight;}},180);
 }});
 
+function appendReplyContent(container,text){{
+  // Render Markdown-style two-column product tables as real, horizontally
+  // scrollable HTML tables. All cell content is assigned with textContent.
+  const lines=String(text||'').split(/\\r?\\n/);
+  let i=0;
+  while(i<lines.length){{
+    const line=lines[i].trim();
+    const isTableRow=line.startsWith('|')&&line.endsWith('|');
+    const next=(lines[i+1]||'').trim();
+    const hasSeparator=isTableRow&&next.startsWith('|')&&next.endsWith('|')&&/^[|:\\-\\s]+$/.test(next);
+    if(hasSeparator){{
+      const parseRow=value=>value.trim().replace(/^\\|/,'').replace(/\\|$/,'').split('|').map(cell=>cell.trim());
+      const wrap=document.createElement('div');
+      wrap.style.cssText='max-width:100%;overflow-x:auto;margin:8px 0;border:1px solid #dbeafe;border-radius:10px;background:#fff;';
+      const table=document.createElement('table');
+      table.style.cssText='border-collapse:collapse;width:100%;min-width:260px;font-size:.88rem;text-align:left;';
+      const head=document.createElement('thead');
+      const headerRow=document.createElement('tr');
+      for(const cell of parseRow(line)){{
+        const th=document.createElement('th');
+        th.textContent=cell;
+        th.style.cssText='padding:10px 12px;background:#dbeafe;color:#1e3a8a;border-bottom:1px solid #bfdbfe;';
+        headerRow.appendChild(th);
+      }}
+      head.appendChild(headerRow);table.appendChild(head);
+      const body=document.createElement('tbody');
+      i+=2;
+      while(i<lines.length&&lines[i].trim().startsWith('|')&&lines[i].trim().endsWith('|')){{
+        const tr=document.createElement('tr');
+        for(const cell of parseRow(lines[i])){{
+          const td=document.createElement('td');
+          td.textContent=cell;
+          td.style.cssText='padding:9px 12px;color:#1e293b;border-bottom:1px solid #e2e8f0;';
+          tr.appendChild(td);
+        }}
+        body.appendChild(tr);i++;
+      }}
+      table.appendChild(body);wrap.appendChild(table);container.appendChild(wrap);
+      continue;
+    }}
+    const paragraph=document.createElement('div');
+    paragraph.textContent=lines[i];
+    if(line) paragraph.style.margin='2px 0';
+    container.appendChild(paragraph);
+    i++;
+  }}
+}}
 function addMsg(text,role){{
   const d=document.createElement('div');
   d.className='msg '+role;
-  d.textContent=text;
+  if(role==='bot') appendReplyContent(d,text);
+  else d.textContent=text;
   msgsEl.appendChild(d);
   msgsEl.scrollTop=msgsEl.scrollHeight;
   return d;
