@@ -4888,8 +4888,8 @@ def _chatbot_sales_reply(message, history, raw_products, country, business_name)
     unit = _chatbot_price(item["price"], item["currency"], country, rate)
     total = _chatbot_price(item["price"] * q, item["currency"], country, rate)
     if country == "INTL":
-        return "Item: {}\nApproximate unit price: {}\nQuantity: {}\nEstimated total: {}".format(item["name"], unit, q, total)
-    return "{} × {} = {}\nItem: {}\nUnit price: {}\nQuantity: {}\nTotal: {}".format(q, unit, total, item["name"], unit, q, total)
+        return "Item: {}\nApproximate unit price: {}\nQuantity: {}\nEstimated total: {}".format(item["name"], unit, q, total) + (("\\nPickup location: " + item["pickup"]) if item.get("pickup") else "")
+    return "{} × {} = {}\nItem: {}\nUnit price: {}\nQuantity: {}\nTotal: {}".format(q, unit, total, item["name"], unit, q, total) + (("\\nPickup location: " + item["pickup"]) if item.get("pickup") else "")
 
 
 @app.post("/chatbot/chat")
@@ -5015,6 +5015,7 @@ def chatbot_chat():
             "- Be natural and human — don't over-explain or repeat yourself.\n"
             "- End with a short follow-up question to keep the conversation going.\n"
             "- Never make up prices or facts not in the business info above.\n"
+            "- If an item has a saved pickup location, tell the customer exactly where to collect it; never guess.\\n"
             "- If the customer wants to speak to the owner, or needs help the bot cannot provide, tell them to tap the WhatsApp icon at the top of this chat. The icon opens the owner's WhatsApp directly. Never ask the customer to submit their phone number in chat.\n"
             "- Keep answers concise and direct; explain more only when necessary or requested.\n"
             "- When asked for the full catalogue, use a two-column Markdown table with every saved product/service and its price.\n"
