@@ -206,6 +206,10 @@ def db_all(table, params=None):
 
 def db_insert(table, row):
     r = requests.post(_url(table), headers=db_headers(), json=row, timeout=15)
+    if not r.ok:
+        # Log only the database response (schema/constraint error), never the row payload.
+        app.logger.error("Supabase insert failed: table=%s status=%s response=%s",
+                         table, r.status_code, (r.text or "")[:800])
     r.raise_for_status()
 
 
@@ -213,6 +217,9 @@ def db_update(table, match, fields):
     qs = _build_qs({k: f"eq.{v}" for k, v in match.items()})
     url = _url(table) + (f"?{qs}" if qs else "")
     r = requests.patch(url, headers=db_headers(), json=fields, timeout=15)
+    if not r.ok:
+        app.logger.error("Supabase update failed: table=%s status=%s response=%s",
+                         table, r.status_code, (r.text or "")[:800])
     r.raise_for_status()
 
 
@@ -4311,17 +4318,23 @@ def affiliate_apply(email, b):
     pid = b.get("product_id")
     if not pid:
         return jsonify(error="Missing product_id"), 400
-    prod = db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id,owner_email,title,payout_kes,price_kes"})
-    if prod:
+    # DGS Marketplace products live in the main products table. Check it first:
+    # querying the legacy affiliate_products table first can fail when its older
+    # schema differs, preventing valid Marketplace promotion applications.
+    store_product = get_product(str(pid))
+    if store_product and store_product.get("active"):
+        owner_email = ADMIN_EMAIL
+        payout_kes = int(int(store_product.get("price_kes") or 0) * 0.25)
+    else:
+        prod = db_select("affiliate_products", {
+            "id": f"eq.{pid}",
+            "select": "id,owner_email,title,payout_kes"
+        })
+        if not prod:
+            return jsonify(error="Product not found"), 404
         p = prod[0]
         owner_email = p.get("owner_email")
         payout_kes = int(p.get("payout_kes") or 0)
-    else:
-        store_product = get_product(str(pid))
-        if not store_product or not store_product.get("active"):
-            return jsonify(error="Product not found"), 404
-        owner_email = ADMIN_EMAIL
-        payout_kes = int(int(store_product.get("price_kes") or 0) * 0.25)
     if owner_email == email:
         return jsonify(error="You cannot promote your own product."), 400
     existing = db_select("affiliate_applications",
