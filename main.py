@@ -4814,6 +4814,37 @@ def chatbot_orders(email, b):
     return jsonify(orders=orders)
 
 
+
+@app.post("/chatbot/orders/status")
+@need_user
+def chatbot_order_status(email, b):
+    """Update an order status only within the signed-in owner's chatbot."""
+    order_id = (b.get("order_id") or "").strip()
+    status = (b.get("status") or "").strip()
+    allowed = {"New", "Confirmed", "Preparing", "Ready for pickup", "Dispatched", "Delivered", "Cancelled"}
+    if not order_id or status not in allowed:
+        return jsonify(error="Choose a valid order and status."), 400
+    bots = db_select("chatbots", {"email": f"eq.{email}", "select": "slug"})
+    if not bots:
+        return jsonify(error="Chatbot not found."), 404
+    slug = bots[0]["slug"]
+    rows = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id,message", "order": "ts.desc", "limit": "500"})
+    for row in rows:
+        raw = row.get("message") or ""
+        if not raw.startswith("__DGS_ORDER__"):
+            continue
+        try:
+            order = json.loads(raw[len("__DGS_ORDER__"):])
+        except (ValueError, TypeError):
+            continue
+        if order.get("order_id") == order_id:
+            order["status"] = status
+            db_update("chatbot_messages", {"id": row["id"], "slug": slug},
+                      {"message": "__DGS_ORDER__" + json.dumps(order, separators=(",", ":"))})
+            return jsonify(ok=True, order_id=order_id, status=status)
+    return jsonify(error="Order not found for this business."), 404
+
+
 @app.post("/chatbot/payments")
 @need_user
 def chatbot_payment_history(email, b):
