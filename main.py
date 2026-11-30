@@ -715,39 +715,7 @@ def _record_store_ref_sale(payment_row, checkout_id):
     })
 
 
-def record_result(checkout_id, code, desc, metadata):
-    rows = db_select("payments", {"checkout_id": f"eq.{checkout_id}", "select": "*"})
-    if not rows:
-        return
-    row = rows[0]
-    # Payment callbacks can be delivered more than once; do not re-run credits.
-    if row.get("status") == "paid":
-        try:
-            _record_store_ref_sale(row, checkout_id)
-        except Exception:
-            app.logger.exception("Could not retry store referral credit for payment %s", checkout_id)
-        return
-    if str(code) != "0":
-        if row["status"] == "pending":
-            db_update("payments", {"checkout_id": checkout_id}, {"status": "failed", "result_desc": desc or "Payment failed"})
-        return
-    items = {i.get("Name"): i.get("Value") for i in (metadata or {}).get("Item", [])}
-    try:
-        paid = float(items.get("Amount") or 0)
-    except (TypeError, ValueError):
-        paid = 0.0
-    if paid + 0.001 < row["amount"]:
-        db_update("payments", {"checkout_id": checkout_id}, {"status": "failed", "result_desc": "Amount paid was too low"})
-        return
-    ref_marker = f" [DGSREF:{row['result_desc'][len('DGSREF:'):]}]" if (row.get("result_desc") or "").startswith("DGSREF:") else ""
-    fields = {"status": "paid", "result_desc": (desc or "Paid") + ref_marker}
-    if items.get("MpesaReceiptNumber"):
-        fields["receipt"] = str(items["MpesaReceiptNumber"]).upper()
-    db_update("payments", {"checkout_id": checkout_id}, fields)
-    try:
-        _record_store_ref_sale(row, checkout_id)
-    except Exception:
-        app.logger.exception("Could not credit store referral for M-Pesa payment %s", checkout_id)
+def apply_payment_fulfillment(row, checkout_id):
     # Post-payment actions based on skill type
     skill = row.get("skill", "")
     if skill.startswith("coin_topup:"):
@@ -839,6 +807,42 @@ def record_result(checkout_id, code, desc, metadata):
             app.logger.info("Premium community activated for %s until %s", row["email"], expiry)
         except Exception:
             app.logger.exception("Failed to activate premium for %s", checkout_id)
+
+
+def record_result(checkout_id, code, desc, metadata):
+    rows = db_select("payments", {"checkout_id": f"eq.{checkout_id}", "select": "*"})
+    if not rows:
+        return
+    row = rows[0]
+    # Payment callbacks can be delivered more than once; do not re-run credits.
+    if row.get("status") == "paid":
+        try:
+            _record_store_ref_sale(row, checkout_id)
+        except Exception:
+            app.logger.exception("Could not retry store referral credit for payment %s", checkout_id)
+        return
+    if str(code) != "0":
+        if row["status"] == "pending":
+            db_update("payments", {"checkout_id": checkout_id}, {"status": "failed", "result_desc": desc or "Payment failed"})
+        return
+    items = {i.get("Name"): i.get("Value") for i in (metadata or {}).get("Item", [])}
+    try:
+        paid = float(items.get("Amount") or 0)
+    except (TypeError, ValueError):
+        paid = 0.0
+    if paid + 0.001 < row["amount"]:
+        db_update("payments", {"checkout_id": checkout_id}, {"status": "failed", "result_desc": "Amount paid was too low"})
+        return
+    ref_marker = f" [DGSREF:{row['result_desc'][len('DGSREF:'):]}]" if (row.get("result_desc") or "").startswith("DGSREF:") else ""
+    fields = {"status": "paid", "result_desc": (desc or "Paid") + ref_marker}
+    if items.get("MpesaReceiptNumber"):
+        fields["receipt"] = str(items["MpesaReceiptNumber"]).upper()
+    db_update("payments", {"checkout_id": checkout_id}, fields)
+    try:
+        _record_store_ref_sale(row, checkout_id)
+    except Exception:
+        app.logger.exception("Could not credit store referral for M-Pesa payment %s", checkout_id)
+    apply_payment_fulfillment(row, checkout_id)
 
 
 # ---------------- Routes: health ----------------
@@ -1658,8 +1662,9 @@ def settle_card(ref):
                                                       "receipt": "PS-" + ref})
         try:
             _record_store_ref_sale(row, ref)
+            apply_payment_fulfillment(row, ref)
         except Exception:
-            app.logger.exception("Could not credit store referral for card payment %s", ref)
+            app.logger.exception("Could not fulfil card payment %s", ref)
     elif st_ in ("failed", "reversed"):
         db_update("payments", {"checkout_id": ref}, {"status": "failed", "result_desc": "The card payment was not completed."})
 
