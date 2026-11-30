@@ -4939,7 +4939,7 @@ def chatbot_chat():
             # Pull live marketplace products from Supabase (cap at 30)
             try:
                 _mkt_rows = db_all("affiliate_products", {"status": "eq.active", "select": "title,price_kes"})
-                _mkt_text = "\n".join(f"{r['title']} - KES {r['price_kes']:,}" for r in (_mkt_rows or [])[:30])
+                _mkt_text = "\n".join(f"{r['title']} - KES {r['price_kes']:,}" for r in (_mkt_rows or []))
             except Exception:
                 _mkt_text = ""
             system = (
