@@ -498,7 +498,16 @@ def send_email(to, subject, html):
             timeout=20,
         )
         if r.status_code >= 300:
-            app.logger.error(f"Brevo HTTP {r.status_code}: {r.text[:300]}")
+            detail = ""
+            try:
+                error_data = r.json()
+                if isinstance(error_data, dict):
+                    detail = str(error_data.get("message") or error_data.get("code") or "")
+            except (ValueError, TypeError):
+                pass
+            if not detail:
+                detail = str(getattr(r, "text", "") or "")[:300]
+            app.logger.error("Brevo HTTP %s: %s", r.status_code, detail)
         return r.status_code < 300
     except Exception:
         app.logger.exception("Email failed")
