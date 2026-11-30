@@ -4789,7 +4789,7 @@ def cv_request(email, b):
     db_insert("cv_orders", {
         "id": uid(), "email": email, "package": package,
         "details": details[:2000], "status": "pending_payment",
-        "checkout_id": checkout_id, "created_ts": now(),
+        "checkout_id": checkout_id,
     })
     return jsonify(checkout_id=checkout_id)
 
@@ -4822,7 +4822,7 @@ def cv_request_card(email, b):
     db_insert("cv_orders", {
         "id": uid(), "email": email, "package": package,
         "details": details[:2000], "status": "pending_payment",
-        "checkout_id": ref, "created_ts": now(),
+        "checkout_id": ref,
     })
     return jsonify(checkout_id=ref, url=data["data"]["authorization_url"])
 
@@ -4830,7 +4830,7 @@ def cv_request_card(email, b):
 @app.post("/cv/orders")
 @need_user
 def cv_orders_mine(email, b):
-    rows = db_select("cv_orders", {"email": f"eq.{email}", "select": "*", "order": "created_ts.desc", "limit": "20"}) or []
+    rows = db_select("cv_orders", {"email": f"eq.{email}", "select": "*", "limit": "20"}) or []
     return jsonify(orders=rows)
 
 
@@ -4922,7 +4922,7 @@ def cv_order_pay_card(email, b):
 def admin_cv_orders(email, b):
     if not is_admin(email):
         return jsonify(error="Forbidden"), 403
-    rows = db_select("cv_orders", {"select": "*", "order": "created_ts.desc", "limit": "50"}) or []
+    rows = db_select("cv_orders", {"select": "*", "limit": "50"}) or []
     return jsonify(orders=rows)
 
 
