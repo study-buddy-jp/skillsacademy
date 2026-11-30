@@ -753,16 +753,29 @@ def apply_payment_fulfillment(row, checkout_id):
     elif skill.startswith("chatbot_"):
         try:
             import datetime as _dt
-            plan = skill[len("chatbot_"):]
-            current = db_select("chatbots", {"email": f"eq.{row['email']}", "select": "plan_expires"})
+            import datetime as _dt
+            raw_plan, sep, target_slug = skill[len("chatbot_"):].partition(":")
+            plan = raw_plan.strip().lower()
+            if plan not in ("starter", "growth", "pro"):
+                raise ValueError("Unknown chatbot plan in payment record")
+            # New payments are pinned to one bot. Legacy payments are only safe
+            # to apply automatically when the account still has exactly one bot.
+            if target_slug:
+                current = db_select("chatbots", {"email": f"eq.{row['email']}", "slug": f"eq.{target_slug}", "select": "id,plan_expires"})
+            else:
+                current = db_select("chatbots", {"email": f"eq.{row['email']}", "select": "id,plan_expires"})
+                if len(current) != 1:
+                    raise ValueError("Legacy chatbot payment cannot be assigned unambiguously")
+            if not current:
+                raise ValueError("Target chatbot not found for payment")
             base_date = _dt.date.today()
-            if current and current[0].get("plan_expires"):
+            if current[0].get("plan_expires"):
                 try:
                     base_date = max(base_date, _dt.date.fromisoformat(current[0]["plan_expires"]))
                 except ValueError:
                     pass
             expiry = (base_date + _dt.timedelta(days=30)).isoformat()
-            db_update("chatbots", {"email": row["email"]},
+            db_update("chatbots", {"id": current[0]["id"], "email": row["email"]},
                       {"plan": plan, "plan_expires": expiry, "active": True})
             app.logger.info("Chatbot plan %s activated for %s until %s", plan, row["email"], expiry)
         except Exception:
@@ -4667,71 +4680,113 @@ def admin_email_test(email, b):
 
 def _chatbot_slug(name):
     """Turn a business name into a URL-safe slug."""
-    import re
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower().strip()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", (name or "").lower().strip()).strip("-")
     return slug[:40] or "business"
+
+
+def _chatbot_owned(email, b, required=True):
+    """Resolve a bot only within the authenticated owner's account."""
+    slug = (b.get("slug") or "").strip()
+    bot_id = (b.get("bot_id") or b.get("id") or "").strip()
+    params = {"email": f"eq.{email}", "select": "*"}
+    if slug:
+        params["slug"] = f"eq.{slug}"
+    elif bot_id:
+        params["id"] = f"eq.{bot_id}"
+    rows = db_select("chatbots", params)
+    if not slug and not bot_id and len(rows) > 1:
+        return None, (jsonify(error="Select a chatbot before opening its workspace.", code="bot_selection_required"), 409)
+    if not rows:
+        if required:
+            return None, (jsonify(error="Chatbot not found for this account."), 404)
+        return None, None
+    return rows[0], None
+
+
+def _chatbot_public(row):
+    item = dict(row)
+    item["chat_url"] = f"https://dgs1.vercel.app/chat/{item.get('slug', '')}"
+    expiry = item.get("plan_expires")
+    item["subscription_status"] = (
+        "active" if expiry and str(expiry) >= datetime.utcnow().date().isoformat()
+        else ("expired" if expiry else "not_activated")
+    )
+    return item
 
 
 @app.post("/chatbot/register")
 @need_user
 def chatbot_register(email, b):
-    """Business owner registers their chatbot profile."""
-    biz_name    = (b.get("business_name") or "").strip()[:80]
+    """Create a new isolated bot, or update only the explicitly selected owned bot."""
+    biz_name = (b.get("business_name") or "").strip()[:80]
     description = (b.get("description") or "").strip()[:500]
-    products    = (b.get("products") or "").strip()[:1000]
-    hours       = (b.get("hours") or "").strip()[:200]
-    contact     = (b.get("contact") or "").strip()[:200]
-    language    = (b.get("language") or "English").strip()[:40]
+    products = (b.get("products") or "").strip()[:1000]
+    hours = (b.get("hours") or "").strip()[:200]
+    contact = (b.get("contact") or "").strip()[:200]
+    language = (b.get("language") or "English").strip()[:40]
     payment_url = (b.get("payment_url") or "").strip()[:200]
-    plan        = (b.get("plan") or "starter")  # starter / growth / pro
+    plan = (b.get("plan") or "starter").strip().lower()
+    if plan not in ("starter", "growth", "pro"):
+        return jsonify(error="Choose a valid chatbot plan."), 400
     if not biz_name:
         return jsonify(error="Business name is required."), 400
     if not contact:
         return jsonify(error="Add your WhatsApp number so customers can reach you directly from the chat."), 400
-    slug = _chatbot_slug(biz_name)
-    # Ensure unique slug
-    existing = db_select("chatbots", {"slug": f"eq.{slug}", "select": "id,email"})
-    if existing and existing[0].get("email") != email:
-        slug = slug + "-" + uid()[:4]
-    # Upsert
-    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "id"})
+
+    selected_slug = (b.get("slug") or "").strip()
+    selected_id = (b.get("bot_id") or b.get("id") or "").strip()
     record = {
-        "email": email, "business_name": biz_name, "slug": slug,
-        "description": description, "products": products,
-        "hours": hours, "contact": contact, "language": language,
-        "payment_url": payment_url,
-        "plan": plan, "active": True, "created_ts": now(),
+        "email": email, "business_name": biz_name, "description": description,
+        "products": products, "hours": hours, "contact": contact,
+        "language": language, "payment_url": payment_url,
+        "plan": plan, "active": True,
     }
-    if rows:
-        supabase_patch("chatbots", {"email": f"eq.{email}"}, record)
+    if selected_slug or selected_id:
+        current, error = _chatbot_owned(email, b)
+        if error:
+            return error
+        db_update("chatbots", {"id": current["id"], "email": email}, record)
+        slug = current["slug"]
     else:
+        base = _chatbot_slug(biz_name)
+        slug = base
+        # A slug is globally unique, including for two bots owned by the same email.
+        for _ in range(8):
+            exists = db_select("chatbots", {"slug": f"eq.{slug}", "select": "id"})
+            if not exists:
+                break
+            slug = f"{base}-{uid()[:8]}"
+        else:
+            return jsonify(error="Could not reserve a unique chatbot link. Please retry."), 503
+        record.update({"slug": slug, "created_ts": now()})
         db_insert("chatbots", record)
-    _base = "https://dgs1.vercel.app"
-    chat_url = f"{_base}/chat/{slug}"
-    return jsonify(ok=True, slug=slug, chat_url=chat_url)
+        current = db_select("chatbots", {"email": f"eq.{email}", "slug": f"eq.{slug}", "select": "*"})
+        current = current[0] if current else {"slug": slug, "business_name": biz_name, "plan": plan}
+    return jsonify(ok=True, slug=slug, chat_url=f"https://dgs1.vercel.app/chat/{slug}", chatbot=_chatbot_public(current))
 
 
 @app.route("/chatbot/mine", methods=["GET", "POST"])
 @need_user
 def chatbot_mine(email, b):
-    """Get the owner's chatbot profile."""
-    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "*"})
-    if not rows:
-        return jsonify(exists=False)
-    r = rows[0]
-    r["chat_url"] = f"https://dgs1.vercel.app/chat/{r['slug']}"
-    return jsonify(exists=True, chatbot=r)
+    """Return all chatbots owned by the signed-in account."""
+    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "*", "order": "created_ts.desc"})
+    bots = [_chatbot_public(row) for row in rows]
+    if not bots:
+        return jsonify(exists=False, chatbots=[])
+    return jsonify(exists=True, chatbots=bots, count=len(bots),
+                   chatbot=bots[0] if len(bots) == 1 else None)
 
 
-@app.route("/chatbot/stats", methods=["GET", "POST"])
+@app.post("/chatbot/stats")
 @need_user
 def chatbot_stats(email, b):
-    """Conversation count for the owner's chatbot."""
-    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "slug"})
-    if not rows:
+    bot, error = _chatbot_owned(email, b, required=False)
+    if error:
+        return error
+    if not bot:
         return jsonify(total=0, today=0)
-    slug = rows[0]["slug"]
-    all_convs  = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id"})
+    slug = bot["slug"]
+    all_convs = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id"})
     today_start = now() - ((now() + 3 * 3600) % 86400)
     today_rows = db_select("chatbot_messages", {"slug": f"eq.{slug}", "ts": f"gte.{today_start}", "select": "id"})
     return jsonify(total=len(all_convs), today=len(today_rows))
@@ -4740,14 +4795,13 @@ def chatbot_stats(email, b):
 @app.post("/chatbot/analytics")
 @need_user
 def chatbot_analytics(email, b):
-    """Owner-only analytics derived from this chatbot's own messages and catalogue."""
-    bots = db_select("chatbots", {"email": f"eq.{email}", "select": "slug,products"})
-    if not bots:
-        return jsonify(popular_products=[], top_enquiries=[])
-    bot = bots[0]
-    slug = bot["slug"]
+    bot, error = _chatbot_owned(email, b, required=False)
+    if error:
+        return error
+    if not bot:
+        return jsonify(popular_products=[], top_enquiries=[], messages_analyzed=0)
     messages = db_select("chatbot_messages", {
-        "slug": f"eq.{slug}", "select": "message", "order": "ts.desc", "limit": "1000"
+        "slug": f"eq.{bot['slug']}", "select": "message", "order": "ts.desc", "limit": "1000"
     })
     message_texts = [(m.get("message") or "").casefold() for m in messages]
     popular = []
@@ -4755,11 +4809,10 @@ def chatbot_analytics(email, b):
         item = line.strip()
         if not item:
             continue
-        parts = re.match(r"^(.*?)\\s+(?:-|—|:)\\s+(.+)$", item)
+        parts = re.match(r"^(.*?)\s+(?:-|—|:)\s+(.+)$", item)
         name = (parts.group(1) if parts else item).strip()
         if name:
-            count = sum(1 for msg in message_texts if name.casefold() in msg)
-            popular.append({"product": name, "enquiries": count})
+            popular.append({"product": name, "enquiries": sum(1 for msg in message_texts if name.casefold() in msg)})
     popular.sort(key=lambda x: x["enquiries"], reverse=True)
     stop = {"about","would","could","there","their","please","hello","thanks","thank","what","when","where","which","with","from","your","have","does","want","need","price","cost","tell","this","that","them","they","into","just","like","make","help","good","know"}
     words = {}
@@ -4774,60 +4827,53 @@ def chatbot_analytics(email, b):
 @app.post("/chatbot/conversations")
 @need_user
 def chatbot_conversations(email, b):
-    """Return recent message/reply pairs for this owner's chatbot only."""
-    bots = db_select("chatbots", {"email": f"eq.{email}", "select": "slug"})
-    if not bots:
+    bot, error = _chatbot_owned(email, b, required=False)
+    if error:
+        return error
+    if not bot:
         return jsonify(conversations=[])
-    slug = bots[0]["slug"]
     messages = db_select("chatbot_messages", {
-        "slug": f"eq.{slug}",
-        "select": "id,message,reply,ts",
-        "order": "ts.desc",
-        "limit": 50,
+        "slug": f"eq.{bot['slug']}", "select": "id,message,reply,ts",
+        "order": "ts.desc", "limit": 50,
     })
     return jsonify(conversations=messages)
-
 
 
 @app.post("/chatbot/orders")
 @need_user
 def chatbot_orders(email, b):
-    """Owner-only order inbox, scoped to the signed-in owner's chatbot slug."""
-    bots = db_select("chatbots", {"email": f"eq.{email}", "select": "slug"})
-    if not bots:
+    bot, error = _chatbot_owned(email, b, required=False)
+    if error:
+        return error
+    if not bot:
         return jsonify(orders=[])
-    slug = bots[0]["slug"]
-    rows = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id,message,reply,ts",
+    rows = db_select("chatbot_messages", {"slug": f"eq.{bot['slug']}", "select": "id,message,reply,ts",
                                           "order": "ts.desc", "limit": "500"})
     orders = []
     for row in rows:
         raw = row.get("message") or ""
-        if not raw.startswith("__DGS_ORDER__"):
-            continue
-        try:
-            order = json.loads(raw[len("__DGS_ORDER__"):])
-            order["reply"] = row.get("reply", "")
-            order["ts"] = row.get("ts")
-            orders.append(order)
-        except (ValueError, TypeError):
-            app.logger.warning("Ignoring malformed chatbot order record for slug %s", slug)
+        if raw.startswith("__DGS_ORDER__"):
+            try:
+                order = json.loads(raw[len("__DGS_ORDER__"):])
+                order["reply"], order["ts"] = row.get("reply", ""), row.get("ts")
+                orders.append(order)
+            except (ValueError, TypeError):
+                app.logger.warning("Ignoring malformed chatbot order record for slug %s", bot["slug"])
     return jsonify(orders=orders)
-
 
 
 @app.post("/chatbot/orders/status")
 @need_user
 def chatbot_order_status(email, b):
-    """Update an order status only within the signed-in owner's chatbot."""
     order_id = (b.get("order_id") or "").strip()
     status = (b.get("status") or "").strip()
     allowed = {"New", "Confirmed", "Preparing", "Ready for pickup", "Dispatched", "Delivered", "Cancelled"}
     if not order_id or status not in allowed:
         return jsonify(error="Choose a valid order and status."), 400
-    bots = db_select("chatbots", {"email": f"eq.{email}", "select": "slug"})
-    if not bots:
-        return jsonify(error="Chatbot not found."), 404
-    slug = bots[0]["slug"]
+    bot, error = _chatbot_owned(email, b)
+    if error:
+        return error
+    slug = bot["slug"]
     rows = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id,message", "order": "ts.desc", "limit": "500"})
     for row in rows:
         raw = row.get("message") or ""
@@ -4848,16 +4894,16 @@ def chatbot_order_status(email, b):
 @app.post("/chatbot/payments")
 @need_user
 def chatbot_payment_history(email, b):
-    """Return the signed-in owner's chatbot subscription payment records."""
-    rows = db_select("payments", {
-        "email": f"eq.{email}",
-        "skill": "like.chatbot_*",
-        "select": "checkout_id,skill,amount,status,created_ts",
-        "order": "created_ts.desc",
-        "limit": 50,
-    })
+    bot, error = _chatbot_owned(email, b, required=False)
+    if error:
+        return error
+    params = {"email": f"eq.{email}", "skill": "like.chatbot_*",
+              "select": "checkout_id,skill,amount,status,created_ts", "order": "created_ts.desc", "limit": 100}
+    rows = db_select("payments", params)
+    if bot:
+        rows = [row for row in rows if (":" + bot["slug"]) in (row.get("skill") or "") or
+                (":" not in (row.get("skill") or ""))]
     return jsonify(payments=rows)
-
 
 
 def _chatbot_catalogue(raw):
@@ -5465,9 +5511,14 @@ def supabase_patch(table, filters, data):
 @need_user
 def chatbot_subscribe(email, b):
     """Record chatbot subscription payment and set expiry."""
-    plan = (b.get("plan") or "starter")
+    plan = (b.get("plan") or "starter").strip().lower()
     phone = (b.get("phone") or "").strip()
-    amount_kes = {"starter": 500, "growth": 1500, "pro": 3000}.get(plan, 500)
+    bot, error = _chatbot_owned(email, b)
+    if error:
+        return error
+    amount_kes = {"starter": 500, "growth": 1500, "pro": 3000}.get(plan)
+    if amount_kes is None:
+        return jsonify(error="Choose a valid chatbot plan."), 400
     if not phone:
         return jsonify(error="Phone number required."), 400
     phone = normalize_phone(phone)
@@ -5497,7 +5548,7 @@ def chatbot_subscribe(email, b):
     checkout_id = data["CheckoutRequestID"]
     db_insert("payments", {
         "checkout_id": checkout_id, "phone": phone,
-        "skill": f"chatbot_{plan}", "amount": amount,
+        "skill": f"chatbot_{plan}:{bot['slug']}", "amount": amount,
         "status": "pending", "created_ts": now(), "email": email,
     })
     return jsonify(checkout_id=checkout_id)
@@ -5511,7 +5562,10 @@ def chatbot_subscribe_card(email, b):
     amount_kes = {"starter": 500, "growth": 1500, "pro": 3000}.get(plan)
     if amount_kes is None:
         return jsonify(error="Choose a valid chatbot plan."), 400
-    ref, url, error = _start_card_kes_payment(email, f"chatbot_{plan}", amount_kes, f"Chatbot {plan.title()} plan", "BOT")
+    bot, error = _chatbot_owned(email, b)
+    if error:
+        return error
+    ref, url, error = _start_card_kes_payment(email, f"chatbot_{plan}:{bot['slug']}", amount_kes, f"Chatbot {plan.title()} plan", "BOT")
     if error:
         return jsonify(error=error), 503 if "not switched on" in error else 502
     return jsonify(ok=True, checkout_id=ref, url=url)
