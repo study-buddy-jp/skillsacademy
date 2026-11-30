@@ -462,7 +462,7 @@ def build_me(email):
         c_["has_photo"] = bool(c_.pop("photo", None))
     jobs_unlocked = is_admin(email) or bool(db_select("job_access", {"email": f"eq.{email}", "select": "email"}))
     receipts = [{"skill": titles.get(r["skill"], r["skill"]), "amount": r["amount"], "receipt": r.get("receipt") or "",
-                 "ts": r["created_ts"], "note": r.get("result_desc") or ""}
+                 "ts": r["created_ts"], "note": (r.get("result_desc") or "").split(" [DGSREF:", 1)[0]}
                 for r in pay_rows if r["amount"] and r["amount"] > 0][:20]
     stats = achievements(lessons_done, len(passed_levels), perfect, len(owned), len(certs), jobs_unlocked, streak_of(active_days))
     return {
