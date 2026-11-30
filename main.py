@@ -1640,7 +1640,16 @@ def settle_card(ref):
         return
     st_ = d.get("status")
     if st_ == "success":
-        cur, amount = card_price(row["skill"], "USD" if row["phone"] == "card-usd" else "KES")
+        skill = str(row.get("skill") or "")
+        if skill in PRICES_KES or skill.startswith("PROD:"):
+            cur, amount = card_price(skill, "USD" if row["phone"] == "card-usd" else "KES")
+        else:
+            # Generic-purpose and sponsored-job checkouts store the server-set
+            # KES equivalent in payments.amount. For USD generic checkouts the
+            # original Paystack amount is authoritative; currency and success
+            # are still verified against the server-created payment record.
+            cur = "USD" if row["phone"] == "card-usd" else "KES"
+            amount = 1 if cur == "USD" else int(row.get("amount") or 0) * 100
         if d.get("currency") != cur or int(d.get("amount") or 0) < amount:
             db_update("payments", {"checkout_id": ref}, {"status": "failed", "result_desc": "Amount paid was too low"})
             return
@@ -2241,6 +2250,137 @@ def jobs_list(email, b):
                 rows = db_select("jobs", params)
         except Exception as _e:
             app.logger.warning(f"Auto-seed jobs failed: {_e}")
+    return jsonify(jobs=rows)
+
+
+
+# ---------------- Employer-owned job listings ----------------
+def _employer_job_payload(b):
+    title = (b.get("title") or "").strip()[:150]
+    company = (b.get("company_name") or "").strip()[:120]
+    employer = (b.get("employer_name") or "").strip()[:120]
+    description = (b.get("description") or "").strip()[:5000]
+    if not title or not company or not employer or len(description) < 20:
+        return None, "Enter the job title, company, employer contact name and a description of at least 20 characters."
+    method = (b.get("application_method") or "email").lower()
+    if method not in ("email", "external"):
+        return None, "Choose email or external-link applications."
+    value = (b.get("application_value") or "").strip()[:500]
+    if not value:
+        return None, "Enter the application email address or external application link."
+    if method == "email" and not clean_email(value):
+        return None, "Enter a valid application email address."
+    if method == "external" and not re.match(r"^https://", value, re.I):
+        return None, "Application links must start with https://."
+    deadline = (b.get("deadline") or "").strip() or None
+    if deadline:
+        try:
+            datetime.strptime(deadline, "%Y-%m-%d")
+        except ValueError:
+            return None, "Enter a valid application deadline."
+    def money(v):
+        if v in (None, ""):
+            return None
+        try:
+            n = float(v)
+            return n if 0 <= n <= 100000000 else None
+        except (TypeError, ValueError):
+            return None
+    salary_min, salary_max = money(b.get("salary_min")), money(b.get("salary_max"))
+    if b.get("salary_min") not in (None, "") and salary_min is None:
+        return None, "Enter a valid minimum salary."
+    if b.get("salary_max") not in (None, "") and salary_max is None:
+        return None, "Enter a valid maximum salary."
+    if salary_min is not None and salary_max is not None and salary_max < salary_min:
+        return None, "Maximum salary cannot be lower than minimum salary."
+    return {
+        "company_name": company, "employer_name": employer, "title": title,
+        "category": (b.get("category") or "Other").strip()[:80],
+        "description": description,
+        "requirements": (b.get("requirements") or "").strip()[:4000],
+        "experience_level": (b.get("experience_level") or "").strip()[:80],
+        "location": (b.get("location") or "").strip()[:150],
+        "work_mode": (b.get("work_mode") or "Remote").strip()[:40],
+        "eligible_countries": (b.get("eligible_countries") or "All countries").strip()[:300],
+        "salary_min": salary_min, "salary_max": salary_max,
+        "salary_currency": (b.get("salary_currency") or "USD").upper()[:3],
+        "employment_type": (b.get("employment_type") or "Full-time").strip()[:50],
+        "application_method": method, "application_value": value,
+        "deadline": deadline,
+    }, None
+
+
+@app.post("/employer/jobs/list")
+@need_user
+def employer_jobs_list(email, b):
+    rows = db_select("employer_jobs", {
+        "owner_email": f"eq.{email}", "select": "*",
+        "order": "created_ts.desc", "limit": "100"
+    }) or []
+    return jsonify(jobs=rows)
+
+
+@app.post("/employer/jobs/create")
+@need_user
+def employer_jobs_create(email, b):
+    payload, error = _employer_job_payload(b)
+    if error:
+        return jsonify(error=error), 400
+    # The free introductory listing is one per verified account, including closed listings.
+    previous = db_select("employer_jobs", {
+        "owner_email": f"eq.{email}", "select": "id", "limit": "1"
+    }) or []
+    if previous:
+        return jsonify(error="Your free employer listing has already been used. Contact DGS about paid listing options or promote an existing listing."), 402
+    ts = now()
+    row = dict(payload, id=uid(), owner_email=email, status="active",
+               created_ts=ts, updated_ts=ts)
+    db_insert("employer_jobs", row)
+    return jsonify(ok=True, job=row)
+
+
+@app.post("/employer/jobs/update")
+@need_user
+def employer_jobs_update(email, b):
+    job_id = (b.get("id") or "").strip()
+    if not job_id:
+        return jsonify(error="Job ID is required."), 400
+    existing = db_select("employer_jobs", {
+        "id": f"eq.{job_id}", "owner_email": f"eq.{email}", "select": "id"
+    }) or []
+    if not existing:
+        return jsonify(error="Job not found in your employer account."), 404
+    payload, error = _employer_job_payload(b)
+    if error:
+        return jsonify(error=error), 400
+    payload["updated_ts"] = now()
+    db_update("employer_jobs", {"id": job_id, "owner_email": email}, payload)
+    return jsonify(ok=True)
+
+
+@app.post("/employer/jobs/close")
+@need_user
+def employer_jobs_close(email, b):
+    job_id = (b.get("id") or "").strip()
+    if not job_id:
+        return jsonify(error="Job ID is required."), 400
+    existing = db_select("employer_jobs", {
+        "id": f"eq.{job_id}", "owner_email": f"eq.{email}", "select": "id"
+    }) or []
+    if not existing:
+        return jsonify(error="Job not found in your employer account."), 404
+    db_update("employer_jobs", {"id": job_id, "owner_email": email},
+              {"status": "closed", "updated_ts": now()})
+    return jsonify(ok=True)
+
+
+@app.post("/employer/jobs/public")
+@need_user
+def employer_jobs_public(email, b):
+    rows = db_select("employer_jobs", {
+        "status": "eq.active", "select": "id,title,company_name,category,description,requirements,experience_level,location,work_mode,eligible_countries,salary_min,salary_max,salary_currency,employment_type,application_method,application_value,deadline,created_ts",
+        "order": "created_ts.desc", "limit": "60"
+    }) or []
     return jsonify(jobs=rows)
 
 
