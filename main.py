@@ -4911,6 +4911,17 @@ def chatbot_chat():
                     message=f"Free trial ({FREE_LIMIT} chats) ended. Owner needs to activate a subscription."), 402
         contact = biz.get("contact") or "our contact number"
         lang = biz.get("language") or "English"
+        country_hint = str(b.get("customer_country") or "").strip().upper()
+        customer_country = "KE" if country_hint == "KE" else ("INTL" if country_hint and country_hint != "UNKNOWN" else "")
+        if not customer_country and str(b.get("customer_timezone") or "") == "Africa/Nairobi":
+            customer_country = "KE"
+        if _chatbot_owner_request(msg):
+            reply = "Of course. Please tap the WhatsApp icon at the top of this chat to speak with the business owner personally."
+            try:
+                db_insert("chatbot_messages", {"slug": slug, "message": msg, "reply": reply, "ts": now()})
+            except Exception:
+                pass
+            return jsonify(reply=reply)
         # Only the explicitly named DGS/Skills Academy profile may use the platform catalogue.
         # Other business profiles—even when created under a known owner email—must use
         # only the products and services saved in that specific chatbot row.
@@ -4999,6 +5010,18 @@ def chatbot_chat():
             )
             + f"- If asked something outside this business, politely redirect to {biz['business_name']}."
         )
+        if not _is_skills_academy:
+            sales_reply = _chatbot_sales_reply(
+                msg, history, biz.get("products") or "", customer_country,
+                biz.get("business_name") or "this business"
+            )
+            if sales_reply:
+                try:
+                    db_insert("chatbot_messages", {"slug": slug, "message": msg, "reply": sales_reply[:1000], "ts": now()})
+                except Exception:
+                    pass
+                return jsonify(reply=sales_reply)
+
         conv_text = ""
         for h in history[-6:]:
             role = "Customer" if h.get("role") == "user" else "Assistant"
