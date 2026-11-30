@@ -4870,17 +4870,40 @@ def _chatbot_catalogue(raw):
         if not line:
             continue
         pickup = ""
+        stock = None
+        stock_match = re.search(r"\s*\|\s*(?:stock|qty|quantity)\s*:\s*(\d+)\s*$", line, flags=re.I)
+        if stock_match:
+            stock = max(0, int(stock_match.group(1)))
+            line = line[:stock_match.start()].strip()
         parts = re.split(r"\s*\|\s*(?:pickup(?:\s+location)?|collection(?:\s+point)?)\s*:\s*", line, maxsplit=1, flags=re.I)
         if len(parts) == 2:
             line, pickup = parts[0].strip(), parts[1].strip()[:240]
         m = re.match(r"^(.*?)\s+(?:-|—|:)\s*(?:(KSh|KES|USD|US\$|\$)\s*)?([\d,]+(?:\.\d{1,2})?)\s*$", line, re.I)
         if m:
             cur = (m.group(2) or "KES").upper().replace("US$", "USD").replace("$", "USD")
-            items.append({"name": m.group(1).strip(), "price": float(m.group(3).replace(",", "")), "currency": cur, "pickup": pickup})
+            items.append({"name": m.group(1).strip(), "price": float(m.group(3).replace(",", "")), "currency": cur, "pickup": pickup, "stock": stock})
         else:
             p = re.match(r"^(.*?)\s+(?:-|—|:)\s*(.+)$", line)
-            items.append({"name": (p.group(1) if p else line).strip(), "price": None, "currency": "KES", "pickup": pickup})
+            items.append({"name": (p.group(1) if p else line).strip(), "price": None, "currency": "KES", "pickup": pickup, "stock": stock})
     return items
+
+
+def _chatbot_stock_updated(raw_products, ordered_items):
+    """Reduce only explicitly tracked stock; untracked catalogue entries remain unchanged."""
+    lines = (raw_products or "").splitlines()
+    for ordered in ordered_items:
+        name = ordered.get("name", "").casefold()
+        for index, line in enumerate(lines):
+            parsed = _chatbot_catalogue(line)
+            if not parsed or parsed[0].get("name", "").casefold() != name:
+                continue
+            match = re.search(r"(\|\s*(?:stock|qty|quantity)\s*:\s*)(\d+)", line, flags=re.I)
+            if match:
+                remaining = max(0, int(match.group(2)) - int(ordered.get("quantity", 0)))
+                lines[index] = line[:match.start(2)] + str(remaining) + line[match.end(2):]
+            break
+    return "\n".join(lines)
+
 
 def _chatbot_fx():
     try:
@@ -4985,6 +5008,11 @@ def _chatbot_order_reply(message, history, raw_products, country, business_name,
         items = _chatbot_order_items(prior_text, raw_products)
         if not items:
             return None
+        catalogue = {x["name"].casefold(): x for x in _chatbot_catalogue(raw_products)}
+        for item in items:
+            stock = catalogue.get(item["name"].casefold(), {}).get("stock")
+            if stock is not None and item["quantity"] > stock:
+                return "Sorry, we currently have only {} unit(s) of {} available. Please adjust your order.".format(stock, item["name"])
         rate = _chatbot_fx() if country == "INTL" else 1 / 129
         total = sum(x["unit_price"] * x["quantity"] for x in items)
         order = {"order_id": "DGS-" + uuid.uuid4().hex[:8].upper(), "business": business_name,
@@ -4994,6 +5022,10 @@ def _chatbot_order_reply(message, history, raw_products, country, business_name,
             db_insert("chatbot_messages", {"slug": slug, "message": "__DGS_ORDER__" + json.dumps(order, separators=(",", ":")),
                                            "reply": "Order " + order["order_id"] + " received. The business owner will confirm availability and payment with you.",
                                            "ts": now()})
+            tracked = any(x.get("stock") is not None for x in catalogue.values())
+            if tracked:
+                db_update("chatbots", {"slug": slug},
+                          {"products": _chatbot_stock_updated(raw_products, items)})
         except Exception:
             app.logger.exception("Could not save chatbot order")
             return "I couldn't save that order just now. Please contact the business owner using the WhatsApp button."
