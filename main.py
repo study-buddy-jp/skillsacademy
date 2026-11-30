@@ -4852,7 +4852,10 @@ def _chatbot_sales_reply(message, history, raw_products, country, business_name)
     if not items:
         return None
     if country not in ("KE", "INTL"):
-        return "Which country are you ordering from? I'll show Kenyan prices in KSh and international prices in US dollars."
+        price_question = _chatbot_catalogue_request(message) or bool(re.search(r"\\b(price|cost|how much|order|buy|quantity|items)\\b", (message or "").casefold()))
+        if price_question:
+            return "Which country are you ordering from? I'll show Kenyan prices in KSh and international prices in US dollars."
+        return None
     rate = _chatbot_fx() if country == "INTL" else 1 / 129
     if _chatbot_catalogue_request(message):
         rows = ["| Commodity / Service | Price |", "|---|---:|"]
@@ -5004,6 +5007,8 @@ def chatbot_chat():
             "- If the customer wants to speak to the owner, or needs help the bot cannot provide, tell them to tap the WhatsApp icon at the top of this chat. The icon opens the owner's WhatsApp directly. Never ask the customer to submit their phone number in chat.\n"
             "- Keep answers concise and direct; explain more only when necessary or requested.\n"
             "- When asked for the full catalogue, use a two-column Markdown table with every saved product/service and its price.\n"
+            "- For Kenyan customers, show prices in KSh. For customers outside Kenya, show prices in USD using a current exchange rate; say when a conversion is approximate.\\n"
+            "- Calculate quantity multiplied by the saved unit price and show the unit price, quantity and total. Never invent a price.\\n"
             + (
                 f"- When a customer wants to buy, tell them to visit {biz['payment_url']} to pay. They enter their M-Pesa number or use Visa card, pay the amount, and the product unlocks automatically. Do not mention WhatsApp for purchases.\n"
                 if biz.get("payment_url") else
