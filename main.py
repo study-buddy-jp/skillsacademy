@@ -4746,6 +4746,7 @@ def chatbot_register(email, b):
         if error:
             return error
         db_update("chatbots", {"id": current["id"], "email": email}, record)
+        current.update(record)
         slug = current["slug"]
     else:
         base = _chatbot_slug(biz_name)
@@ -4901,8 +4902,9 @@ def chatbot_payment_history(email, b):
               "select": "checkout_id,skill,amount,status,created_ts", "order": "created_ts.desc", "limit": 100}
     rows = db_select("payments", params)
     if bot:
+        owned = db_select("chatbots", {"email": f"eq.{email}", "select": "id"})
         rows = [row for row in rows if (":" + bot["slug"]) in (row.get("skill") or "") or
-                (":" not in (row.get("skill") or ""))]
+                (len(owned) == 1 and ":" not in (row.get("skill") or ""))]
     return jsonify(payments=rows)
 
 
