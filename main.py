@@ -5017,17 +5017,20 @@ def chatbot_chat():
             )
             + f"- If asked something outside this business, politely redirect to {biz['business_name']}."
         )
-        if not _is_skills_academy:
-            sales_reply = _chatbot_sales_reply(
-                msg, history, biz.get("products") or "", customer_country,
-                biz.get("business_name") or "this business"
-            )
-            if sales_reply:
-                try:
-                    db_insert("chatbot_messages", {"slug": slug, "message": msg, "reply": sales_reply[:1000], "ts": now()})
-                except Exception:
-                    pass
-                return jsonify(reply=sales_reply)
+        sales_catalogue = (
+            "\\n".join(part for part in (_courses_text, _mkt_text) if part)
+            if _is_skills_academy else (biz.get("products") or "")
+        )
+        sales_reply = _chatbot_sales_reply(
+            msg, history, sales_catalogue, customer_country,
+            biz.get("business_name") or "this business"
+        )
+        if sales_reply:
+            try:
+                db_insert("chatbot_messages", {"slug": slug, "message": msg, "reply": sales_reply[:1000], "ts": now()})
+            except Exception:
+                pass
+            return jsonify(reply=sales_reply)
 
         conv_text = ""
         for h in history[-6:]:
