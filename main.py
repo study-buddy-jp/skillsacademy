@@ -4928,15 +4928,15 @@ def _chatbot_order_items(text, raw_products):
         if item.get("price") is None or not item.get("name"):
             continue
         name = item["name"]
-        match = re.search(r"\\b(\\d{1,4})\\s*(?:x|×|pcs?|pieces?|items?)?\\s+" + re.escape(name.casefold()) + r"\\b", source)
+        match = re.search(r"\b(\d{1,4})\s*(?:x|×|pcs?|pieces?|items?)?\s+" + re.escape(name.casefold()) + r"\b", source)
         if not match:
-            match = re.search(re.escape(name.casefold()) + r"\\s*(?:x|×|[-:]|,)?\\s*(\\d{1,4})\\b", source)
+            match = re.search(re.escape(name.casefold()) + r"\s*(?:x|×|[-:]|,)?\s*(\d{1,4})\b", source)
         if match:
             qty = int(match.group(1))
             if 1 <= qty <= 1000:
                 found.append({"name": name, "quantity": qty, "unit_price": item["price"],
                               "currency": item["currency"], "pickup": item.get("pickup", "")})
-        elif re.search(r"\\b" + re.escape(name.casefold()) + r"\\b", source):
+        elif re.search(r"\b" + re.escape(name.casefold()) + r"\b", source):
             found.append({"name": name, "quantity": 1, "unit_price": item["price"],
                           "currency": item["currency"], "pickup": item.get("pickup", "")})
     return found
@@ -4945,11 +4945,11 @@ def _chatbot_order_items(text, raw_products):
 def _chatbot_order_reply(message, history, raw_products, country, business_name, slug):
     """Create a quote/order using only the owner's saved products and existing message table."""
     if country not in ("KE", "INTL"):
-        if re.search(r"\\b(order|buy|purchase|quote|cart)\\b", (message or "").casefold()):
+        if re.search(r"\b(order|buy|purchase|quote|cart)\b", (message or "").casefold()):
             return "Which country are you ordering from? I'll calculate Kenyan orders in KSh and international orders in US dollars."
         return None
     prior_text = " ".join(str(h.get("text", "")) for h in (history or [])[-12:] if h.get("role") == "user")
-    is_confirm = bool(re.search(r"\\b(confirm(?:\\s+order)?|place order|yes,? place it)\\b", (message or "").casefold()))
+    is_confirm = bool(re.search(r"\b(confirm(?:\s+order)?|place order|yes,? place it)\b", (message or "").casefold()))
     if is_confirm:
         items = _chatbot_order_items(prior_text, raw_products)
         if not items:
@@ -4974,10 +4974,10 @@ def _chatbot_order_reply(message, history, raw_products, country, business_name,
                 lines.append("  Pickup: " + item["pickup"])
         lines.append("Total: " + _chatbot_price(total, order["currency"], country, rate))
         lines.append("The owner will confirm availability and payment shortly.")
-        return "\\n".join(lines)
+        return "\n".join(lines)
     combined = (prior_text + " " + (message or "")).casefold()
     items = _chatbot_order_items(combined, raw_products)
-    wants_order = bool(re.search(r"\\b(order|buy|purchase|quote|cart|i want|i need)\\b", (message or "").casefold()))
+    wants_order = bool(re.search(r"\b(order|buy|purchase|quote|cart|i want|i need)\b", (message or "").casefold()))
     if not wants_order or not items:
         return None
     rate = _chatbot_fx() if country == "INTL" else 1 / 129
@@ -4989,7 +4989,7 @@ def _chatbot_order_reply(message, history, raw_products, country, business_name,
             lines.append("  Pickup: " + item["pickup"])
     lines.append("Estimated total: " + _chatbot_price(total, items[0]["currency"], country, rate))
     lines.append("Reply CONFIRM ORDER to send this order to the business, or tell me what to change.")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 @app.post("/chatbot/chat")
