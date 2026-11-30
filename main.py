@@ -4418,12 +4418,12 @@ def chatbot_register(email, b):
         supabase_patch("chatbots", {"email": f"eq.{email}"}, record)
     else:
         db_insert("chatbots", record)
-    _base = PUBLIC_URL or "https://skills-pay.onrender.com"
+    _base = PUBLIC_URL or "https://skillsacademy.onrender.com"
     chat_url = f"{_base}/chat/{slug}"
     return jsonify(ok=True, slug=slug, chat_url=chat_url)
 
 
-@app.get("/chatbot/mine")
+@app.route("/chatbot/mine", methods=["GET", "POST"])
 @need_user
 def chatbot_mine(email, b):
     """Get the owner's chatbot profile."""
@@ -4431,11 +4431,11 @@ def chatbot_mine(email, b):
     if not rows:
         return jsonify(exists=False)
     r = rows[0]
-    r["chat_url"] = f"{PUBLIC_URL}/chat/{r['slug']}"
+    r["chat_url"] = f"{(PUBLIC_URL or 'https://skillsacademy.onrender.com')}/chat/{r['slug']}"
     return jsonify(exists=True, chatbot=r)
 
 
-@app.get("/chatbot/stats")
+@app.route("/chatbot/stats", methods=["GET", "POST"])
 @need_user
 def chatbot_stats(email, b):
     """Conversation count for the owner's chatbot."""
@@ -4444,8 +4444,8 @@ def chatbot_stats(email, b):
         return jsonify(total=0, today=0)
     slug = rows[0]["slug"]
     all_convs  = db_select("chatbot_messages", {"slug": f"eq.{slug}", "select": "id"})
-    today_str  = now()[:10]
-    today_rows = db_select("chatbot_messages", {"slug": f"eq.{slug}", "ts": f"gte.{today_str}", "select": "id"})
+    today_start = now() - ((now() + 3 * 3600) % 86400)
+    today_rows = db_select("chatbot_messages", {"slug": f"eq.{slug}", "ts": f"gte.{today_start}", "select": "id"})
     return jsonify(total=len(all_convs), today=len(today_rows))
 
 
