@@ -4844,7 +4844,7 @@ def _chatbot_owner_request(message):
 
 
 def _chatbot_catalogue_request(message):
-    return bool(re.search(r"\b(commodities|products|items|goods|services|what do you have|what do you sell|what do you offer|catalogue|catalog|menu)\b", (message or "").casefold()))
+    return bool(re.search(r"\b(commodities|products|goods|services|what do you have|list (?:all )?(?:your )?items|show (?:me )?(?:all )?(?:the )?items|what do you sell|what do you offer|catalogue|catalog|menu)\b", (message or "").casefold()))
 
 
 def _chatbot_sales_reply(message, history, raw_products, country, business_name):
