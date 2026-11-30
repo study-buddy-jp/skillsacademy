@@ -43,7 +43,7 @@ def add_cors(response):
     origin = flask_request.headers.get('Origin', '')
     if origin in ALLOWED_ORIGINS:
         response.headers['Access-Control-Allow-Origin'] = origin
-        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token, X-Web-App'
         response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
     return response
 
@@ -54,7 +54,7 @@ def handle_preflight():
         resp = app.make_default_options_response()
         if origin in ALLOWED_ORIGINS:
             resp.headers['Access-Control-Allow-Origin'] = origin
-            resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token'
+            resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token, X-Web-App'
             resp.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
         return resp
 
@@ -63,7 +63,7 @@ def add_cors(response):
     origin = request.headers.get('Origin', '')
     if origin in ALLOWED_ORIGINS:
         response.headers['Access-Control-Allow-Origin'] = origin
-        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token, X-Web-App'
         response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
     return response
 
@@ -74,7 +74,7 @@ def handle_preflight():
         resp = app.make_default_options_response()
         if origin in ALLOWED_ORIGINS:
             resp.headers['Access-Control-Allow-Origin'] = origin
-            resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token'
+            resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Token, X-Web-App'
             resp.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
         return resp
 
