@@ -4996,6 +4996,18 @@ def _chatbot_order_items(text, raw_products):
     return found
 
 
+def _chatbot_order_total(items, country, rate):
+    total = 0.0
+    for item in items:
+        value = float(item["unit_price"]) * int(item["quantity"])
+        if country == "KE" and item.get("currency") == "USD":
+            value = value / rate
+        elif country == "INTL" and item.get("currency") != "USD":
+            value = value * rate
+        total += value
+    return total
+
+
 def _chatbot_order_reply(message, history, raw_products, country, business_name, slug):
     """Create a quote/order using only the owner's saved products and existing message table."""
     if country not in ("KE", "INTL"):
@@ -5014,21 +5026,24 @@ def _chatbot_order_reply(message, history, raw_products, country, business_name,
             if stock is not None and item["quantity"] > stock:
                 return "Sorry, we currently have only {} unit(s) of {} available. Please adjust your order.".format(stock, item["name"])
         rate = _chatbot_fx() if country == "INTL" else 1 / 129
-        total = sum(x["unit_price"] * x["quantity"] for x in items)
+        total = _chatbot_order_total(items, country, rate)
         order = {"order_id": "DGS-" + uuid.uuid4().hex[:8].upper(), "business": business_name,
-                 "items": items, "total": total, "currency": items[0]["currency"],
+                 "items": items, "total": total, "currency": "KES" if country == "KE" else "USD",
                  "country": country, "created_ts": now(), "status": "New"}
         try:
             db_insert("chatbot_messages", {"slug": slug, "message": "__DGS_ORDER__" + json.dumps(order, separators=(",", ":")),
                                            "reply": "Order " + order["order_id"] + " received. The business owner will confirm availability and payment with you.",
                                            "ts": now()})
-            tracked = any(x.get("stock") is not None for x in catalogue.values())
-            if tracked:
-                db_update("chatbots", {"slug": slug},
-                          {"products": _chatbot_stock_updated(raw_products, items)})
         except Exception:
             app.logger.exception("Could not save chatbot order")
             return "I couldn't save that order just now. Please contact the business owner using the WhatsApp button."
+        tracked = any(x.get("stock") is not None for x in catalogue.values())
+        if tracked:
+            try:
+                db_update("chatbots", {"slug": slug},
+                          {"products": _chatbot_stock_updated(raw_products, items)})
+            except Exception:
+                app.logger.exception("Order saved but stock update failed for %s", order["order_id"])
         lines = ["Order " + order["order_id"] + " received."]
         for item in items:
             unit = _chatbot_price(item["unit_price"], item["currency"], country, rate)
@@ -5044,13 +5059,13 @@ def _chatbot_order_reply(message, history, raw_products, country, business_name,
     if not wants_order or not items:
         return None
     rate = _chatbot_fx() if country == "INTL" else 1 / 129
-    total = sum(x["unit_price"] * x["quantity"] for x in items)
+    total = _chatbot_order_total(items, country, rate)
     lines = ["Here is your order summary:"]
     for item in items:
         lines.append("- {} × {} = {}".format(item["name"], item["quantity"], _chatbot_price(item["unit_price"] * item["quantity"], item["currency"], country, rate)))
         if item.get("pickup"):
             lines.append("  Pickup: " + item["pickup"])
-    lines.append("Estimated total: " + _chatbot_price(total, items[0]["currency"], country, rate))
+    lines.append("Estimated total: " + _chatbot_price(total, "KES" if country == "KE" else "USD", country, rate))
     lines.append("Reply CONFIRM ORDER to send this order to the business, or tell me what to change.")
     return "\n".join(lines)
 
