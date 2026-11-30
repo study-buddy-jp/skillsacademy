@@ -67,6 +67,7 @@ LIVEKIT_URL = env("LIVEKIT_URL").rstrip("/")
 LIVEKIT_API_KEY = env("LIVEKIT_API_KEY")
 LIVEKIT_API_SECRET = env("LIVEKIT_API_SECRET")                # shared secret between this service and the app
 PUBLIC_URL = env("PUBLIC_URL").rstrip("/")  # e.g. https://skills-pay.onrender.com
+DGS_URL = env("DGS_URL", "https://dgs1.vercel.app").rstrip("/")
 DARAJA = env("DARAJA_BASE", "https://api.safaricom.co.ke")
 TEST_AMOUNT = env("TEST_AMOUNT")            # set to 1 ONLY while testing; remove afterwards
 
@@ -1499,7 +1500,7 @@ def pay_card(email, b):
     base_price = price_kes(skill) if isinstance(skill, str) else None
     if base_price is None:
         return jsonify(error="Unknown skill."), 400
-    back = "app" if b.get("back") == "app" else "paid"
+    back = b.get("back") if b.get("back") in ("app", "dgs") else "paid"
     want = (b.get("currency") or "").upper()
     if CARD_CURRENCY == "BOTH":
         cur_want = want if want in ("KES", "USD") else "KES"
@@ -1516,7 +1517,9 @@ def pay_card(email, b):
             return jsonify(error="Too many attempts. Please wait a few minutes and try again."), 429
         cur, amount = card_price(skill, cur_want)
         ref = "SA" + uid()[:16].upper()
-        callback_url = f"{PUBLIC_URL}/app/#/learning" if back == "app" else f"{PUBLIC_URL}/paid"
+        callback_url = (f"{DGS_URL}/?payment=success" if back == "dgs"
+                        else f"{PUBLIC_URL}/app/#/learning" if back == "app"
+                        else f"{PUBLIC_URL}/paid")
         data = paystack_call("POST", "/transaction/initialize", {
             "email": email, "amount": amount, "currency": cur, "reference": ref,
             "callback_url": callback_url, "metadata": {"skill": skill},
