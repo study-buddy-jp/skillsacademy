@@ -4911,6 +4911,7 @@ def chatbot_chat():
             "- Be natural and human — don't over-explain or repeat yourself.\n"
             "- End with a short follow-up question to keep the conversation going.\n"
             "- Never make up prices or facts not in the business info above.\n"
+            "- If the customer wants to speak to the owner, or needs help the bot cannot provide, tell them to tap the WhatsApp icon at the top of this chat. The icon opens the owner's WhatsApp directly. Never ask the customer to submit their phone number in chat.\n"
             "- Do NOT use markdown like **bold** or *italic* — plain text only.\n"
             + (
                 f"- When a customer wants to buy, tell them to visit {biz['payment_url']} to pay. They enter their M-Pesa number or use Visa card, pay the amount, and the product unlocks automatically. Do not mention WhatsApp for purchases.\n"
@@ -4998,7 +4999,7 @@ body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:var(--chat-view
   {f'<a id="wa-btn" href="{wa_link}" target="_blank">&#128222; WhatsApp</a>' if wa_link else ''}
 </div>
 <div id="messages">
-  <div class="msg bot">👋 Hello and welcome to <strong>{biz_name}</strong>! 😊 I'm your virtual assistant, here to help you with anything you need. Feel free to ask about our products, pricing, hours, or anything else. What can I help you with today?</div>
+  <div class="msg bot">👋 Hello and welcome to <strong>{biz_name}</strong>! 😊 I'm your virtual assistant, here to help you with our products, pricing and hours. If you'd like to speak directly with the owner, tap the WhatsApp icon at the top of this chat. What can I help you with today?</div>
 </div>
 <div id="input-area">
   <input id="msg-input" type="text" placeholder="Type your message…" autocomplete="off"/>
