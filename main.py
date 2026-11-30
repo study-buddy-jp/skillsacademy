@@ -3920,8 +3920,16 @@ def affiliate_ref_register(email, b):
     if not product_id:
         return jsonify(error="product_id required."), 400
     # DGS marketplace products live in products; older affiliate listings live in affiliate_products.
-    if not get_product(product_id) and not db_select("affiliate_products", {"id": f"eq.{product_id}", "select": "id"}):
+    store_product = get_product(product_id)
+    legacy_products = [] if store_product else db_select("affiliate_products", {
+        "id": f"eq.{product_id}", "select": "id,owner_email"
+    })
+    if not store_product and not legacy_products:
         return jsonify(error="Product not found."), 404
+    # Keep the existing ownership rule: users cannot promote their own listings.
+    owner_email = ADMIN_EMAIL if store_product else legacy_products[0].get("owner_email")
+    if owner_email and owner_email == email:
+        return jsonify(error="You cannot promote your own product."), 400
     existing = db_select("affiliate_ref_links", {
         "product_id": f"eq.{product_id}", "promoter_email": f"eq.{email}",
         "select": "id,ref_username,clicks,sales_count,total_earned,pending_payout"
@@ -4779,19 +4787,22 @@ def cv_request(email, b):
     if str(data.get("ResponseCode")) != "0":
         return jsonify(error="M-Pesa could not start the payment. Please try again."), 502
     checkout_id = data["CheckoutRequestID"]
-    details = b.get("details") or ""
+    details = (b.get("details") or "")[:2000]
+    # cv_orders on the existing Supabase project has no "details" column.
+    # Preserve the submitted brief in the existing payments.skill field instead.
+    import base64 as _b64
+    details_marker = _b64.urlsafe_b64encode(details.encode("utf-8")).decode("ascii")
+    order_id = uid()
+    db_insert("cv_orders", {
+        "id": order_id, "email": email, "package": package,
+        "status": "pending_payment", "checkout_id": checkout_id,
+    })
     db_insert("payments", {
         "checkout_id": checkout_id, "phone": phone,
-        "skill": f"cv_service:{package}", "amount": amount,
+        "skill": f"cv_service:{package}|cvdata:{details_marker}", "amount": amount,
         "status": "pending", "created_ts": now(), "email": email,
     })
-    # Store the order details
-    db_insert("cv_orders", {
-        "id": uid(), "email": email, "package": package,
-        "details": details[:2000], "status": "pending_payment",
-        "checkout_id": checkout_id,
-    })
-    return jsonify(checkout_id=checkout_id)
+    return jsonify(ok=True, checkout_id=checkout_id, order_id=order_id)
 
 
 @app.post("/cv/request/card")
@@ -4815,16 +4826,20 @@ def cv_request_card(email, b):
         return jsonify(error="Could not reach the card service. Please try again."), 502
     if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
         return jsonify(error=f"Paystack: {data.get('message', str(data))}"), 502
+    details = (details or "")[:2000]
+    import base64 as _b64
+    details_marker = _b64.urlsafe_b64encode(details.encode("utf-8")).decode("ascii")
+    order_id = uid()
+    db_insert("cv_orders", {
+        "id": order_id, "email": email, "package": package,
+        "status": "pending_payment", "checkout_id": ref,
+    })
     db_insert("payments", {
-        "checkout_id": ref, "phone": "card-kes", "skill": f"cv_service:{package}",
+        "checkout_id": ref, "phone": "card-kes",
+        "skill": f"cv_service:{package}|cvdata:{details_marker}",
         "amount": pkg["price_kes"], "status": "pending", "created_ts": now(), "email": email,
     })
-    db_insert("cv_orders", {
-        "id": uid(), "email": email, "package": package,
-        "details": details[:2000], "status": "pending_payment",
-        "checkout_id": ref,
-    })
-    return jsonify(checkout_id=ref, url=data["data"]["authorization_url"])
+    return jsonify(ok=True, checkout_id=ref, order_id=order_id, url=data["data"]["authorization_url"])
 
 
 @app.post("/cv/orders")
@@ -4923,6 +4938,25 @@ def admin_cv_orders(email, b):
     if not is_admin(email):
         return jsonify(error="Forbidden"), 403
     rows = db_select("cv_orders", {"select": "*", "limit": "50"}) or []
+    # Rehydrate each brief from the associated payment record; no schema change
+    # or new table is required. Keep the original payments ledger authoritative.
+    import base64 as _b64
+    for order in rows:
+        checkout_id = order.get("checkout_id")
+        if not checkout_id:
+            continue
+        payment = db_select("payments", {
+            "checkout_id": f"eq.{checkout_id}", "select": "skill"
+        })
+        if payment:
+            skill = payment[0].get("skill") or ""
+            marker = "|cvdata:"
+            if skill.startswith("cv_service:") and marker in skill:
+                encoded = skill.split(marker, 1)[1]
+                try:
+                    order["details"] = _b64.urlsafe_b64decode(encoded.encode("ascii")).decode("utf-8")
+                except Exception:
+                    app.logger.warning("Could not decode CV brief for order %s", order.get("id"))
     return jsonify(orders=rows)
 
 
