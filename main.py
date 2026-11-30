@@ -4459,7 +4459,7 @@ def chatbot_chat():
         history = b.get("history") or []
         if not slug or not msg:
             return jsonify(error="Missing slug or message."), 400
-        rows = db_select("chatbots", {"slug": f"eq.{slug}", "select": "*"})
+        rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "*"})
         if not rows:
             return jsonify(error="Chatbot not found."), 404
         biz = rows[0]
@@ -4574,10 +4574,13 @@ def chatbot_chat():
 def chatbot_hosted_page(slug):
     """Serve the hosted chat page for a business — no website needed."""
     rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "business_name,description,language,contact"})
-    biz_name = rows[0]["business_name"] if rows else "Business"
-    description = (rows[0].get("description") or "") if rows else ""
-    language = (rows[0].get("language") or "English") if rows else "English"
-    contact_raw = (rows[0].get("contact") or "") if rows else ""
+    if not rows:
+        return "Business chat not found.", 404
+    from html import escape as html_escape
+    biz_name = html_escape(rows[0].get("business_name") or "Business")
+    description = html_escape(rows[0].get("description") or "")
+    language = html_escape(rows[0].get("language") or "English")
+    contact_raw = rows[0].get("contact") or ""
     # Build WhatsApp number — strip spaces, dashes, brackets; convert 07xx to 2547xx
     import re as _re
     _wa = _re.sub(r"[^0-9+]", "", contact_raw)
@@ -4585,6 +4588,7 @@ def chatbot_hosted_page(slug):
     elif _wa.startswith("7") and len(_wa) == 9: _wa = "254" + _wa
     elif _wa.startswith("+254"): _wa = _wa[1:]
     wa_link = f"https://wa.me/{_wa}" if _wa else ""
+    import json as _json
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -4630,10 +4634,10 @@ body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:100vh;display:f
   <input id="msg-input" type="text" placeholder="Type your message…" autocomplete="off"/>
   <button id="send-btn" type="button" onclick="sendMsg()">➤</button>
 </div>
-<div id="powered">Powered by <a href="{PUBLIC_URL}" target="_blank">Skills Academy</a></div>
+<div id="powered">Powered by <a href="https://dgs1.vercel.app" target="_blank" rel="noopener noreferrer">DGS</a></div>
 <script>
-const SLUG="{slug}";
-const API="";
+const SLUG={_json.dumps(slug)};
+const API="https://skillsacademy.onrender.com";
 let history=[];
 const msgsEl=document.getElementById('messages');
 const input=document.getElementById('msg-input');
@@ -4660,7 +4664,7 @@ async function sendMsg(){{
   history.push({{role:'user',text}});
   const typing=addMsg('Typing…','bot typing');
   try{{
-    const r=await fetch('/chatbot/chat',{{
+    const r=await fetch(`${{API}}/chatbot/chat`,{{
       method:'POST',
       headers:{{'Content-Type':'application/json'}},
       body:JSON.stringify({{slug:SLUG,message:text,history}})
