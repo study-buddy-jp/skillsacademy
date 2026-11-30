@@ -1666,7 +1666,7 @@ def status(checkout_id):
         except Exception:
             app.logger.exception("Card verify failed")
         return jsonify(status=row["status"], skill=row["skill"], amount=row["amount"],
-                       receipt=row.get("receipt") or "", message=row.get("result_desc") or "")
+                       receipt=row.get("receipt") or "", message=(row.get("result_desc") or "").split(" [DGSREF:", 1)[0])
 
     # If the confirmation has not arrived yet (for example the service was asleep),
     # ask M-Pesa directly.
@@ -1689,7 +1689,7 @@ def status(checkout_id):
             app.logger.exception("STK query failed")
 
     return jsonify(status=row["status"], skill=row["skill"], amount=row["amount"],
-                   receipt=row.get("receipt") or "", message=row.get("result_desc") or "")
+                   receipt=row.get("receipt") or "", message=(row.get("result_desc") or "").split(" [DGSREF:", 1)[0])
 
 
 @app.post("/restore")
