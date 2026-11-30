@@ -4418,7 +4418,7 @@ def chatbot_register(email, b):
         supabase_patch("chatbots", {"email": f"eq.{email}"}, record)
     else:
         db_insert("chatbots", record)
-    _base = PUBLIC_URL or "https://skillsacademy.onrender.com"
+    _base = "https://dgs1.vercel.app"
     chat_url = f"{_base}/chat/{slug}"
     return jsonify(ok=True, slug=slug, chat_url=chat_url)
 
@@ -4431,7 +4431,7 @@ def chatbot_mine(email, b):
     if not rows:
         return jsonify(exists=False)
     r = rows[0]
-    r["chat_url"] = f"{(PUBLIC_URL or 'https://skillsacademy.onrender.com')}/chat/{r['slug']}"
+    r["chat_url"] = f"https://dgs1.vercel.app/chat/{r['slug']}"
     return jsonify(exists=True, chatbot=r)
 
 
