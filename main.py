@@ -653,10 +653,10 @@ def _record_store_ref_sale(payment_row, checkout_id):
     skill = payment_row.get("skill") or ""
     if not skill.startswith("PROD:"):
         return
-    ref = (payment_row.get("result_desc") or "")
-    if not ref.startswith("DGSREF:"):
+    referral_note = payment_row.get("result_desc") or ""
+    if "DGSREF:" not in referral_note:
         return
-    ref = ref[len("DGSREF:"):].strip().lower()
+    ref = referral_note.split("DGSREF:", 1)[1].split("]", 1)[0].strip().lower()
     product_id = skill[5:]
     product = get_product(product_id)
     if not product:
