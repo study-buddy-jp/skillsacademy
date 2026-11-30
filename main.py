@@ -754,7 +754,14 @@ def apply_payment_fulfillment(row, checkout_id):
         try:
             import datetime as _dt
             plan = skill[len("chatbot_"):]
-            expiry = (_dt.date.today() + _dt.timedelta(days=30)).isoformat()
+            current = db_select("chatbots", {"email": f"eq.{row['email']}", "select": "plan_expires"})
+            base_date = _dt.date.today()
+            if current and current[0].get("plan_expires"):
+                try:
+                    base_date = max(base_date, _dt.date.fromisoformat(current[0]["plan_expires"]))
+                except ValueError:
+                    pass
+            expiry = (base_date + _dt.timedelta(days=30)).isoformat()
             db_update("chatbots", {"email": row["email"]},
                       {"plan": plan, "plan_expires": expiry, "active": True})
             app.logger.info("Chatbot plan %s activated for %s until %s", plan, row["email"], expiry)
@@ -4702,6 +4709,37 @@ def chatbot_stats(email, b):
     return jsonify(total=len(all_convs), today=len(today_rows))
 
 
+@app.post("/chatbot/conversations")
+@need_user
+def chatbot_conversations(email, b):
+    """Return recent message/reply pairs for this owner's chatbot only."""
+    bots = db_select("chatbots", {"email": f"eq.{email}", "select": "slug"})
+    if not bots:
+        return jsonify(conversations=[])
+    slug = bots[0]["slug"]
+    messages = db_select("chatbot_messages", {
+        "slug": f"eq.{slug}",
+        "select": "id,message,reply,ts",
+        "order": "ts.desc",
+        "limit": 50,
+    })
+    return jsonify(conversations=messages)
+
+
+@app.post("/chatbot/payments")
+@need_user
+def chatbot_payment_history(email, b):
+    """Return the signed-in owner's chatbot subscription payment records."""
+    rows = db_select("payments", {
+        "email": f"eq.{email}",
+        "skill": "like.chatbot_*",
+        "select": "checkout_id,skill,amount,status,created_ts",
+        "order": "created_ts.desc",
+        "limit": 50,
+    })
+    return jsonify(payments=rows)
+
+
 @app.post("/chatbot/chat")
 def chatbot_chat():
     """Public endpoint — customer sends a message, AI replies."""
@@ -5629,8 +5667,14 @@ def chatbot_activate(email, b):
     """Called after payment confirmed — set plan expiry 30 days."""
     plan = (b.get("plan") or "starter")
     import datetime
-    expiry = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
-    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "id"})
+    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "id,plan_expires"})
+    base_date = datetime.date.today()
+    if rows and rows[0].get("plan_expires"):
+        try:
+            base_date = max(base_date, datetime.date.fromisoformat(rows[0]["plan_expires"]))
+        except ValueError:
+            pass
+    expiry = (base_date + datetime.timedelta(days=30)).isoformat()
     if rows:
         supabase_patch("chatbots", {"email": f"eq.{email}"},
                        {"plan": plan, "plan_expires": expiry, "active": True})
