@@ -647,7 +647,7 @@ def _validated_store_ref(email, skill, ref):
     return ref
 
 
-def _record_store_ref_sale(payment_row):
+def _record_store_ref_sale(payment_row, checkout_id):
     """Credit a verified store referral once, after the payment provider confirms payment."""
     skill = payment_row.get("skill") or ""
     if not skill.startswith("PROD:"):
@@ -673,12 +673,16 @@ def _record_store_ref_sale(payment_row):
     amount = int(payment_row.get("amount") or 0)
     if amount <= 0:
         return
+    # A stable sale ID prevents duplicate callbacks from crediting the same purchase twice.
+    sale_id = hashlib.sha256(f"DGSREF:{checkout_id}".encode()).hexdigest()[:32]
+    if db_select("task_sales", {"id": f"eq.{sale_id}", "select": "id"}):
+        return
     # DGS platform-store referral split: 35% to promoter, remainder to platform.
     promoter_cut = int(amount * 0.35)
     seller_cut = amount - promoter_cut
     import datetime as _dt
     db_insert("task_sales", {
-        "id": uid(), "sale_type": "affiliate", "product_id": product_id,
+        "id": sale_id, "sale_type": "affiliate", "product_id": product_id,
         "product_title": product.get("title") or "Marketplace product",
         "buyer_email": buyer_email, "seller_email": ADMIN_EMAIL,
         "promoter_email": promoter_email, "ref_username": ref,
@@ -701,6 +705,10 @@ def record_result(checkout_id, code, desc, metadata):
     row = rows[0]
     # Payment callbacks can be delivered more than once; do not re-run credits.
     if row.get("status") == "paid":
+        try:
+            _record_store_ref_sale(row, checkout_id)
+        except Exception:
+            app.logger.exception("Could not retry store referral credit for payment %s", checkout_id)
         return
     if str(code) != "0":
         if row["status"] == "pending":
@@ -714,12 +722,13 @@ def record_result(checkout_id, code, desc, metadata):
     if paid + 0.001 < row["amount"]:
         db_update("payments", {"checkout_id": checkout_id}, {"status": "failed", "result_desc": "Amount paid was too low"})
         return
-    fields = {"status": "paid", "result_desc": desc or "Paid"}
+    ref_marker = f" [DGSREF:{row['result_desc'][len('DGSREF:'):]}]" if (row.get("result_desc") or "").startswith("DGSREF:") else ""
+    fields = {"status": "paid", "result_desc": (desc or "Paid") + ref_marker}
     if items.get("MpesaReceiptNumber"):
         fields["receipt"] = str(items["MpesaReceiptNumber"]).upper()
     db_update("payments", {"checkout_id": checkout_id}, fields)
     try:
-        _record_store_ref_sale(row)
+        _record_store_ref_sale(row, checkout_id)
     except Exception:
         app.logger.exception("Could not credit store referral for M-Pesa payment %s", checkout_id)
     # Post-payment actions based on skill type
@@ -1578,9 +1587,17 @@ def pay_card_generic(email, b):
 def settle_card(ref):
     """Ask Paystack what happened to this payment and record it. Safe to call many times."""
     rows = db_select("payments", {"checkout_id": f"eq.{ref}", "select": "*"})
-    if not rows or not str(rows[0].get("phone")).startswith("card") or rows[0]["status"] != "pending":
+    if not rows or not str(rows[0].get("phone")).startswith("card"):
         return
     row = rows[0]
+    if row["status"] == "paid":
+        try:
+            _record_store_ref_sale(row, ref)
+        except Exception:
+            app.logger.exception("Could not retry store referral credit for card payment %s", ref)
+        return
+    if row["status"] != "pending":
+        return
     data = paystack_call("GET", f"/transaction/verify/{ref}")
     d = data.get("data") or {}
     if not data.get("status"):
@@ -1591,10 +1608,11 @@ def settle_card(ref):
         if d.get("currency") != cur or int(d.get("amount") or 0) < amount:
             db_update("payments", {"checkout_id": ref}, {"status": "failed", "result_desc": "Amount paid was too low"})
             return
-        db_update("payments", {"checkout_id": ref}, {"status": "paid", "result_desc": row.get("result_desc") or "Paid by card",
+        ref_marker = f" [DGSREF:{row['result_desc'][len('DGSREF:'):]}]" if (row.get("result_desc") or "").startswith("DGSREF:") else ""
+        db_update("payments", {"checkout_id": ref}, {"status": "paid", "result_desc": "Paid by card" + ref_marker,
                                                       "receipt": "PS-" + ref})
         try:
-            _record_store_ref_sale(row)
+            _record_store_ref_sale(row, ref)
         except Exception:
             app.logger.exception("Could not credit store referral for card payment %s", ref)
     elif st_ in ("failed", "reversed"):
