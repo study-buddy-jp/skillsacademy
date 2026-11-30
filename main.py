@@ -4597,23 +4597,23 @@ def chatbot_hosted_page(slug):
 <title>Chat with {biz_name}</title>
 <style>
 *{{box-sizing:border-box;margin:0;padding:0;}}
-body{{font-family:system-ui,sans-serif;background:#f0f4ff;height:100vh;display:flex;flex-direction:column;}}
-#header{{background:#2563eb;color:#fff;padding:16px 20px;display:flex;align-items:center;gap:12px;}}
+html,body{{width:100%;height:100%;overflow:hidden;}}\nbody{{font-family:system-ui,sans-serif;background:#f0f4ff;height:var(--chat-viewport-height,100dvh);min-height:0;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:none;}}
+#header{{background:#2563eb;color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;flex:0 0 auto;min-height:68px;}}
 #avatar{{width:44px;height:44px;border-radius:50%;background:#1d4ed8;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;}}
 #biz-name{{font-weight:700;font-size:1.05rem;}}
 #biz-desc{{font-size:.8rem;opacity:.85;margin-top:2px;}}
 #online{{font-size:.75rem;color:#86efac;margin-top:2px;}}
-#messages{{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;}}
+#messages{{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:14px 12px;display:flex;flex-direction:column;gap:10px;scroll-padding-bottom:12px;}}
 .msg{{max-width:80%;padding:10px 14px;border-radius:18px;font-size:.93rem;line-height:1.45;word-wrap:break-word;}}
 .msg.bot{{background:#fff;color:#1e293b;border-bottom-left-radius:4px;align-self:flex-start;box-shadow:0 1px 3px rgba(0,0,0,.08);}}
 .msg.user{{background:#2563eb;color:#fff;border-bottom-right-radius:4px;align-self:flex-end;}}
 .msg.typing{{background:#fff;color:#94a3b8;font-style:italic;}}
-#input-area{{padding:12px 16px;background:#fff;border-top:1px solid #e2e8f0;display:flex;gap:8px;}}
-#msg-input{{flex:1;border:1.5px solid #cbd5e1;border-radius:999px;padding:10px 16px;font-size:.93rem;outline:none;}}
+#input-area{{padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e2e8f0;display:flex;gap:8px;flex:0 0 auto;align-items:center;}}
+#msg-input{{flex:1;min-width:0;border:1.5px solid #cbd5e1;border-radius:999px;padding:11px 16px;font-size:16px;outline:none;}}
 #msg-input:focus{{border-color:#2563eb;}}
 #send-btn{{background:#2563eb;color:#fff;border:none;border-radius:50%;width:42px;height:42px;font-size:18px;cursor:pointer;flex-shrink:0;}}
 #send-btn:disabled{{background:#94a3b8;cursor:not-allowed;}}
-#powered{{text-align:center;font-size:.7rem;color:#94a3b8;padding:4px;background:#fff;}}
+#powered{{text-align:center;font-size:.68rem;color:#94a3b8;padding:3px 4px calc(3px + env(safe-area-inset-bottom));background:#fff;flex:0 0 auto;}}\n@media(max-width:600px){{#header{{padding:10px 12px;}}#avatar{{width:38px;height:38px;}}#wa-btn{{padding:7px 9px;font-size:.75rem;}}.msg{{max-width:88%;}}}}
 #powered a{{color:#2563eb;text-decoration:none;}}
 #wa-btn{{margin-left:auto;background:#25d366;color:#fff;border:none;border-radius:999px;padding:8px 14px;font-size:.85rem;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px;text-decoration:none;flex-shrink:0;}}
 </style>
@@ -4642,6 +4642,23 @@ let history=[];
 const msgsEl=document.getElementById('messages');
 const input=document.getElementById('msg-input');
 const btn=document.getElementById('send-btn');
+
+// Keep the chat fitted to the actually visible mobile viewport when the
+// browser chrome or on-screen keyboard changes its height.
+function updateChatViewport(){{
+  const height=window.visualViewport?window.visualViewport.height:window.innerHeight;
+  document.documentElement.style.setProperty('--chat-viewport-height',height+'px');
+}}
+updateChatViewport();
+window.addEventListener('resize',updateChatViewport);
+if(window.visualViewport){{
+  window.visualViewport.addEventListener('resize',updateChatViewport);
+  window.visualViewport.addEventListener('scroll',updateChatViewport);
+}}
+input.addEventListener('focus',()=>{{
+  updateChatViewport();
+  setTimeout(()=>{{msgsEl.scrollTop=msgsEl.scrollHeight;}},180);
+}});
 
 function addMsg(text,role){{
   const d=document.createElement('div');
