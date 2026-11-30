@@ -4821,6 +4821,89 @@ def cv_orders_mine(email, b):
     return jsonify(orders=rows)
 
 
+@app.post("/cv/orders/pay")
+@need_user
+def cv_order_pay(email, b):
+    order_id = (b.get("order_id") or b.get("id") or "").strip()
+    phone = normalize_phone(b.get("phone") or "")
+    if not order_id or not phone:
+        return jsonify(error="Order and M-Pesa phone number are required."), 400
+    rows = db_select("cv_orders", {"id": f"eq.{order_id}", "email": f"eq.{email}", "select": "*"})
+    if not rows:
+        return jsonify(error="CV order not found."), 404
+    order = rows[0]
+    if order.get("status") not in ("pending_payment", "pending", "payment_failed"):
+        return jsonify(error="This CV order is not awaiting payment."), 409
+    package = (order.get("package") or "basic").strip()
+    pkg = CV_PACKAGES.get(package)
+    if not pkg:
+        return jsonify(error="Unknown CV package."), 400
+    amount = int(TEST_AMOUNT) if TEST_AMOUNT.isdigit() else pkg["price_kes"]
+    try:
+        ts, pw = stamp_and_password()
+        payload = {
+            "BusinessShortCode": STORE_NUMBER, "Password": pw, "Timestamp": ts,
+            "TransactionType": "CustomerBuyGoodsOnline", "Amount": amount,
+            "PartyA": phone, "PartyB": TILL_NUMBER, "PhoneNumber": phone,
+            "CallBackURL": f"{PUBLIC_URL}/cb/{CALLBACK_TOKEN}",
+            "AccountReference": "CVWrite", "TransactionDesc": f"CV Writing - {pkg['name']}",
+        }
+        response = requests.post(
+            f"{DARAJA}/mpesa/stkpush/v1/processrequest", json=payload,
+            headers={"Authorization": f"Bearer {get_token()}"}, timeout=30,
+        )
+        data = response.json()
+    except Exception:
+        app.logger.exception("cv_order_pay STK push failed")
+        return jsonify(error="Could not reach M-Pesa. Please try again."), 502
+    if str(data.get("ResponseCode")) != "0":
+        return jsonify(error=data.get("errorMessage") or "M-Pesa could not start the payment. Please try again."), 502
+    checkout_id = data["CheckoutRequestID"]
+    db_insert("payments", {
+        "checkout_id": checkout_id, "phone": phone, "skill": f"cv_service:{package}",
+        "amount": amount, "status": "pending", "created_ts": now(), "email": email,
+    })
+    db_update("cv_orders", {"id": order_id, "email": email}, {"checkout_id": checkout_id, "status": "pending_payment"})
+    return jsonify(ok=True, checkout_id=checkout_id)
+
+
+@app.post("/cv/orders/pay/card")
+@need_user
+def cv_order_pay_card(email, b):
+    order_id = (b.get("order_id") or b.get("id") or "").strip()
+    if not order_id:
+        return jsonify(error="CV order is required."), 400
+    if not PAYSTACK_SECRET:
+        return jsonify(error="Card payments are not switched on yet."), 503
+    rows = db_select("cv_orders", {"id": f"eq.{order_id}", "email": f"eq.{email}", "select": "*"})
+    if not rows:
+        return jsonify(error="CV order not found."), 404
+    order = rows[0]
+    if order.get("status") not in ("pending_payment", "pending", "payment_failed"):
+        return jsonify(error="This CV order is not awaiting payment."), 409
+    package = (order.get("package") or "basic").strip()
+    pkg = CV_PACKAGES.get(package)
+    if not pkg:
+        return jsonify(error="Unknown CV package."), 400
+    ref = "CV" + uid()[:16].upper()
+    try:
+        data = paystack_call("POST", "/transaction/initialize", {
+            "email": email, "amount": pkg["price_kes"] * 100, "currency": "KES", "reference": ref,
+            "callback_url": f"{PUBLIC_URL}/paid",
+            "metadata": {"purpose": f"cv_service:{package}", "cv_order_id": order_id},
+        })
+    except Exception:
+        return jsonify(error="Could not reach the card service. Please try again."), 502
+    if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
+        return jsonify(error=f"Paystack: {data.get('message', str(data))}"), 502
+    db_insert("payments", {
+        "checkout_id": ref, "phone": "card-kes", "skill": f"cv_service:{package}",
+        "amount": pkg["price_kes"], "status": "pending", "created_ts": now(), "email": email,
+    })
+    db_update("cv_orders", {"id": order_id, "email": email}, {"checkout_id": ref, "status": "pending_payment"})
+    return jsonify(ok=True, checkout_id=ref, url=data["data"]["authorization_url"])
+
+
 @app.post("/admin/cv/orders")
 @need_user
 def admin_cv_orders(email, b):
@@ -4851,16 +4934,18 @@ def admin_cv_update(email, b):
 
 
 # ── Coaching Booking ────────────────────────────────────────────
+# Prices follow the agreed display conversion: KSh 500 = $3.85.
+# KSh 650 / 1,300 / 2,600 display as $5 / $10 / $20 respectively.
 COACHING_SLOTS = {
-    "30min": {"name": "30-min Strategy Call",  "price_kes": 500,  "minutes": 30},
-    "60min": {"name": "60-min Deep Dive",       "price_kes": 1000, "minutes": 60},
-    "90min": {"name": "90-min Full Audit",      "price_kes": 1500, "minutes": 90},
+    "30min": {"name": "30-min Strategy Call",  "price_kes": 650,  "minutes": 30},
+    "60min": {"name": "60-min Deep Dive",       "price_kes": 1300, "minutes": 60},
+    "90min": {"name": "90-min Full Audit",      "price_kes": 2600, "minutes": 90},
 }
 
 @app.post("/coaching/book")
 @need_user
 def coaching_book(email, b):
-    slot_type = (b.get("slot_type") or "30min").strip()
+    slot_type = (b.get("slot_type") or b.get("slot") or "30min").strip()
     if slot_type not in COACHING_SLOTS:
         return jsonify(error="Unknown slot type."), 400
     phone = normalize_phone(b.get("phone") or "")
