@@ -6103,17 +6103,20 @@ def community_premium_card(email, b):
 @need_user
 def chatbot_activate(email, b):
     """Called after payment confirmed — set plan expiry 30 days."""
-    plan = (b.get("plan") or "starter")
+    plan = (b.get("plan") or "starter").strip().lower()
+    if plan not in ("starter", "growth", "pro"):
+        return jsonify(error="Choose a valid chatbot plan."), 400
+    bot, error = _chatbot_owned(email, b)
+    if error:
+        return error
     import datetime
-    rows = db_select("chatbots", {"email": f"eq.{email}", "select": "id,plan_expires"})
     base_date = datetime.date.today()
-    if rows and rows[0].get("plan_expires"):
+    if bot.get("plan_expires"):
         try:
-            base_date = max(base_date, datetime.date.fromisoformat(rows[0]["plan_expires"]))
+            base_date = max(base_date, datetime.date.fromisoformat(bot["plan_expires"]))
         except ValueError:
             pass
     expiry = (base_date + datetime.timedelta(days=30)).isoformat()
-    if rows:
-        supabase_patch("chatbots", {"email": f"eq.{email}"},
-                       {"plan": plan, "plan_expires": expiry, "active": True})
-    return jsonify(ok=True, expires=expiry)
+    db_update("chatbots", {"id": bot["id"], "email": email},
+              {"plan": plan, "plan_expires": expiry, "active": True})
+    return jsonify(ok=True, expires=expiry, slug=bot["slug"])
