@@ -33,6 +33,11 @@ class ChatbotIsolationTests(unittest.TestCase):
             "slug": "skills-academy",
             "business_name": "Skills Academy",
         }))
+        # Either reserved admin account may own either reserved platform slug.
+        self.assertTrue(main._is_platform_chatbot({
+            "email": "josephpadmore227@gmail.com",
+            "slug": "skills-academy",
+        }))
 
     def test_business_with_platform_name_cannot_inherit_platform_catalogue(self):
         self.assertFalse(main._is_platform_chatbot({
