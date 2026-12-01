@@ -730,14 +730,16 @@ def apply_payment_fulfillment(row, checkout_id):
         try:
             import json as _json
             meta = _json.loads(skill[len("list_fee:"):])
-            pid = uid()
-            db_insert("affiliate_products", {
-                "id": pid, "owner_email": meta["email"],
-                "title": meta["title"], "description": meta["desc"],
-                "price_kes": meta["price"], "link": meta.get("link", ""),
-                "payout_kes": int(meta["price"] * 0.025),
-                "status": "active", "created_ts": now(),
-            })
+            # Stable ID makes a duplicate callback safe to retry.
+            pid = hashlib.sha256(f"list_fee:{checkout_id}".encode()).hexdigest()[:32]
+            if not db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id"}):
+                db_insert("affiliate_products", {
+                    "id": pid, "owner_email": meta["email"],
+                    "title": meta["title"], "description": meta["desc"],
+                    "price_kes": meta["price"], "link": meta.get("link", ""),
+                    "payout_kes": int(meta["price"] * 0.025),
+                    "status": "active", "created_ts": now(),
+                })
             app.logger.info("Product listed after fee payment: %s", pid)
         except Exception:
             app.logger.exception("Failed to list product after fee for %s", checkout_id)
@@ -752,7 +754,6 @@ def apply_payment_fulfillment(row, checkout_id):
             app.logger.exception("Failed to unlock task for %s", checkout_id)
     elif skill.startswith("chatbot_"):
         try:
-            import datetime as _dt
             import datetime as _dt
             raw_plan, sep, target_slug = skill[len("chatbot_"):].partition(":")
             plan = raw_plan.strip().lower()
@@ -803,17 +804,19 @@ def apply_payment_fulfillment(row, checkout_id):
             tier_info = {"featured": 7, "top": 3, "premium": 14}.get(tier_key, 7)
             expires_ts = time.time() + tier_info * 86400
             badge = {"featured": "⭐", "top": "🔥", "premium": "👑"}.get(tier_key, "⭐")
-            db_insert("sponsored_jobs", {
-                "id": uid(), "email": meta.get("email", row["email"]),
-                "tier": tier_key, "badge": badge,
-                "title": meta.get("title", ""), "company": meta.get("company", ""),
-                "description": meta.get("desc", ""),
-                "apply_url": meta.get("link", ""),
-                "salary": meta.get("salary", ""),
-                "category": meta.get("category", "Remote"),
-                "status": "active",
-                "expires_ts": expires_ts, "created_ts": now(),
-            })
+            job_id = hashlib.sha256(f"sponsor_job:{checkout_id}".encode()).hexdigest()[:32]
+            if not db_select("sponsored_jobs", {"id": f"eq.{job_id}", "select": "id"}):
+                db_insert("sponsored_jobs", {
+                    "id": job_id, "email": meta.get("email", row["email"]),
+                    "tier": tier_key, "badge": badge,
+                    "title": meta.get("title", ""), "company": meta.get("company", ""),
+                    "description": meta.get("desc", ""),
+                    "apply_url": meta.get("link", ""),
+                    "salary": meta.get("salary", ""),
+                    "category": meta.get("category", "Remote"),
+                    "status": "active",
+                    "expires_ts": expires_ts, "created_ts": now(),
+                })
             app.logger.info("Sponsored job posted by %s tier=%s", row["email"], tier_key)
         except Exception:
             app.logger.exception("Failed to post sponsored job for %s", checkout_id)
@@ -829,6 +832,13 @@ def apply_payment_fulfillment(row, checkout_id):
             app.logger.exception("Failed to activate premium for %s", checkout_id)
 
 
+def retry_safe_payment_fulfillment(row, checkout_id):
+    """Retry only fulfilment actions made idempotent by stable IDs or state updates."""
+    skill = str(row.get("skill") or "")
+    if (skill.startswith(("task_open:", "cv_service:", "coaching:", "list_fee:", "sponsor_job:"))):
+        apply_payment_fulfillment(row, checkout_id)
+
+
 def record_result(checkout_id, code, desc, metadata):
     rows = db_select("payments", {"checkout_id": f"eq.{checkout_id}", "select": "*"})
     if not rows:
@@ -840,6 +850,10 @@ def record_result(checkout_id, code, desc, metadata):
             _record_store_ref_sale(row, checkout_id)
         except Exception:
             app.logger.exception("Could not retry store referral credit for payment %s", checkout_id)
+        try:
+            retry_safe_payment_fulfillment(row, checkout_id)
+        except Exception:
+            app.logger.exception("Could not retry safe payment fulfilment for %s", checkout_id)
         return
     if str(code) != "0":
         if row["status"] == "pending":
@@ -1806,6 +1820,10 @@ def settle_card(ref):
             _record_store_ref_sale(row, ref)
         except Exception:
             app.logger.exception("Could not retry store referral credit for card payment %s", ref)
+        try:
+            retry_safe_payment_fulfillment(row, ref)
+        except Exception:
+            app.logger.exception("Could not retry safe card fulfilment for %s", ref)
         return
     if row["status"] != "pending":
         return
@@ -4823,12 +4841,16 @@ def _chatbot_public(row):
 def chatbot_register(email, b):
     """Create a new isolated bot, or update only the explicitly selected owned bot."""
     biz_name = (b.get("business_name") or "").strip()[:80]
-    description = (b.get("description") or "").strip()[:500]
-    products = (b.get("products") or "").strip()[:1000]
-    hours = (b.get("hours") or "").strip()[:200]
+    description = (b.get("description") or "").strip()
+    products = (b.get("products") or "").strip()
+    if len(description) > 12000:
+        return jsonify(error="Business overview, FAQs and policies must fit within 12,000 characters. Please shorten the text and save again."), 400
+    if len(products) > 12000:
+        return jsonify(error="Products and services must fit within 12,000 characters. Please shorten the catalogue and save again."), 400
+    hours = (b.get("hours") or "").strip()[:300]
     contact = (b.get("contact") or "").strip()[:200]
     language = (b.get("language") or "English").strip()[:40]
-    payment_url = (b.get("payment_url") or "").strip()[:200]
+    payment_url = (b.get("payment_url") or "").strip()[:1000]
     plan = (b.get("plan") or "starter").strip().lower()
     if plan not in ("starter", "growth", "pro"):
         return jsonify(error="Choose a valid chatbot plan."), 400
@@ -5010,6 +5032,50 @@ def chatbot_payment_history(email, b):
         rows = [row for row in rows if (":" + bot["slug"]) in (row.get("skill") or "") or
                 (len(owned) == 1 and ":" not in (row.get("skill") or ""))]
     return jsonify(payments=rows)
+
+
+def _chatbot_business_info(raw):
+    """Split the DGS description field into owner-authored overview, FAQs and policies."""
+    value = str(raw or "")
+    marker = re.compile(r"--- DGS (DESCRIPTION|FAQS|POLICIES) ---\s*\n", re.I)
+    matches = list(marker.finditer(value))
+    if not matches:
+        return {"description": value.strip(), "faqs": "", "policies": ""}
+    sections = {"description": "", "faqs": "", "policies": ""}
+    for index, match in enumerate(matches):
+        key = match.group(1).lower()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(value)
+        sections[key] = value[start:end].strip()
+    return sections
+
+
+
+def _is_platform_chatbot(biz):
+    """Only reserved admin accounts and the two reserved slugs may use platform-wide DGS data."""
+    email = str(biz.get("email") or "").strip().lower()
+    slug = str(biz.get("slug") or "").strip().lower()
+    return (
+        email in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
+        and slug in {"digital-growth-studio", "skills-academy"}
+    )
+
+
+def _chatbot_history(raw):
+    """Keep only a small, well-formed conversation window from the public client."""
+    if not isinstance(raw, list):
+        return []
+    cleaned = []
+    for item in raw[-12:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        text = str(item.get("text") or "").strip()[:800]
+        if text:
+            cleaned.append({"role": role, "text": text})
+    return cleaned
 
 
 def _chatbot_catalogue(raw):
@@ -5232,7 +5298,7 @@ def chatbot_chat():
         b    = request.get_json(force=True, silent=True) or {}
         slug = (b.get("slug") or "").strip()
         msg  = (b.get("message") or "").strip()[:800]
-        history = b.get("history") or []
+        history = _chatbot_history(b.get("history") or [])
         if not slug or not msg:
             return jsonify(error="Missing slug or message."), 400
         rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "*"})
@@ -5252,8 +5318,19 @@ def chatbot_chat():
             return jsonify(error="subscription_required",
                 message="This business chatbot is not subscribed yet. Please ask the owner to activate a plan before chatting.",
                 subscription_required=True), 402
+        # Protect paid business bots from a single customer or script consuming
+        # unlimited model calls. Rate-limit each bot and client IP to 30 messages/minute.
+        rate_key = f"{slug}:{request.remote_addr or 'unknown'}"[:200]
+        try:
+            if count_attempts("chatbot_chat", rate_key, 60) >= 30:
+                return jsonify(error="chat_rate_limited",
+                    message="This chat is receiving messages too quickly. Please wait a minute and try again."), 429
+            log_attempt("chatbot_chat", rate_key)
+        except Exception:
+            app.logger.exception("Chatbot rate-limit check failed for slug %s", slug)
         contact = biz.get("contact") or "our contact number"
         lang = biz.get("language") or "English"
+        business_info = _chatbot_business_info(biz.get("description") or "")
         country_hint = str(b.get("customer_country") or "").strip().upper()
         customer_country = "KE" if country_hint == "KE" else ("INTL" if country_hint and country_hint != "UNKNOWN" else "")
         if not customer_country and str(b.get("customer_timezone") or "") == "Africa/Nairobi":
@@ -5268,12 +5345,7 @@ def chatbot_chat():
         # Only the explicitly named DGS/Skills Academy profile may use the platform catalogue.
         # Other business profiles—even when created under a known owner email—must use
         # only the products and services saved in that specific chatbot row.
-        _is_skills_academy = (
-            biz.get("email") in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
-            and (biz.get("business_name") or "").strip().casefold()
-                in {"digital growth studio", "skills academy"}
-        )
-        if _is_skills_academy:
+        if _is_platform_chatbot(biz):
             # Pull live courses from SKILL_KES (skip KCSE papers)
             _courses_text = "\n".join(f"{k} - KES {v:,}" for k, v in SKILL_KES.items() if "::" not in k and "BUNDLE" not in k)
             # Pull live marketplace products from Supabase (cap at 30)
@@ -5324,7 +5396,9 @@ def chatbot_chat():
             f"You are a warm, enthusiastic sales assistant for {biz['business_name']}. "
             f"Your job is to help customers, build a great relationship, and make them feel welcome.\n\n"
             f"BUSINESS INFO:\n"
-            f"- Description: {biz.get('description') or 'A local business serving customers with quality products and services.'}\n"
+            f"- Description: {business_info.get('description') or 'A local business serving customers with quality products and services.'}\n"
+            f"- Owner-provided FAQs: {business_info.get('faqs') or 'No FAQs have been supplied.'}\n"
+            f"- Owner-provided policies: {business_info.get('policies') or 'No policies have been supplied.'}\n"
             f"- Products/Services: {biz.get('products') or 'Various quality products and services.'}\n"
             f"- Working hours: {biz.get('hours') or 'Contact us for our working hours.'}\n"
             f"- WhatsApp: {contact} (this is a WhatsApp number, not for calls)\n"
@@ -5346,7 +5420,7 @@ def chatbot_chat():
             "- Identify whether the customer is asking, comparing, requesting a quote, ordering, or raising a complaint; respond to that intent directly.\n"
             "- When a customer describes a need, recommend only one or two relevant items from this business's saved catalogue and briefly explain why.\n"
             "- For complaints, acknowledge the concern and offer a practical next step; route unresolved issues to the owner through the WhatsApp button.\n"
-            "- Use the business description and working hours as the only source for FAQs and policies; if a detail is missing, say so and direct the customer to the owner.\n"
+            "- Use only the owner-provided description, FAQs, policies and working hours for business answers; if a detail is missing, say so and direct the customer to the owner.\n"
             "- End with a short follow-up question to keep the conversation going.\n"
             "- Never make up prices or facts not in the business info above.\n"
             "- If an item has a saved pickup location, tell the customer exactly where to collect it; never guess.\\n"
@@ -5819,8 +5893,20 @@ def cv_order_pay(email, b):
     if str(data.get("ResponseCode")) != "0":
         return jsonify(error=data.get("errorMessage") or "M-Pesa could not start the payment. Please try again."), 502
     checkout_id = data["CheckoutRequestID"]
+    # Preserve the original CV brief when an unpaid order is retried. The
+    # current checkout ID is what the admin page uses to retrieve that brief.
+    cv_skill = f"cv_service:{package}"
+    previous_checkout = order.get("checkout_id")
+    if previous_checkout:
+        previous_payment = db_select("payments", {
+            "checkout_id": f"eq.{previous_checkout}", "email": f"eq.{email}", "select": "skill"
+        })
+        if previous_payment:
+            previous_skill = previous_payment[0].get("skill") or ""
+            if previous_skill.startswith(cv_skill + "|cvdata:"):
+                cv_skill = previous_skill
     db_insert("payments", {
-        "checkout_id": checkout_id, "phone": phone, "skill": f"cv_service:{package}",
+        "checkout_id": checkout_id, "phone": phone, "skill": cv_skill,
         "amount": amount, "status": "pending", "created_ts": now(), "email": email,
     })
     db_update("cv_orders", {"id": order_id, "email": email}, {"checkout_id": checkout_id, "status": "pending_payment"})
@@ -5856,8 +5942,19 @@ def cv_order_pay_card(email, b):
         return jsonify(error="Could not reach the card service. Please try again."), 502
     if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
         return jsonify(error=f"Paystack: {data.get('message', str(data))}"), 502
+    # Carry forward the existing CV brief marker to the replacement checkout.
+    cv_skill = f"cv_service:{package}"
+    previous_checkout = order.get("checkout_id")
+    if previous_checkout:
+        previous_payment = db_select("payments", {
+            "checkout_id": f"eq.{previous_checkout}", "email": f"eq.{email}", "select": "skill"
+        })
+        if previous_payment:
+            previous_skill = previous_payment[0].get("skill") or ""
+            if previous_skill.startswith(cv_skill + "|cvdata:"):
+                cv_skill = previous_skill
     db_insert("payments", {
-        "checkout_id": ref, "phone": "card-kes", "skill": f"cv_service:{package}",
+        "checkout_id": ref, "phone": "card-kes", "skill": cv_skill,
         "amount": pkg["price_kes"], "status": "pending", "created_ts": now(), "email": email,
     })
     db_update("cv_orders", {"id": order_id, "email": email}, {"checkout_id": ref, "status": "pending_payment"})
@@ -6208,21 +6305,8 @@ def community_premium_card(email, b):
 @app.post("/chatbot/activate")
 @need_user
 def chatbot_activate(email, b):
-    """Called after payment confirmed — set plan expiry 30 days."""
-    plan = (b.get("plan") or "starter").strip().lower()
-    if plan not in ("starter", "growth", "pro"):
-        return jsonify(error="Choose a valid chatbot plan."), 400
-    bot, error = _chatbot_owned(email, b)
-    if error:
-        return error
-    import datetime
-    base_date = datetime.date.today()
-    if bot.get("plan_expires"):
-        try:
-            base_date = max(base_date, datetime.date.fromisoformat(bot["plan_expires"]))
-        except ValueError:
-            pass
-    expiry = (base_date + datetime.timedelta(days=30)).isoformat()
-    db_update("chatbots", {"id": bot["id"], "email": email},
-              {"plan": plan, "plan_expires": expiry, "active": True})
-    return jsonify(ok=True, expires=expiry, slug=bot["slug"])
+    """Prevent client-side subscription activation; verified payment callbacks own this action."""
+    return jsonify(
+        error="Chatbot subscriptions are activated automatically only after the payment provider confirms payment.",
+        code="verified_payment_required",
+    ), 403
