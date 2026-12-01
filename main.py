@@ -4823,6 +4823,19 @@ def _chatbot_business_sections(raw):
     return sections
 
 
+def _is_platform_chatbot(biz):
+    """Only the one explicitly named platform bot may use platform-wide catalogues."""
+    return (
+        (biz or {}).get("slug") == "digital-growth-studio"
+        and (biz or {}).get("email") in {
+            "josephpadmore227@gmail.com",
+            "josephnjorogekinyanjui4@gmail.com",
+        }
+        and ((biz or {}).get("business_name") or "").strip().casefold()
+            in {"digital growth studio", "skills academy"}
+    )
+
+
 def _chatbot_public(row):
     item = dict(row)
     item["chat_url"] = f"https://dgs1.vercel.app/chat/{item.get('slug', '')}"
@@ -5286,11 +5299,7 @@ def chatbot_chat():
         # Only the explicitly named DGS/Skills Academy profile may use the platform catalogue.
         # Other business profiles—even when created under a known owner email—must use
         # only the products and services saved in that specific chatbot row.
-        _is_skills_academy = (
-            biz.get("email") in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
-            and (biz.get("business_name") or "").strip().casefold()
-                in {"digital growth studio", "skills academy"}
-        )
+        _is_skills_academy = _is_platform_chatbot(biz)
         if _is_skills_academy:
             # Pull live courses from SKILL_KES (skip KCSE papers)
             _courses_text = "\n".join(f"{k} - KES {v:,}" for k, v in SKILL_KES.items() if "::" not in k and "BUNDLE" not in k)
