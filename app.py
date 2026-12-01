@@ -4166,14 +4166,14 @@ def chatbot_page():
 
     # Load existing chatbot profile — cache in session so form reruns don't wipe state
     if ss.get("cb_bot_cache_user") != (ss.me or {}).get("id") or ss.get("cb_refresh"):
-        _c, _d = api("GET", "/chatbot/mine", {})
+        _c, _d = api("POST", "/chatbot/mine", {})
         if _c == 0:
             # Backend sleeping — show spinner and retry
             with st.spinner("⏳ Connecting to server... (may take 30 seconds on first load)"):
                 import time as _time
                 for _ in range(6):
                     _time.sleep(5)
-                    _c, _d = api("GET", "/chatbot/mine", {})
+                    _c, _d = api("POST", "/chatbot/mine", {})
                     if _c == 200:
                         break
         if _c == 200:
@@ -4182,7 +4182,7 @@ def chatbot_page():
             _bot = ss.get("cb_bot")  # keep last known bot on failure
         # Always set cache user so we don't retry on every rerun
         ss.cb_bot_cache_user = (ss.me or {}).get("id")
-        _stats_c, _stats_d = api("GET", "/chatbot/stats", {})
+        _stats_c, _stats_d = api("POST", "/chatbot/stats", {})
         ss.cb_bot = _bot
         ss.cb_stats = (_stats_c, _stats_d)
         ss.cb_refresh = False
@@ -4194,8 +4194,8 @@ def chatbot_page():
     import datetime as _dt
     _today = _dt.date.today().isoformat()
     _expires = (_bot or {}).get("plan_expires", "")
-    _EXEMPT_EMAILS = {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
-    _subscribed = bool(_expires and _expires >= _today) or (ss.me or {}).get("email", "") in _EXEMPT_EMAILS
+    # Match the backend entitlement rule: every bot needs a valid paid plan.
+    _subscribed = bool(_expires and _expires >= _today)
 
     # Show subscription prompt only if bot exists but subscription expired
     if _bot and not _subscribed and _expires:
