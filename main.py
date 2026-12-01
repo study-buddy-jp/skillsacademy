@@ -5031,6 +5031,19 @@ def _chatbot_business_info(raw):
     return sections
 
 
+
+def _is_platform_chatbot(biz):
+    """Only the two reserved owner/slug pairs may use platform-wide DGS data."""
+    identity = (
+        str(biz.get("email") or "").strip().lower(),
+        str(biz.get("slug") or "").strip().lower(),
+    )
+    return identity in {
+        ("josephpadmore227@gmail.com", "digital-growth-studio"),
+        ("josephnjorogekinyanjui4@gmail.com", "skills-academy"),
+    }
+
+
 def _chatbot_catalogue(raw):
     """Parse owner-entered catalogue lines with optional pickup details.
     Example: Item name - KSh 50 | Pickup: Main market, near the bus stage
@@ -5288,14 +5301,7 @@ def chatbot_chat():
         # Only the explicitly named DGS/Skills Academy profile may use the platform catalogue.
         # Other business profiles—even when created under a known owner email—must use
         # only the products and services saved in that specific chatbot row.
-        _is_skills_academy = (
-            (str(biz.get("email") or "").strip().lower(), str(biz.get("slug") or "").strip().lower())
-            in {
-                ("josephpadmore227@gmail.com", "digital-growth-studio"),
-                ("josephnjorogekinyanjui4@gmail.com", "skills-academy"),
-            }
-        )
-        if _is_skills_academy:
+        if _is_platform_chatbot(biz):
             # Pull live courses from SKILL_KES (skip KCSE papers)
             _courses_text = "\n".join(f"{k} - KES {v:,}" for k, v in SKILL_KES.items() if "::" not in k and "BUNDLE" not in k)
             # Pull live marketplace products from Supabase (cap at 30)
