@@ -4807,6 +4807,22 @@ def _chatbot_owned(email, b, required=True):
     return rows[0], None
 
 
+def _chatbot_business_sections(raw):
+    """Split DGS description/FAQ/policy markers while retaining legacy descriptions."""
+    value = str(raw or "")
+    marker = re.compile(r"--- DGS (DESCRIPTION|FAQS|POLICIES) ---\s*\n", re.I)
+    matches = list(marker.finditer(value))
+    if not matches:
+        return {"description": value.strip(), "faqs": "", "policies": ""}
+    sections = {"description": "", "faqs": "", "policies": ""}
+    for index, match in enumerate(matches):
+        key = match.group(1).lower()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(value)
+        sections[key] = value[start:end].strip()
+    return sections
+
+
 def _chatbot_public(row):
     item = dict(row)
     item["chat_url"] = f"https://dgs1.vercel.app/chat/{item.get('slug', '')}"
@@ -4823,7 +4839,9 @@ def _chatbot_public(row):
 def chatbot_register(email, b):
     """Create a new isolated bot, or update only the explicitly selected owned bot."""
     biz_name = (b.get("business_name") or "").strip()[:80]
-    description = (b.get("description") or "").strip()[:500]
+    # DGS serializes description, FAQs and policies into one marked field.
+    # Preserve the full owner-provided profile rather than truncating it at 500 chars.
+    description = (b.get("description") or "").strip()[:6000]
     products = (b.get("products") or "").strip()[:1000]
     hours = (b.get("hours") or "").strip()[:200]
     contact = (b.get("contact") or "").strip()[:200]
@@ -5320,11 +5338,14 @@ def chatbot_chat():
                 "- Link: https://dgs1.vercel.app\n"
             )
         else:
+            business_sections = _chatbot_business_sections(biz.get("description"))
             system = (
             f"You are a warm, enthusiastic sales assistant for {biz['business_name']}. "
             f"Your job is to help customers, build a great relationship, and make them feel welcome.\n\n"
             f"BUSINESS INFO:\n"
-            f"- Description: {biz.get('description') or 'A local business serving customers with quality products and services.'}\n"
+            f"- Description: {business_sections['description'] or 'A local business serving customers with quality products and services.'}\n"
+            f"- Owner-provided FAQs: {business_sections['faqs'] or 'No FAQs supplied.'}\n"
+            f"- Owner-provided policies: {business_sections['policies'] or 'No policies supplied.'}\n"
             f"- Products/Services: {biz.get('products') or 'Various quality products and services.'}\n"
             f"- Working hours: {biz.get('hours') or 'Contact us for our working hours.'}\n"
             f"- WhatsApp: {contact} (this is a WhatsApp number, not for calls)\n"
