@@ -83,7 +83,7 @@ ACCESS_CODES = [c.strip() for c in env("ACCESS_CODES").split(",") if c.strip()] 
 # ---- Email (Brevo HTTP API; Render's free plan blocks normal SMTP) ----
 BREVO_API_KEY = env("BREVO_API_KEY")
 MAIL_FROM = env("MAIL_FROM")                # a sender address you verified in Brevo
-MAIL_FROM_NAME = env("MAIL_FROM_NAME", "Skills Academy")
+MAIL_FROM_NAME = env("MAIL_FROM_NAME", "Digital Growth Studio")
 CRON_KEY = env("CRON_KEY")                  # secret for the daily reminder link (optional)
 GEMINI_API_KEY = env("GEMINI_API_KEY")        # lets the phone app write lessons and quizzes
 GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.8-flash")
@@ -4807,6 +4807,35 @@ def _chatbot_owned(email, b, required=True):
     return rows[0], None
 
 
+def _chatbot_business_sections(raw):
+    """Split DGS description/FAQ/policy markers while retaining legacy descriptions."""
+    value = str(raw or "")
+    marker = re.compile(r"--- DGS (DESCRIPTION|FAQS|POLICIES) ---\s*\n", re.I)
+    matches = list(marker.finditer(value))
+    if not matches:
+        return {"description": value.strip(), "faqs": "", "policies": ""}
+    sections = {"description": "", "faqs": "", "policies": ""}
+    for index, match in enumerate(matches):
+        key = match.group(1).lower()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(value)
+        sections[key] = value[start:end].strip()
+    return sections
+
+
+def _is_platform_chatbot(biz):
+    """Only the one explicitly named platform bot may use platform-wide catalogues."""
+    return (
+        (biz or {}).get("slug") == "digital-growth-studio"
+        and (biz or {}).get("email") in {
+            "josephpadmore227@gmail.com",
+            "josephnjorogekinyanjui4@gmail.com",
+        }
+        and ((biz or {}).get("business_name") or "").strip().casefold()
+            in {"digital growth studio", "skills academy"}
+    )
+
+
 def _chatbot_public(row):
     item = dict(row)
     item["chat_url"] = f"https://dgs1.vercel.app/chat/{item.get('slug', '')}"
@@ -4823,7 +4852,9 @@ def _chatbot_public(row):
 def chatbot_register(email, b):
     """Create a new isolated bot, or update only the explicitly selected owned bot."""
     biz_name = (b.get("business_name") or "").strip()[:80]
-    description = (b.get("description") or "").strip()[:500]
+    # DGS serializes description, FAQs and policies into one marked field.
+    # Preserve the full owner-provided profile rather than truncating it at 500 chars.
+    description = (b.get("description") or "").strip()[:6000]
     products = (b.get("products") or "").strip()[:1000]
     hours = (b.get("hours") or "").strip()[:200]
     contact = (b.get("contact") or "").strip()[:200]
@@ -5268,11 +5299,7 @@ def chatbot_chat():
         # Only the explicitly named DGS/Skills Academy profile may use the platform catalogue.
         # Other business profiles—even when created under a known owner email—must use
         # only the products and services saved in that specific chatbot row.
-        _is_skills_academy = (
-            biz.get("email") in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
-            and (biz.get("business_name") or "").strip().casefold()
-                in {"digital growth studio", "skills academy"}
-        )
+        _is_skills_academy = _is_platform_chatbot(biz)
         if _is_skills_academy:
             # Pull live courses from SKILL_KES (skip KCSE papers)
             _courses_text = "\n".join(f"{k} - KES {v:,}" for k, v in SKILL_KES.items() if "::" not in k and "BUNDLE" not in k)
@@ -5320,11 +5347,14 @@ def chatbot_chat():
                 "- Link: https://dgs1.vercel.app\n"
             )
         else:
+            business_sections = _chatbot_business_sections(biz.get("description"))
             system = (
             f"You are a warm, enthusiastic sales assistant for {biz['business_name']}. "
             f"Your job is to help customers, build a great relationship, and make them feel welcome.\n\n"
             f"BUSINESS INFO:\n"
-            f"- Description: {biz.get('description') or 'A local business serving customers with quality products and services.'}\n"
+            f"- Description: {business_sections['description'] or 'A local business serving customers with quality products and services.'}\n"
+            f"- Owner-provided FAQs: {business_sections['faqs'] or 'No FAQs supplied.'}\n"
+            f"- Owner-provided policies: {business_sections['policies'] or 'No policies supplied.'}\n"
             f"- Products/Services: {biz.get('products') or 'Various quality products and services.'}\n"
             f"- Working hours: {biz.get('hours') or 'Contact us for our working hours.'}\n"
             f"- WhatsApp: {contact} (this is a WhatsApp number, not for calls)\n"
