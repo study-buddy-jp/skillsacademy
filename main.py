@@ -6280,21 +6280,8 @@ def community_premium_card(email, b):
 @app.post("/chatbot/activate")
 @need_user
 def chatbot_activate(email, b):
-    """Called after payment confirmed — set plan expiry 30 days."""
-    plan = (b.get("plan") or "starter").strip().lower()
-    if plan not in ("starter", "growth", "pro"):
-        return jsonify(error="Choose a valid chatbot plan."), 400
-    bot, error = _chatbot_owned(email, b)
-    if error:
-        return error
-    import datetime
-    base_date = datetime.date.today()
-    if bot.get("plan_expires"):
-        try:
-            base_date = max(base_date, datetime.date.fromisoformat(bot["plan_expires"]))
-        except ValueError:
-            pass
-    expiry = (base_date + datetime.timedelta(days=30)).isoformat()
-    db_update("chatbots", {"id": bot["id"], "email": email},
-              {"plan": plan, "plan_expires": expiry, "active": True})
-    return jsonify(ok=True, expires=expiry, slug=bot["slug"])
+    """Prevent client-side subscription activation; verified payment callbacks own this action."""
+    return jsonify(
+        error="Chatbot subscriptions are activated automatically only after the payment provider confirms payment.",
+        code="verified_payment_required",
+    ), 403
