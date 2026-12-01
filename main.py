@@ -83,7 +83,7 @@ ACCESS_CODES = [c.strip() for c in env("ACCESS_CODES").split(",") if c.strip()] 
 # ---- Email (Brevo HTTP API; Render's free plan blocks normal SMTP) ----
 BREVO_API_KEY = env("BREVO_API_KEY")
 MAIL_FROM = env("MAIL_FROM")                # a sender address you verified in Brevo
-MAIL_FROM_NAME = env("MAIL_FROM_NAME", "Skills Academy")
+MAIL_FROM_NAME = env("MAIL_FROM_NAME", "Digital Growth Studio")
 CRON_KEY = env("CRON_KEY")                  # secret for the daily reminder link (optional)
 GEMINI_API_KEY = env("GEMINI_API_KEY")        # lets the phone app write lessons and quizzes
 GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.8-flash")
