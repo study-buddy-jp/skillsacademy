@@ -5052,15 +5052,13 @@ def _chatbot_business_info(raw):
 
 
 def _is_platform_chatbot(biz):
-    """Only the two reserved owner/slug pairs may use platform-wide DGS data."""
-    identity = (
-        str(biz.get("email") or "").strip().lower(),
-        str(biz.get("slug") or "").strip().lower(),
+    """Only reserved admin accounts and the two reserved slugs may use platform-wide DGS data."""
+    email = str(biz.get("email") or "").strip().lower()
+    slug = str(biz.get("slug") or "").strip().lower()
+    return (
+        email in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
+        and slug in {"digital-growth-studio", "skills-academy"}
     )
-    return identity in {
-        ("josephpadmore227@gmail.com", "digital-growth-studio"),
-        ("josephnjorogekinyanjui4@gmail.com", "skills-academy"),
-    }
 
 
 def _chatbot_catalogue(raw):
