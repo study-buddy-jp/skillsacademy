@@ -6,9 +6,9 @@ import main
 class ChatbotBusinessInfoTests(unittest.TestCase):
     def test_marked_description_faqs_and_policies_are_preserved_separately(self):
         raw = (
-            "--- DGS DESCRIPTION ---\\nA tailoring business.\\n\\n"
-            "--- DGS FAQS ---\\nDo you deliver? Yes, within town.\\n\\n"
-            "--- DGS POLICIES ---\\nReturns accepted within seven days."
+            "--- DGS DESCRIPTION ---\nA tailoring business.\n\n"
+            "--- DGS FAQS ---\nDo you deliver? Yes, within town.\n\n"
+            "--- DGS POLICIES ---\nReturns accepted within seven days."
         )
         self.assertEqual(main._chatbot_business_sections(raw), {
             "description": "A tailoring business.",
@@ -26,7 +26,7 @@ class ChatbotBusinessInfoTests(unittest.TestCase):
         reply = main._chatbot_sales_reply(
             "What do you offer?",
             [],
-            "Mangoes - KSh 50\\nTomatoes - KSh 80",
+            "Mangoes - KSh 50\nTomatoes - KSh 80",
             "KE",
             "Farm Shop",
         )
