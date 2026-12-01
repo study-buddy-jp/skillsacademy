@@ -753,7 +753,6 @@ def apply_payment_fulfillment(row, checkout_id):
     elif skill.startswith("chatbot_"):
         try:
             import datetime as _dt
-            import datetime as _dt
             raw_plan, sep, target_slug = skill[len("chatbot_"):].partition(":")
             plan = raw_plan.strip().lower()
             if plan not in ("starter", "growth", "pro"):
@@ -5844,8 +5843,20 @@ def cv_order_pay(email, b):
     if str(data.get("ResponseCode")) != "0":
         return jsonify(error=data.get("errorMessage") or "M-Pesa could not start the payment. Please try again."), 502
     checkout_id = data["CheckoutRequestID"]
+    # Preserve the original CV brief when an unpaid order is retried. The
+    # current checkout ID is what the admin page uses to retrieve that brief.
+    cv_skill = f"cv_service:{package}"
+    previous_checkout = order.get("checkout_id")
+    if previous_checkout:
+        previous_payment = db_select("payments", {
+            "checkout_id": f"eq.{previous_checkout}", "email": f"eq.{email}", "select": "skill"
+        })
+        if previous_payment:
+            previous_skill = previous_payment[0].get("skill") or ""
+            if previous_skill.startswith(cv_skill + "|cvdata:"):
+                cv_skill = previous_skill
     db_insert("payments", {
-        "checkout_id": checkout_id, "phone": phone, "skill": f"cv_service:{package}",
+        "checkout_id": checkout_id, "phone": phone, "skill": cv_skill,
         "amount": amount, "status": "pending", "created_ts": now(), "email": email,
     })
     db_update("cv_orders", {"id": order_id, "email": email}, {"checkout_id": checkout_id, "status": "pending_payment"})
@@ -5881,8 +5892,19 @@ def cv_order_pay_card(email, b):
         return jsonify(error="Could not reach the card service. Please try again."), 502
     if not data.get("status") or not (data.get("data") or {}).get("authorization_url"):
         return jsonify(error=f"Paystack: {data.get('message', str(data))}"), 502
+    # Carry forward the existing CV brief marker to the replacement checkout.
+    cv_skill = f"cv_service:{package}"
+    previous_checkout = order.get("checkout_id")
+    if previous_checkout:
+        previous_payment = db_select("payments", {
+            "checkout_id": f"eq.{previous_checkout}", "email": f"eq.{email}", "select": "skill"
+        })
+        if previous_payment:
+            previous_skill = previous_payment[0].get("skill") or ""
+            if previous_skill.startswith(cv_skill + "|cvdata:"):
+                cv_skill = previous_skill
     db_insert("payments", {
-        "checkout_id": ref, "phone": "card-kes", "skill": f"cv_service:{package}",
+        "checkout_id": ref, "phone": "card-kes", "skill": cv_skill,
         "amount": pkg["price_kes"], "status": "pending", "created_ts": now(), "email": email,
     })
     db_update("cv_orders", {"id": order_id, "email": email}, {"checkout_id": ref, "status": "pending_payment"})
