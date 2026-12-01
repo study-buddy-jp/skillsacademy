@@ -730,14 +730,16 @@ def apply_payment_fulfillment(row, checkout_id):
         try:
             import json as _json
             meta = _json.loads(skill[len("list_fee:"):])
-            pid = uid()
-            db_insert("affiliate_products", {
-                "id": pid, "owner_email": meta["email"],
+            # Stable ID makes a duplicate callback safe to retry.
+            pid = hashlib.sha256(f"list_fee:{checkout_id}".encode()).hexdigest()[:32]
+            if not db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id"}):
+                db_insert("affiliate_products", {
+                    "id": pid, "owner_email": meta["email"],
                 "title": meta["title"], "description": meta["desc"],
                 "price_kes": meta["price"], "link": meta.get("link", ""),
                 "payout_kes": int(meta["price"] * 0.025),
-                "status": "active", "created_ts": now(),
-            })
+                    "status": "active", "created_ts": now(),
+                })
             app.logger.info("Product listed after fee payment: %s", pid)
         except Exception:
             app.logger.exception("Failed to list product after fee for %s", checkout_id)
@@ -802,8 +804,10 @@ def apply_payment_fulfillment(row, checkout_id):
             tier_info = {"featured": 7, "top": 3, "premium": 14}.get(tier_key, 7)
             expires_ts = time.time() + tier_info * 86400
             badge = {"featured": "⭐", "top": "🔥", "premium": "👑"}.get(tier_key, "⭐")
-            db_insert("sponsored_jobs", {
-                "id": uid(), "email": meta.get("email", row["email"]),
+            job_id = hashlib.sha256(f"sponsor_job:{checkout_id}".encode()).hexdigest()[:32]
+            if not db_select("sponsored_jobs", {"id": f"eq.{job_id}", "select": "id"}):
+                db_insert("sponsored_jobs", {
+                    "id": job_id, "email": meta.get("email", row["email"]),
                 "tier": tier_key, "badge": badge,
                 "title": meta.get("title", ""), "company": meta.get("company", ""),
                 "description": meta.get("desc", ""),
@@ -811,8 +815,8 @@ def apply_payment_fulfillment(row, checkout_id):
                 "salary": meta.get("salary", ""),
                 "category": meta.get("category", "Remote"),
                 "status": "active",
-                "expires_ts": expires_ts, "created_ts": now(),
-            })
+                    "expires_ts": expires_ts, "created_ts": now(),
+                })
             app.logger.info("Sponsored job posted by %s tier=%s", row["email"], tier_key)
         except Exception:
             app.logger.exception("Failed to post sponsored job for %s", checkout_id)
@@ -828,6 +832,13 @@ def apply_payment_fulfillment(row, checkout_id):
             app.logger.exception("Failed to activate premium for %s", checkout_id)
 
 
+def retry_safe_payment_fulfillment(row, checkout_id):
+    """Retry only fulfilment actions made idempotent by stable IDs or state updates."""
+    skill = str(row.get("skill") or "")
+    if (skill.startswith(("task_open:", "cv_service:", "coaching:", "list_fee:", "sponsor_job:"))):
+        apply_payment_fulfillment(row, checkout_id)
+
+
 def record_result(checkout_id, code, desc, metadata):
     rows = db_select("payments", {"checkout_id": f"eq.{checkout_id}", "select": "*"})
     if not rows:
@@ -839,6 +850,10 @@ def record_result(checkout_id, code, desc, metadata):
             _record_store_ref_sale(row, checkout_id)
         except Exception:
             app.logger.exception("Could not retry store referral credit for payment %s", checkout_id)
+        try:
+            retry_safe_payment_fulfillment(row, checkout_id)
+        except Exception:
+            app.logger.exception("Could not retry safe payment fulfilment for %s", checkout_id)
         return
     if str(code) != "0":
         if row["status"] == "pending":
@@ -1805,6 +1820,10 @@ def settle_card(ref):
             _record_store_ref_sale(row, ref)
         except Exception:
             app.logger.exception("Could not retry store referral credit for card payment %s", ref)
+        try:
+            retry_safe_payment_fulfillment(row, ref)
+        except Exception:
+            app.logger.exception("Could not retry safe card fulfilment for %s", ref)
         return
     if row["status"] != "pending":
         return
