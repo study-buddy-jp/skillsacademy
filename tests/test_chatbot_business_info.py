@@ -35,6 +35,20 @@ class ChatbotBusinessInfoTests(unittest.TestCase):
         self.assertNotIn("Python", reply)
         self.assertNotIn("Digital Growth Studio", reply)
 
+    def test_only_the_dedicated_platform_bot_gets_the_platform_catalogue(self):
+        platform_bot = {
+            "slug": "digital-growth-studio",
+            "email": "josephpadmore227@gmail.com",
+            "business_name": "Digital Growth Studio",
+        }
+        other_bot_same_owner = {
+            **platform_bot,
+            "slug": "my-separate-shop",
+            "business_name": "Digital Growth Studio",
+        }
+        self.assertTrue(main._is_platform_chatbot(platform_bot))
+        self.assertFalse(main._is_platform_chatbot(other_bot_same_owner))
+
 
 if __name__ == "__main__":
     unittest.main()
