@@ -2416,6 +2416,46 @@ def library_downloads():
             st.caption(p["kind"])
             open_product(p["id"], f"dlp_{p['id']}")
 
+def handle_auth_response(code, data, email):
+    """Handle both legacy immediate login and the newer email-verification flow."""
+    if data.get("token") and data.get("me"):
+        ss.verification_email = None
+        after_sign_in(data)
+        return
+    if data.get("verification_required"):
+        ss.verification_email = (data.get("email") or email or "").strip().lower()
+        st.rerun()
+        return
+    st.error(data.get("error", "Could not complete sign-in or registration."))
+
+
+def verification_panel(key_prefix="verify"):
+    email = (ss.get("verification_email") or "").strip().lower()
+    if not email:
+        return False
+    st.info(f"Verify {email} using the six-digit code sent to your email.")
+    with st.form(f"{key_prefix}_form"):
+        code_value = st.text_input("Six-digit verification code", max_chars=6)
+        submitted = st.form_submit_button("Verify email", type="primary", use_container_width=True)
+    if submitted:
+        status, data = api("POST", "/verify-email", {"email": email, "code": code_value.strip()})
+        if status == 200 and data.get("token") and data.get("me"):
+            ss.verification_email = None
+            after_sign_in(data)
+        else:
+            st.error(data.get("error", "Could not verify your email."))
+    if st.button("Resend verification code", key=f"{key_prefix}_resend", use_container_width=True):
+        status, data = api("POST", "/resend-verification", {"email": email})
+        if status == 200:
+            st.success(data.get("message", "A new verification code has been sent."))
+        else:
+            st.error(data.get("error", "Could not resend the verification code."))
+    if st.button("Use a different email / return to sign in", key=f"{key_prefix}_cancel"):
+        ss.verification_email = None
+        st.rerun()
+    return True
+
+
 def after_sign_in(data):
     ss.token, ss.me = data["token"], data["me"]
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
@@ -2450,6 +2490,8 @@ def account_page():
     nav_bar("account")
     if not PAYMENT_URL:
         st.info("Accounts are not connected yet.")
+        return
+    if verification_panel("account_verify"):
         return
     if signed_in():
         me = ss.me
@@ -2544,10 +2586,7 @@ def account_page():
             go_btn = st.form_submit_button("Sign in", type="primary")
         if go_btn:
             code, d = api("POST", "/login", {"email": em, "password": pw})
-            if code == 200:
-                after_sign_in(d)
-            else:
-                st.error(d.get("error", "Could not sign in."))
+            handle_auth_response(code, d, em)
         with st.expander("Forgot your password?"):
             st.caption("We will email you a 6-digit code. It works for 15 minutes.")
             fe = st.text_input("Your account email", key="fp_email")
@@ -2597,13 +2636,12 @@ def account_page():
                                                    "adult": adult, "alerts": al,
                                                    "national_id": national_id,
                                                    "phone": phone, "goal": goal})
-                if code == 200:
-                    after_sign_in(d)
-                else:
-                    st.error(d.get("error", "Could not create the account."))
+                handle_auth_response(code, d, em2)
 
 def inline_signin(key_prefix="inline"):
     """Styled sign-in / register widget shown inline wherever login is required."""
+    if verification_panel(f"{key_prefix}_verify"):
+        return
     st.markdown(f"""
     <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px 22px;max-width:460px;margin:0 auto 16px;">
       <div style="font-size:22px;font-weight:900;color:#1e293b;margin-bottom:4px;">Welcome</div>
@@ -2616,10 +2654,7 @@ def inline_signin(key_prefix="inline"):
             pw = st.text_input("Password", type="password", key=f"{key_prefix}_li_pw")
             if st.form_submit_button("Sign in", type="primary", use_container_width=True):
                 code, d = api("POST", "/login", {"email": em, "password": pw})
-                if code == 200:
-                    after_sign_in(d)
-                else:
-                    st.error(d.get("error", "Wrong email or password."))
+                handle_auth_response(code, d, em)
     with t2:
         st.markdown("#### Fill in your details below")
         st.caption("All fields are required. Your documents are stored securely and used only for identity verification.")
@@ -2650,10 +2685,7 @@ def inline_signin(key_prefix="inline"):
                                                        "adult": adult, "alerts": True,
                                                        "national_id": national_id,
                                                        "phone": phone, "goal": goal})
-                    if code == 200:
-                        after_sign_in(d)
-                    else:
-                        st.error(d.get("error", "Could not create account."))
+                    handle_auth_response(code, d, em2)
 
 KIND_EMOJI = {"Template pack": "🗂️", "Ebook or PDF guide": "📘", "Code template": "💻", "Prompt pack": "✨",
               "Video course": "🎬", "Printable or planner": "🖨️", "Other": "📦"}
