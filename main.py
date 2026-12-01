@@ -4823,12 +4823,16 @@ def _chatbot_public(row):
 def chatbot_register(email, b):
     """Create a new isolated bot, or update only the explicitly selected owned bot."""
     biz_name = (b.get("business_name") or "").strip()[:80]
-    description = (b.get("description") or "").strip()[:500]
-    products = (b.get("products") or "").strip()[:1000]
-    hours = (b.get("hours") or "").strip()[:200]
+    description = (b.get("description") or "").strip()
+    products = (b.get("products") or "").strip()
+    if len(description) > 12000:
+        return jsonify(error="Business overview, FAQs and policies must fit within 12,000 characters. Please shorten the text and save again."), 400
+    if len(products) > 12000:
+        return jsonify(error="Products and services must fit within 12,000 characters. Please shorten the catalogue and save again."), 400
+    hours = (b.get("hours") or "").strip()[:300]
     contact = (b.get("contact") or "").strip()[:200]
     language = (b.get("language") or "English").strip()[:40]
-    payment_url = (b.get("payment_url") or "").strip()[:200]
+    payment_url = (b.get("payment_url") or "").strip()[:1000]
     plan = (b.get("plan") or "starter").strip().lower()
     if plan not in ("starter", "growth", "pro"):
         return jsonify(error="Choose a valid chatbot plan."), 400
@@ -5010,6 +5014,22 @@ def chatbot_payment_history(email, b):
         rows = [row for row in rows if (":" + bot["slug"]) in (row.get("skill") or "") or
                 (len(owned) == 1 and ":" not in (row.get("skill") or ""))]
     return jsonify(payments=rows)
+
+
+def _chatbot_business_info(raw):
+    """Split the DGS description field into owner-authored overview, FAQs and policies."""
+    value = str(raw or "")
+    marker = re.compile(r"--- DGS (DESCRIPTION|FAQS|POLICIES) ---\s*\n", re.I)
+    matches = list(marker.finditer(value))
+    if not matches:
+        return {"description": value.strip(), "faqs": "", "policies": ""}
+    sections = {"description": "", "faqs": "", "policies": ""}
+    for index, match in enumerate(matches):
+        key = match.group(1).lower()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(value)
+        sections[key] = value[start:end].strip()
+    return sections
 
 
 def _chatbot_catalogue(raw):
@@ -5254,6 +5274,7 @@ def chatbot_chat():
                 subscription_required=True), 402
         contact = biz.get("contact") or "our contact number"
         lang = biz.get("language") or "English"
+        business_info = _chatbot_business_info(biz.get("description") or "")
         country_hint = str(b.get("customer_country") or "").strip().upper()
         customer_country = "KE" if country_hint == "KE" else ("INTL" if country_hint and country_hint != "UNKNOWN" else "")
         if not customer_country and str(b.get("customer_timezone") or "") == "Africa/Nairobi":
@@ -5269,9 +5290,11 @@ def chatbot_chat():
         # Other business profiles—even when created under a known owner email—must use
         # only the products and services saved in that specific chatbot row.
         _is_skills_academy = (
-            biz.get("email") in {"josephpadmore227@gmail.com", "josephnjorogekinyanjui4@gmail.com"}
-            and (biz.get("business_name") or "").strip().casefold()
-                in {"digital growth studio", "skills academy"}
+            (str(biz.get("email") or "").strip().lower(), str(biz.get("slug") or "").strip().lower())
+            in {
+                ("josephpadmore227@gmail.com", "digital-growth-studio"),
+                ("josephnjorogekinyanjui4@gmail.com", "skills-academy"),
+            }
         )
         if _is_skills_academy:
             # Pull live courses from SKILL_KES (skip KCSE papers)
@@ -5324,7 +5347,9 @@ def chatbot_chat():
             f"You are a warm, enthusiastic sales assistant for {biz['business_name']}. "
             f"Your job is to help customers, build a great relationship, and make them feel welcome.\n\n"
             f"BUSINESS INFO:\n"
-            f"- Description: {biz.get('description') or 'A local business serving customers with quality products and services.'}\n"
+            f"- Description: {business_info.get('description') or 'A local business serving customers with quality products and services.'}\n"
+            f"- Owner-provided FAQs: {business_info.get('faqs') or 'No FAQs have been supplied.'}\n"
+            f"- Owner-provided policies: {business_info.get('policies') or 'No policies have been supplied.'}\n"
             f"- Products/Services: {biz.get('products') or 'Various quality products and services.'}\n"
             f"- Working hours: {biz.get('hours') or 'Contact us for our working hours.'}\n"
             f"- WhatsApp: {contact} (this is a WhatsApp number, not for calls)\n"
@@ -5346,7 +5371,7 @@ def chatbot_chat():
             "- Identify whether the customer is asking, comparing, requesting a quote, ordering, or raising a complaint; respond to that intent directly.\n"
             "- When a customer describes a need, recommend only one or two relevant items from this business's saved catalogue and briefly explain why.\n"
             "- For complaints, acknowledge the concern and offer a practical next step; route unresolved issues to the owner through the WhatsApp button.\n"
-            "- Use the business description and working hours as the only source for FAQs and policies; if a detail is missing, say so and direct the customer to the owner.\n"
+            "- Use only the owner-provided description, FAQs, policies and working hours for business answers; if a detail is missing, say so and direct the customer to the owner.\n"
             "- End with a short follow-up question to keep the conversation going.\n"
             "- Never make up prices or facts not in the business info above.\n"
             "- If an item has a saved pickup location, tell the customer exactly where to collect it; never guess.\\n"
