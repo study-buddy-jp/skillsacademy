@@ -5061,6 +5061,23 @@ def _is_platform_chatbot(biz):
     )
 
 
+def _chatbot_history(raw):
+    """Keep only a small, well-formed conversation window from the public client."""
+    if not isinstance(raw, list):
+        return []
+    cleaned = []
+    for item in raw[-12:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        text = str(item.get("text") or "").strip()[:800]
+        if text:
+            cleaned.append({"role": role, "text": text})
+    return cleaned
+
+
 def _chatbot_catalogue(raw):
     """Parse owner-entered catalogue lines with optional pickup details.
     Example: Item name - KSh 50 | Pickup: Main market, near the bus stage
@@ -5281,7 +5298,7 @@ def chatbot_chat():
         b    = request.get_json(force=True, silent=True) or {}
         slug = (b.get("slug") or "").strip()
         msg  = (b.get("message") or "").strip()[:800]
-        history = b.get("history") or []
+        history = _chatbot_history(b.get("history") or [])
         if not slug or not msg:
             return jsonify(error="Missing slug or message."), 400
         rows = db_select("chatbots", {"slug": f"eq.{slug}", "active": "eq.true", "select": "*"})
@@ -5301,6 +5318,16 @@ def chatbot_chat():
             return jsonify(error="subscription_required",
                 message="This business chatbot is not subscribed yet. Please ask the owner to activate a plan before chatting.",
                 subscription_required=True), 402
+        # Protect paid business bots from a single customer or script consuming
+        # unlimited model calls. Rate-limit each bot and client IP to 30 messages/minute.
+        rate_key = f"{slug}:{request.remote_addr or 'unknown'}"[:200]
+        try:
+            if count_attempts("chatbot_chat", rate_key, 60) >= 30:
+                return jsonify(error="chat_rate_limited",
+                    message="This chat is receiving messages too quickly. Please wait a minute and try again."), 429
+            log_attempt("chatbot_chat", rate_key)
+        except Exception:
+            app.logger.exception("Chatbot rate-limit check failed for slug %s", slug)
         contact = biz.get("contact") or "our contact number"
         lang = biz.get("language") or "English"
         business_info = _chatbot_business_info(biz.get("description") or "")
