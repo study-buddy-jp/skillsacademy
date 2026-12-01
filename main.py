@@ -735,9 +735,9 @@ def apply_payment_fulfillment(row, checkout_id):
             if not db_select("affiliate_products", {"id": f"eq.{pid}", "select": "id"}):
                 db_insert("affiliate_products", {
                     "id": pid, "owner_email": meta["email"],
-                "title": meta["title"], "description": meta["desc"],
-                "price_kes": meta["price"], "link": meta.get("link", ""),
-                "payout_kes": int(meta["price"] * 0.025),
+                    "title": meta["title"], "description": meta["desc"],
+                    "price_kes": meta["price"], "link": meta.get("link", ""),
+                    "payout_kes": int(meta["price"] * 0.025),
                     "status": "active", "created_ts": now(),
                 })
             app.logger.info("Product listed after fee payment: %s", pid)
@@ -808,13 +808,13 @@ def apply_payment_fulfillment(row, checkout_id):
             if not db_select("sponsored_jobs", {"id": f"eq.{job_id}", "select": "id"}):
                 db_insert("sponsored_jobs", {
                     "id": job_id, "email": meta.get("email", row["email"]),
-                "tier": tier_key, "badge": badge,
-                "title": meta.get("title", ""), "company": meta.get("company", ""),
-                "description": meta.get("desc", ""),
-                "apply_url": meta.get("link", ""),
-                "salary": meta.get("salary", ""),
-                "category": meta.get("category", "Remote"),
-                "status": "active",
+                    "tier": tier_key, "badge": badge,
+                    "title": meta.get("title", ""), "company": meta.get("company", ""),
+                    "description": meta.get("desc", ""),
+                    "apply_url": meta.get("link", ""),
+                    "salary": meta.get("salary", ""),
+                    "category": meta.get("category", "Remote"),
+                    "status": "active",
                     "expires_ts": expires_ts, "created_ts": now(),
                 })
             app.logger.info("Sponsored job posted by %s tier=%s", row["email"], tier_key)
