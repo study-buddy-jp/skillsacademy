@@ -2417,6 +2417,7 @@ def library_downloads():
             open_product(p["id"], f"dlp_{p['id']}")
 
 def after_sign_in(data):
+    ss.pending_verification_email = None
     ss.token, ss.me = data["token"], data["me"]
     ss.quiz_result, ss.quiz_cache, ss.videos = {}, {}, None
     _rt = ss.get("return_to")
@@ -2446,10 +2447,43 @@ def after_sign_in(data):
     </script>""", height=0)
     st.rerun()
 
+def render_email_verification(key_prefix="verify"):
+    """Complete the backend's email-verification flow in the legacy Streamlit app."""
+    pending_email = (ss.get("pending_verification_email") or "").strip()
+    if not pending_email:
+        return False
+    st.markdown("### Verify your email")
+    st.info(f"Enter the six-digit code sent to **{pending_email}**. The code expires after 15 minutes.")
+    code_value = st.text_input("Six-digit verification code", max_chars=6, key=f"{key_prefix}_code")
+    if st.button("Verify email", key=f"{key_prefix}_submit", type="primary"):
+        status, data = api("POST", "/verify-email", {"email": pending_email, "code": code_value.strip()})
+        if status == 200 and data.get("token"):
+            ss.pending_verification_email = None
+            after_sign_in(data)
+            return True
+        st.error(data.get("error", "Could not verify your email."))
+    if st.button("Resend verification code", key=f"{key_prefix}_resend"):
+        status, data = api("POST", "/resend-verification", {"email": pending_email})
+        if status == 200:
+            st.success("A new code has been sent. Check your inbox and spam folder.")
+        else:
+            st.error(data.get("error", "Could not resend the code."))
+    return True
+
+
+def queue_email_verification(data, fallback_email=""):
+    if not data.get("verification_required"):
+        return False
+    ss.pending_verification_email = (data.get("email") or fallback_email or "").strip()
+    return bool(ss.pending_verification_email)
+
+
 def account_page():
     nav_bar("account")
     if not PAYMENT_URL:
         st.info("Accounts are not connected yet.")
+        return
+    if render_email_verification("account_verify"):
         return
     if signed_in():
         me = ss.me
@@ -2544,7 +2578,9 @@ def account_page():
             go_btn = st.form_submit_button("Sign in", type="primary")
         if go_btn:
             code, d = api("POST", "/login", {"email": em, "password": pw})
-            if code == 200:
+            if queue_email_verification(d, em):
+                st.rerun()
+            elif code == 200 and d.get("token"):
                 after_sign_in(d)
             else:
                 st.error(d.get("error", "Could not sign in."))
@@ -2597,13 +2633,17 @@ def account_page():
                                                    "adult": adult, "alerts": al,
                                                    "national_id": national_id,
                                                    "phone": phone, "goal": goal})
-                if code == 200:
+                if queue_email_verification(d, em2):
+                    st.rerun()
+                elif code == 200 and d.get("token"):
                     after_sign_in(d)
                 else:
                     st.error(d.get("error", "Could not create the account."))
 
 def inline_signin(key_prefix="inline"):
     """Styled sign-in / register widget shown inline wherever login is required."""
+    if render_email_verification(f"{key_prefix}_verify"):
+        return
     st.markdown(f"""
     <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px 22px;max-width:460px;margin:0 auto 16px;">
       <div style="font-size:22px;font-weight:900;color:#1e293b;margin-bottom:4px;">Welcome</div>
@@ -2616,7 +2656,9 @@ def inline_signin(key_prefix="inline"):
             pw = st.text_input("Password", type="password", key=f"{key_prefix}_li_pw")
             if st.form_submit_button("Sign in", type="primary", use_container_width=True):
                 code, d = api("POST", "/login", {"email": em, "password": pw})
-                if code == 200:
+                if queue_email_verification(d, em):
+                    st.rerun()
+                elif code == 200 and d.get("token"):
                     after_sign_in(d)
                 else:
                     st.error(d.get("error", "Wrong email or password."))
@@ -2650,7 +2692,9 @@ def inline_signin(key_prefix="inline"):
                                                        "adult": adult, "alerts": True,
                                                        "national_id": national_id,
                                                        "phone": phone, "goal": goal})
-                    if code == 200:
+                    if queue_email_verification(d, em2):
+                        st.rerun()
+                    elif code == 200 and d.get("token"):
                         after_sign_in(d)
                     else:
                         st.error(d.get("error", "Could not create account."))
