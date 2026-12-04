@@ -33,6 +33,22 @@ class PaymentFulfillmentRetryTests(unittest.TestCase):
             self.assertFalse(main.fulfill_paid_payment_atomically({"skill": "cv_service:basic"}, "checkout-cv"))
             post.assert_not_called()
 
+    def test_task_bid_uses_atomic_database_transaction(self):
+        response = type("Response", (), {
+            "ok": True,
+            "json": lambda self: {"ok": True, "coin_balance": 18},
+            "raise_for_status": lambda self: None,
+        })()
+        with patch.object(main.requests, "post", return_value=response) as post:
+            result = main.submit_task_bid_atomically(
+                "member@example.com", "task-1", "Member", "My proposal", 250, 2
+            )
+        self.assertTrue(result["ok"])
+        args, kwargs = post.call_args
+        self.assertTrue(args[0].endswith("/rpc/submit_freelance_bid"))
+        self.assertEqual(kwargs["json"]["p_task_id"], "task-1")
+        self.assertEqual(kwargs["json"]["p_coins"], 2)
+
     def test_list_fee_uses_stable_product_id_on_callback_retry(self):
         row = {
             "email": "owner@example.com",
