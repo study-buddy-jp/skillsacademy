@@ -304,6 +304,27 @@ def deduct_coins(email, coins):
     db_update("users", {"email": email}, {"coin_balance": bal - coins})
     return True, bal - coins, None
 
+def submit_task_bid_atomically(email, task_id, bidder_name, proposal, bid_amount_kes, coins_needed):
+    """Deduct the bid fee and create the bid in one database transaction."""
+    response = requests.post(
+        _url("rpc/submit_freelance_bid"),
+        headers=db_headers(),
+        json={
+            "p_task_id": task_id,
+            "p_bidder_email": email,
+            "p_bidder_name": bidder_name,
+            "p_proposal": proposal,
+            "p_bid_amount_kes": bid_amount_kes,
+            "p_coins": coins_needed,
+        },
+        timeout=20,
+    )
+    if not response.ok:
+        app.logger.error("Atomic task bid failed: status=%s response=%s",
+                         response.status_code, (response.text or "")[:500])
+    response.raise_for_status()
+    return response.json() or {}
+
 def coins_for_kes(kes):
     """How many coins = this KES amount (5% of price, rounded up to nearest coin)."""
     import math
@@ -4142,17 +4163,24 @@ def tasks_bid(email, b):
     existing = db_select("task_bids", {"task_id": f"eq.{task_id}", "bidder_email": f"eq.{email}", "select": "id"})
     if existing:
         return jsonify(ok=True, already=True)
-    # Deduct coins: 5% of budget ÷ KES 5 per coin
+    if bid_amt < 1:
+        return jsonify(error="Enter a valid bid amount."), 400
+    # Deduct the fee and create the bid atomically. A database error rolls back both.
     coins_needed = coins_for_kes(t["budget_kes"])
-    ok, new_bal, err = deduct_coins(email, coins_needed)
-    if not ok:
-        return jsonify(error=err, coins_needed=coins_needed, coin_balance=new_bal), 402
-    db_insert("task_bids", {
-        "id": uid(), "task_id": task_id, "bidder_email": email,
-        "bidder_name": name, "proposal": proposal,
-        "bid_amount_kes": bid_amt, "status": "pending", "ts": now()
-    })
-    return jsonify(ok=True)
+    try:
+        result = submit_task_bid_atomically(email, task_id, name, proposal, bid_amt, coins_needed)
+    except Exception:
+        app.logger.exception("Could not submit task bid atomically for %s", task_id)
+        return jsonify(error="Could not submit your bid. Your coin balance has not been changed; please retry."), 503
+    if result.get("already"):
+        return jsonify(ok=True, already=True)
+    if not result.get("ok"):
+        balance = int(result.get("coin_balance") or 0)
+        if result.get("error") == "insufficient_coins":
+            err = f"Not enough coins. You need {coins_needed} coins but have {balance}. Buy coins first."
+            return jsonify(error=err, coins_needed=coins_needed, coin_balance=balance), 402
+        return jsonify(error=result.get("message") or "The task is no longer available for bidding."), 409
+    return jsonify(ok=True, coin_balance=result.get("coin_balance"))
 
 
 @app.post("/tasks/bids")
