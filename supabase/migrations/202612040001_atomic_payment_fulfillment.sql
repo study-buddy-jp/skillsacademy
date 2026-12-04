@@ -153,3 +153,108 @@ $$;
 
 revoke all on function public.fulfill_paid_payment(text) from public, anon, authenticated;
 grant execute on function public.fulfill_paid_payment(text) to service_role;
+
+-- Atomically charge the existing coin balance and create a freelance bid.
+-- Locking the task row serializes duplicate submissions for the same task.
+create or replace function public.submit_freelance_bid(
+    p_task_id text,
+    p_bidder_email text,
+    p_bidder_name text,
+    p_proposal text,
+    p_bid_amount_kes numeric,
+    p_coins integer
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+    v_task public.freelance_tasks%rowtype;
+    v_user public.users%rowtype;
+    v_user_patch public.users%rowtype;
+    v_bid public.task_bids%rowtype;
+    v_email text;
+    v_balance numeric;
+    v_rows integer;
+begin
+    v_email := lower(trim(coalesce(p_bidder_email, '')));
+    if v_email = '' or p_task_id is null or trim(p_task_id) = ''
+       or p_proposal is null or trim(p_proposal) = ''
+       or p_bid_amount_kes is null or p_bid_amount_kes < 1
+       or p_coins is null or p_coins < 1 then
+        return jsonb_build_object('ok', false, 'error', 'invalid_input');
+    end if;
+
+    select * into v_task
+      from public.freelance_tasks
+     where id::text = p_task_id
+     for update;
+    if not found then
+        return jsonb_build_object('ok', false, 'error', 'task_not_found');
+    end if;
+    if lower(v_task.poster_email) = v_email then
+        return jsonb_build_object('ok', false, 'error', 'self_bid');
+    end if;
+    if coalesce(v_task.status, '') <> 'open' then
+        return jsonb_build_object('ok', false, 'error', 'task_closed');
+    end if;
+
+    if exists (
+        select 1 from public.task_bids
+         where task_id::text = p_task_id and lower(bidder_email) = v_email
+    ) then
+        return jsonb_build_object('ok', true, 'already', true);
+    end if;
+
+    select * into v_user
+      from public.users
+     where lower(email) = v_email
+     for update;
+    if not found then
+        return jsonb_build_object('ok', false, 'error', 'account_not_found');
+    end if;
+
+    v_balance := coalesce(nullif(to_jsonb(v_user)->>'coin_balance', '')::numeric, 0);
+    if v_balance < p_coins then
+        return jsonb_build_object('ok', false, 'error', 'insufficient_coins',
+                                  'coin_balance', v_balance);
+    end if;
+
+    v_user_patch := jsonb_populate_record(
+        null::public.users,
+        jsonb_build_object('coin_balance', (v_balance - p_coins)::text)
+    );
+    update public.users
+       set coin_balance = v_user_patch.coin_balance
+     where lower(email) = v_email;
+
+    v_bid := jsonb_populate_record(
+        null::public.task_bids,
+        jsonb_build_object(
+            'id', gen_random_uuid()::text,
+            'task_id', p_task_id,
+            'bidder_email', v_email,
+            'bidder_name', left(coalesce(p_bidder_name, ''), 120),
+            'proposal', left(p_proposal, 500),
+            'bid_amount_kes', p_bid_amount_kes,
+            'status', 'pending',
+            'ts', extract(epoch from clock_timestamp())::bigint
+        )
+    );
+    insert into public.task_bids
+        (id, task_id, bidder_email, bidder_name, proposal, bid_amount_kes, status, ts)
+    values
+        (v_bid.id, v_bid.task_id, v_bid.bidder_email, v_bid.bidder_name,
+         v_bid.proposal, v_bid.bid_amount_kes, v_bid.status, v_bid.ts);
+
+    v_balance := v_balance - p_coins;
+    return jsonb_build_object('ok', true, 'coin_balance', v_balance,
+                              'coins_deducted', p_coins);
+end;
+$;
+
+revoke all on function public.submit_freelance_bid(text, text, text, text, numeric, integer)
+    from public, anon, authenticated;
+grant execute on function public.submit_freelance_bid(text, text, text, text, numeric, integer)
+    to service_role;
