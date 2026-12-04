@@ -168,7 +168,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = public
-as $
+as $task_bid$
 declare
     v_task public.freelance_tasks%rowtype;
     v_user public.users%rowtype;
@@ -252,7 +252,7 @@ begin
     return jsonb_build_object('ok', true, 'coin_balance', v_balance,
                               'coins_deducted', p_coins);
 end;
-$;
+$task_bid$;
 
 revoke all on function public.submit_freelance_bid(text, text, text, text, numeric, integer)
     from public, anon, authenticated;
