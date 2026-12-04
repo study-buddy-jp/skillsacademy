@@ -3969,10 +3969,7 @@ def tasks_post(email, b):
         return jsonify(error="Title and description required."), 400
     if budget < 100:
         return jsonify(error="Budget must be at least KES 100."), 400
-    # Verify user is approved before posting
-    ver = db_select("id_verifications", {"email": f"eq.{email}", "select": "status"})
-    if not ver or ver[0].get("status") != "approved":
-        return jsonify(error="Complete ID verification first."), 403
+    # National ID verification is temporarily optional for task posting.
     me = db_select("users", {"email": f"eq.{email}", "select": "name"})
     name = me[0]["name"] if me else email.split("@")[0]
     platform_fee   = int(budget * 0.15)
@@ -4104,9 +4101,7 @@ def tasks_bid(email, b):
         return jsonify(error="Cannot bid on your own task."), 400
     if t["status"] != "open":
         return jsonify(error="Task is no longer open."), 400
-    ver = db_select("id_verifications", {"email": f"eq.{email}", "select": "status"})
-    if not ver or ver[0].get("status") != "approved":
-        return jsonify(error="Complete ID verification first."), 403
+    # National ID verification is temporarily optional for bidding.
     me = db_select("users", {"email": f"eq.{email}", "select": "name"})
     name = me[0]["name"] if me else email.split("@")[0]
     existing = db_select("task_bids", {"task_id": f"eq.{task_id}", "bidder_email": f"eq.{email}", "select": "id"})
