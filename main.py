@@ -715,7 +715,33 @@ def _record_store_ref_sale(payment_row, checkout_id):
     })
 
 
+def fulfill_paid_payment_atomically(row, checkout_id):
+    """Apply wallet/subscription entitlements once, inside a Supabase transaction."""
+    skill = str(row.get("skill") or "")
+    if not (skill.startswith(("coin_topup:", "chatbot_")) or skill == "community_premium"):
+        return False
+    response = requests.post(
+        _url("rpc/fulfill_paid_payment"),
+        headers=db_headers(),
+        json={"p_checkout_id": checkout_id},
+        timeout=20,
+    )
+    if not response.ok:
+        app.logger.error("Atomic payment fulfilment failed: checkout=%s status=%s response=%s",
+                         checkout_id, response.status_code, (response.text or "")[:500])
+    response.raise_for_status()
+    return True
+
+
 def apply_payment_fulfillment(row, checkout_id):
+    # Wallet credits and renewable entitlements must be atomic and idempotent.
+    skill = str(row.get("skill") or "")
+    if skill.startswith(("coin_topup:", "chatbot_")) or skill == "community_premium":
+        try:
+            fulfill_paid_payment_atomically(row, checkout_id)
+        except Exception:
+            app.logger.exception("Atomic payment fulfilment could not complete for %s", checkout_id)
+        return
     # Post-payment actions based on skill type
     skill = row.get("skill", "")
     if skill.startswith("coin_topup:"):
@@ -835,7 +861,8 @@ def apply_payment_fulfillment(row, checkout_id):
 def retry_safe_payment_fulfillment(row, checkout_id):
     """Retry only fulfilment actions made idempotent by stable IDs or state updates."""
     skill = str(row.get("skill") or "")
-    if (skill.startswith(("task_open:", "cv_service:", "coaching:", "list_fee:", "sponsor_job:"))):
+    if (skill.startswith(("task_open:", "cv_service:", "coaching:", "list_fee:", "sponsor_job:",
+                          "coin_topup:", "chatbot_"))) or skill == "community_premium":
         apply_payment_fulfillment(row, checkout_id)
 
 
@@ -1923,6 +1950,14 @@ def status(checkout_id):
                 row = db_select("payments", {"checkout_id": f"eq.{checkout_id}", "select": "*"})[0]
         except Exception:
             app.logger.exception("STK query failed")
+
+    # A successful STK query can settle a payment even when the callback was missed.
+    # Retry only fulfilments backed by stable IDs or the atomic Supabase RPC ledger.
+    if row.get("status") == "paid":
+        try:
+            retry_safe_payment_fulfillment(row, checkout_id)
+        except Exception:
+            app.logger.exception("Could not retry paid fulfilment from status check %s", checkout_id)
 
     return jsonify(status=row["status"], skill=row["skill"], amount=row["amount"],
                    receipt=row.get("receipt") or "", message=(row.get("result_desc") or "").split(" [DGSREF:", 1)[0])
