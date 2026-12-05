@@ -6783,7 +6783,11 @@ def community_chat_groups_ai_reply(email, b):
     for row, payload in rows:
         if payload.get("kind") == "group_message" and payload.get("group_id") == group_id:
             recent.append({"speaker": payload.get("speaker") or "DGS member", "text": str(payload.get("text") or "")[:800]})
-    recent = recent[-12:]
+            if len(recent) >= 12:
+                break
+    # _dgs_group_rows is newest-first; reverse this slice so the prompt reads
+    # the latest messages in chronological order rather than an old tail.
+    recent.reverse()
     roster = "\n".join(f"- {name}: {role}; personality: {TECH_COMMUNITY_PERSONALITIES[name]}" for name, role in TECH_COMMUNITY_MEMBERS.items())
     prompt = (
         "You are the DGS AI specialist team participating in a real group chat with DGS members. "
@@ -6839,6 +6843,13 @@ def community_chat_groups_ai_reply(email, b):
             "text": text, "created_ts": ai_ts,
         })
         saved.append({"id": row["id"], "speaker": speaker, "text": text, "is_ai": True, "is_mine": False, "created_ts": row["created_ts"]})
+    # Notify the rest of the group once that a new AI-assisted discussion is available.
+    for member_email, membership in _dgs_group_memberships(group_id, rows).items():
+        if member_email != email and membership.get("status") == "active":
+            _create_community_notification(member_email, email, "group_message",
+                                           f"New AI-assisted discussion in {group.get('name') or 'your group'}.")
+            send_community_push(member_email, group.get("name") or "DGS group",
+                                "A member started an AI-assisted discussion.")
     return jsonify(messages=saved)
 
 
