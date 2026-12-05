@@ -18,6 +18,7 @@ class TechCommunityTests(unittest.TestCase):
         with patch.object(main, "authorized", return_value=True), \
              patch.object(main, "user_email", return_value="member@example.com"), \
              patch.object(main, "count_attempts", return_value=0), \
+             patch.object(main, "GEMINI_API_KEY", "test-key"), \\
              patch.object(main, "gemini", return_value=generated), \
              patch.object(main, "log_attempt") as log_attempt:
             response = self.client.post("/community/tech-chat", json={
