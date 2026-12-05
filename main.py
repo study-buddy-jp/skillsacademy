@@ -6810,6 +6810,14 @@ def community_chat_groups_messages(email, b):
             continue
         speaker_email = payload.get("sender_email") or row.get("sender_email")
         profile = _dgs_group_profile(speaker_email) if speaker_email != TECH_COMMUNITY_SYSTEM_EMAIL else {}
+        media_url = payload.get("media_url") or ""
+        media_path = payload.get("media_path") or ""
+        if media_path:
+            try:
+                media_url = _dgs_signed_media_url(media_path)
+            except requests.RequestException:
+                app.logger.warning("Could not create a signed URL for a private group attachment.")
+                media_url = ""
         messages.append({
             "id": row.get("id"), "text": payload.get("text") or "",
             "speaker": payload.get("speaker") or profile.get("display_name") or "DGS member",
@@ -6817,7 +6825,7 @@ def community_chat_groups_messages(email, b):
             "is_mine": speaker_email == email, "is_ai": speaker_email == TECH_COMMUNITY_SYSTEM_EMAIL,
             "created_ts": row.get("created_ts") or payload.get("created_ts") or 0,
             "reply_to": payload.get("reply_to"),
-            "media_url": payload.get("media_url") or "",
+            "media_url": media_url,
             "media_type": payload.get("media_type") or "",
         })
     messages.sort(key=lambda item: (int(item.get("created_ts") or 0), item.get("id") or ""))
