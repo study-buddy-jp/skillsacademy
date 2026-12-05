@@ -32,7 +32,7 @@ class CommunityBatchThreeTests(unittest.TestCase):
         self.assertEqual(data["notifications"][0]["actor"]["username"], "actor")
         self.assertEqual(select.call_args_list[0].args[1]["limit"], "20")
         self.assertEqual(select.call_args_list[0].args[1]["offset"], "40")
-        self.assertEqual(select.call_args_list[1].args[1]["recipient_email"], "eq.member@example.com")
+        self.assertEqual(select.call_args_list[2].args[1]["recipient_email"], "eq.member@example.com")
 
     def test_document_upload_is_private_and_returns_sanitized_filename(self):
         response_obj = Mock()
