@@ -6402,10 +6402,11 @@ DGS_GROUPS_SYSTEM_EMAIL = "dgs-groups@ai.dgs.internal"
 
 
 def _dgs_group_rows():
-    rows = db_select("community_messages", {
+    # Paginate the reserved group stream so older groups and memberships do not disappear as chat grows.
+    rows = db_all("community_messages", {
         "recipient_email": f"eq.{DGS_GROUPS_SYSTEM_EMAIL}",
         "select": "id,sender_email,text,created_ts,read_ts",
-        "order": "created_ts.desc", "limit": "2000",
+        "order": "created_ts.desc",
     }) or []
     parsed = []
     for row in rows:
