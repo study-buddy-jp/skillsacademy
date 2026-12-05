@@ -3579,7 +3579,14 @@ def community_messages_list(email, b):
             if isinstance(attachment, dict) and attachment.get("dgs_ephemeral"):
                 continue
             if isinstance(attachment, dict) and attachment.get("dgs_attachment") is True:
+                media_path = attachment.get("media_path") or ""
                 media_url = attachment.get("media_url") or ""
+                if media_path:
+                    try:
+                        media_url = _dgs_signed_media_url(media_path)
+                    except requests.RequestException:
+                        app.logger.warning("Could not create a signed URL for a private DM attachment.")
+                        media_url = ""
                 media_type = attachment.get("media_type") or ""
                 message_text = attachment.get("text") or ""
         except (TypeError, ValueError):
@@ -3636,6 +3643,7 @@ def community_messages_send(email, b):
     peer = target[0]["email"] if target else ""
     message = (b.get("text") or "").strip()
     media_url = (b.get("media_url") or "").strip()
+    media_path = (b.get("media_path") or "").strip()
     media_type = (b.get("media_type") or "").strip().lower()
     if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
@@ -3643,9 +3651,14 @@ def community_messages_send(email, b):
         return jsonify(error="This member's private profile only accepts messages from followers."), 403
     if _dgs_chat_is_blocked(email, peer):
         return jsonify(error="This member cannot receive your message."), 403
-    if (not message and not media_url) or len(message) > 4000:
-        return jsonify(error="Write a message or attach a photo/video."), 400
-    if media_url:
+    if (not message and not media_url and not media_path) or len(message) > 4000:
+        return jsonify(error="Write a message or attach a photo, video or voice note."), 400
+    if media_path:
+        owner_prefix = email.replace("@", "_at_") + "/"
+        if not media_path.startswith(owner_prefix) or ".." in media_path.split("/") or media_type not in ("image", "video", "audio"):
+            return jsonify(error="Invalid private community attachment."), 400
+        stored_text = json.dumps({"dgs_attachment": True, "text": message, "media_path": media_path, "media_type": media_type}, ensure_ascii=False)
+    elif media_url:
         public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
         if not media_url.startswith(public_prefix) or media_type not in ("image", "video", "audio"):
             return jsonify(error="Invalid community attachment."), 400
@@ -6817,10 +6830,15 @@ def community_chat_groups_send(email, b):
     group_id = (b.get("group_id") or "").strip()
     message = (b.get("text") or "").strip()
     media_url = (b.get("media_url") or "").strip()
+    media_path = (b.get("media_path") or "").strip()
     media_type = (b.get("media_type") or "").strip().lower()
-    if (not message and not media_url) or len(message) > 4000:
+    if (not message and not media_url and not media_path) or len(message) > 4000:
         return jsonify(error="Write a message or attach a photo/video."), 400
-    if media_url:
+    if media_path:
+        owner_prefix = email.replace("@", "_at_") + "/"
+        if not media_path.startswith(owner_prefix) or ".." in media_path.split("/") or media_type not in ("image", "video", "audio"):
+            return jsonify(error="Invalid private community attachment."), 400
+    elif media_url:
         public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
         if not media_url.startswith(public_prefix) or media_type not in ("image", "video", "audio"):
             return jsonify(error="Invalid community attachment."), 400
@@ -6833,7 +6851,7 @@ def community_chat_groups_send(email, b):
     row = _dgs_group_write(email, {
         "kind": "group_message", "group_id": group_id, "sender_email": email,
         "text": message, "speaker": profile["display_name"],
-        "media_url": media_url, "media_type": media_type,
+        "media_url": media_url, "media_path": media_path, "media_type": media_type,
         "reply_to": reply_to, "created_ts": now(),
     })
     for member_email, membership in _dgs_group_memberships(group_id, rows).items():
