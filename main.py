@@ -7126,16 +7126,39 @@ def community_chat_report(email, b):
 @app.post("/community/chat/reports")
 @need_admin
 def community_chat_reports(email, b):
+    rows = _dgs_group_rows()
+    groups = _dgs_group_map(rows)
+    report_payloads = [payload for _, payload in rows if payload.get("kind") == "report"]
+    profile_emails = sorted({
+        address for payload in report_payloads
+        for address in (payload.get("reporter_email"), payload.get("target_email"))
+        if address
+    })
+    profiles = db_select("community_profiles", {
+        "email": "in.(" + ",".join(profile_emails) + ")",
+        "select": "email,username,display_name"
+    }) if profile_emails else []
+    profiles_by_email = {profile.get("email"): profile for profile in (profiles or [])}
     reports = []
-    for row, payload in _dgs_group_rows():
-        if payload.get("kind") == "report":
-            reports.append({
-                "id": row.get("id"), "report_id": payload.get("report_id"),
-                "report_type": payload.get("report_type"), "target_email": payload.get("target_email"),
-                "group_id": payload.get("group_id"), "message_id": payload.get("message_id"),
-                "reason": payload.get("reason"), "status": payload.get("status"),
-                "created_ts": payload.get("created_ts"),
-            })
+    for row, payload in rows:
+        if payload.get("kind") != "report":
+            continue
+        reporter_email = payload.get("reporter_email") or ""
+        target_email = payload.get("target_email") or ""
+        reporter = profiles_by_email.get(reporter_email, {})
+        target = profiles_by_email.get(target_email, {})
+        group = groups.get(payload.get("group_id") or "", {})
+        reports.append({
+            "id": row.get("id"), "report_id": payload.get("report_id"),
+            "report_type": payload.get("report_type"), "reporter_email": reporter_email,
+            "reporter_name": reporter.get("display_name") or reporter.get("username") or "Community member",
+            "target_email": target_email, "target_name": target.get("display_name") or target.get("username") or "",
+            "target_username": target.get("username") or "",
+            "group_id": payload.get("group_id"), "group_name": group.get("name") or "",
+            "message_id": payload.get("message_id"),
+            "reason": payload.get("reason"), "status": payload.get("status"),
+            "created_ts": payload.get("created_ts"),
+        })
     reports.sort(key=lambda item: int(item.get("created_ts") or 0), reverse=True)
     return jsonify(reports=reports[:200])
 
