@@ -6531,10 +6531,11 @@ def _dgs_chat_is_blocked(first_email, second_email, rows=None):
 
 
 COMMUNITY_PRIVATE_MEDIA_BUCKET = "community-private-media"
+_DGS_MEDIA_SIGNED_CACHE = {}
 
 
 def _dgs_ensure_private_media_bucket():
-    base = f"{SUPABASE_URL}/storage/v1"
+    base = f"{SUPABASE_URL.rstrip('/')}/storage/v1"
     headers = db_headers()
     check = requests.get(f"{base}/bucket/{COMMUNITY_PRIVATE_MEDIA_BUCKET}", headers=headers, timeout=20)
     if check.status_code == 404:
@@ -6546,6 +6547,10 @@ def _dgs_ensure_private_media_bucket():
         }, timeout=20)
         if created.status_code not in (200, 201, 409):
             created.raise_for_status()
+        if created.status_code == 409:
+            updated = requests.put(f"{base}/bucket/{COMMUNITY_PRIVATE_MEDIA_BUCKET}",
+                                   headers=headers, json={"public": False}, timeout=20)
+            updated.raise_for_status()
     elif check.ok:
         details = check.json() if check.content else {}
         if details.get("public"):
@@ -6560,19 +6565,27 @@ def _dgs_signed_media_url(storage_path):
     path = str(storage_path or "").strip().lstrip("/")
     if not path or ".." in path.split("/"):
         return ""
+    cached = _DGS_MEDIA_SIGNED_CACHE.get(path)
+    if cached and cached[1] > now() + 60:
+        return cached[0]
     response = requests.post(
-        f"{SUPABASE_URL}/storage/v1/object/sign/{COMMUNITY_PRIVATE_MEDIA_BUCKET}/{path}",
+        f"{SUPABASE_URL.rstrip('/')}/storage/v1/object/sign/{COMMUNITY_PRIVATE_MEDIA_BUCKET}/{path}",
         headers=db_headers(), json={"expiresIn": 3600}, timeout=20,
     )
     response.raise_for_status()
     signed = (response.json() or {}).get("signedURL") or (response.json() or {}).get("signedUrl") or ""
+    base = SUPABASE_URL.rstrip("/")
     if signed.startswith("http://") or signed.startswith("https://"):
-        return signed
-    if signed.startswith("/storage/v1/"):
-        return f"{SUPABASE_URL}{signed}"
-    if signed.startswith("/"):
-        return f"{SUPABASE_URL}/storage/v1{signed}"
-    return f"{SUPABASE_URL}/storage/v1/{signed}" if signed else ""
+        url = signed
+    elif signed.startswith("/storage/v1/"):
+        url = f"{base}{signed}"
+    elif signed.startswith("/"):
+        url = f"{base}/storage/v1{signed}"
+    else:
+        url = f"{base}/storage/v1/{signed}" if signed else ""
+    if url:
+        _DGS_MEDIA_SIGNED_CACHE[path] = (url, now() + 3300)
+    return url
 
 
 def _dgs_can_contact_private_profile(requester_email, target_profile):
@@ -7141,7 +7154,7 @@ def community_chat_typing(email, b):
                     "created_ts": payload["created_ts"], "read_ts": None})
         active = []
         for row, item in rows:
-            if item.get("kind") == "group_typing" and item.get("group_id") == group_id and item.get("member_email") != email and item.get("is_typing") and now() - int(item.get("created_ts") or 0) <= 8:
+            if item.get("kind") == "group_typing" and item.get("group_id") == group_id and item.get("member_email") != email and item.get("is_typing") and now() - int(item.get("created_ts") or 0) <= 8 and _dgs_group_member(group_id, item.get("member_email"), rows):
                 profile = _dgs_group_profile(item.get("member_email"))
                 active.append(profile.get("display_name") or "A member")
         return jsonify(ok=True, typing=active[:3])
