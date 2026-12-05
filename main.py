@@ -7054,16 +7054,17 @@ def community_chat_typing(email, b):
         group = _dgs_group_map(rows).get(group_id)
         if not group or group.get("status") != "active" or not _dgs_group_member(group_id, email, rows):
             return jsonify(error="You are not a member of this group."), 403
-        row_id = uuid.uuid5(uuid.NAMESPACE_URL, f"dgs-group-typing:{group_id}:{email}").hex
-        existing = db_select("community_messages", {"id": f"eq.{row_id}", "select": "id"}) or []
-        payload = {"kind": "group_typing", "group_id": group_id, "member_email": email,
-                   "is_typing": is_typing, "created_ts": now()}
-        if existing:
-            db_update("community_messages", {"id": row_id}, {"text": json.dumps(payload), "created_ts": payload["created_ts"]})
-        else:
-            db_insert("community_messages", {"id": row_id, "sender_email": email,
-                "recipient_email": DGS_GROUPS_SYSTEM_EMAIL, "text": json.dumps(payload),
-                "created_ts": payload["created_ts"], "read_ts": None})
+        if "is_typing" in b:
+            row_id = uuid.uuid5(uuid.NAMESPACE_URL, f"dgs-group-typing:{group_id}:{email}").hex
+            existing = db_select("community_messages", {"id": f"eq.{row_id}", "select": "id"}) or []
+            payload = {"kind": "group_typing", "group_id": group_id, "member_email": email,
+                       "is_typing": is_typing, "created_ts": now()}
+            if existing:
+                db_update("community_messages", {"id": row_id}, {"text": json.dumps(payload), "created_ts": payload["created_ts"]})
+            else:
+                db_insert("community_messages", {"id": row_id, "sender_email": email,
+                    "recipient_email": DGS_GROUPS_SYSTEM_EMAIL, "text": json.dumps(payload),
+                    "created_ts": payload["created_ts"], "read_ts": None})
         active = []
         for row, item in rows:
             if item.get("kind") == "group_typing" and item.get("group_id") == group_id and item.get("member_email") != email and item.get("is_typing") and now() - int(item.get("created_ts") or 0) <= 8:
