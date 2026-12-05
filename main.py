@@ -3044,9 +3044,13 @@ def community_media_upload(email, b):
         "image/jpeg": ("jpg", "image"), "image/png": ("png", "image"),
         "image/webp": ("webp", "image"), "video/mp4": ("mp4", "video"),
         "video/webm": ("webm", "video"), "video/quicktime": ("mov", "video"),
+        "audio/webm": ("webm", "audio"), "audio/mp4": ("m4a", "audio"),
+        "audio/ogg": ("ogg", "audio"), "audio/mpeg": ("mp3", "audio"),
     }
     if mime not in allowed:
         return jsonify(error="Choose a JPG, PNG, WEBP photo or MP4, WEBM, MOV video."), 400
+    if not isinstance(encoded, str) or len(encoded) > 20 * 1024 * 1024:
+        return jsonify(error="The selected media file is too large."), 413
     try:
         raw = base64.b64decode(encoded, validate=True)
     except Exception:
@@ -3517,8 +3521,14 @@ def community_inbox(email, b):
     peers = {}
     for row in rows:
         peer = row["recipient_email"] if row["sender_email"] == email else row["sender_email"]
-        if peer in ("tech-community@ai.dgs.internal", DGS_GROUPS_SYSTEM_EMAIL):
+        if peer == DGS_GROUPS_SYSTEM_EMAIL or peer.endswith("@dgs.internal") or _dgs_chat_is_blocked(email, peer):
             continue
+        try:
+            ephemeral = json.loads(row.get("text") or "{}")
+            if isinstance(ephemeral, dict) and ephemeral.get("dgs_ephemeral"):
+                continue
+        except (TypeError, ValueError):
+            pass
         if peer not in peers:
             peers[peer] = {
                 "email": peer, "last_message": row["text"], "created_ts": row["created_ts"],
@@ -3541,10 +3551,12 @@ def community_inbox(email, b):
 @need_user
 def community_messages_list(email, b):
     username = (b.get("peer_username") or "").strip().lstrip("@").lower()
-    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,is_private"}) if username else []
     peer = target[0]["email"] if target else ""
     if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
+    if not _dgs_can_contact_private_profile(email, target[0]):
+        return jsonify(error="This member's private profile only accepts messages from followers."), 403
     if _dgs_chat_is_blocked(email, peer):
         return jsonify(error="This conversation is unavailable because one member has blocked the other."), 403
     rows = db_select("community_messages", {
@@ -3562,6 +3574,8 @@ def community_messages_list(email, b):
         media_url, media_type = "", ""
         try:
             attachment = json.loads(message_text)
+            if isinstance(attachment, dict) and attachment.get("dgs_ephemeral"):
+                continue
             if isinstance(attachment, dict) and attachment.get("dgs_attachment") is True:
                 media_url = attachment.get("media_url") or ""
                 media_type = attachment.get("media_type") or ""
@@ -3616,20 +3630,22 @@ def community_messages_list(email, b):
 @need_user
 def community_messages_send(email, b):
     username = (b.get("peer_username") or "").strip().lstrip("@").lower()
-    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,is_private"}) if username else []
     peer = target[0]["email"] if target else ""
     message = (b.get("text") or "").strip()
     media_url = (b.get("media_url") or "").strip()
     media_type = (b.get("media_type") or "").strip().lower()
     if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
+    if not _dgs_can_contact_private_profile(email, target[0]):
+        return jsonify(error="This member's private profile only accepts messages from followers."), 403
     if _dgs_chat_is_blocked(email, peer):
         return jsonify(error="This member cannot receive your message."), 403
     if (not message and not media_url) or len(message) > 4000:
         return jsonify(error="Write a message or attach a photo/video."), 400
     if media_url:
         public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
-        if not media_url.startswith(public_prefix) or media_type not in ("image", "video"):
+        if not media_url.startswith(public_prefix) or media_type not in ("image", "video", "audio"):
             return jsonify(error="Invalid community attachment."), 400
         stored_text = json.dumps({"dgs_attachment": True, "text": message, "media_url": media_url, "media_type": media_type}, ensure_ascii=False)
     else:
@@ -6499,6 +6515,17 @@ def _dgs_chat_is_blocked(first_email, second_email, rows=None):
     return False
 
 
+def _dgs_can_contact_private_profile(requester_email, target_profile):
+    if not target_profile or not target_profile.get("is_private"):
+        return True
+    follows = db_select("community_user_follows", {
+        "follower_email": f"eq.{requester_email}",
+        "following_email": f"eq.{target_profile.get('email')}",
+        "select": "follower_email", "limit": "1",
+    }) or []
+    return bool(follows)
+
+
 @app.post("/community/chat/bootstrap")
 @need_user
 def community_chat_bootstrap(email, b):
@@ -6549,7 +6576,7 @@ def community_chat_directory(email, b):
     members = []
     for profile in rows:
         member_email = profile.get("email")
-        if not member_email or member_email == email:
+        if not member_email or member_email == email or _dgs_chat_is_blocked(email, member_email):
             continue
         members.append({
             "username": profile.get("username") or "",
@@ -6883,6 +6910,8 @@ def community_chat_groups_manage(email, b):
     if action in ("remove", "promote"):
         if actor.get("role") not in ("owner", "moderator"):
             return jsonify(error="Only group owners and moderators can manage members."), 403
+        if action == "promote" and actor.get("role") != "owner":
+            return jsonify(error="Only the group owner can appoint moderators."), 403
         targets = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
         if not targets:
             return jsonify(error="Member not found."), 404
