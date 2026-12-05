@@ -3062,16 +3062,17 @@ def community_media_upload(email, b):
     headers = db_headers()
     headers.update({"Content-Type": mime, "x-upsert": "false"})
     try:
+        _dgs_ensure_private_media_bucket()
         response = requests.post(
-            f"{SUPABASE_URL}/storage/v1/object/community-media/{storage_path}",
+            f"{SUPABASE_URL}/storage/v1/object/{COMMUNITY_PRIVATE_MEDIA_BUCKET}/{storage_path}",
             headers=headers, data=raw, timeout=60
         )
         response.raise_for_status()
+        signed_url = _dgs_signed_media_url(storage_path)
     except requests.RequestException:
-        app.logger.exception("Community media upload failed")
-        return jsonify(error="Media upload failed. Confirm the community-media bucket exists and the server key can upload."), 502
-    public_url = f"{SUPABASE_URL}/storage/v1/object/public/community-media/{storage_path}"
-    return jsonify(ok=True, url=public_url, media_type=kind, mime_type=mime)
+        app.logger.exception("Private community media upload failed")
+        return jsonify(error="Private media upload failed. Please try again shortly."), 502
+    return jsonify(ok=True, url=signed_url, media_path=storage_path, media_type=kind, mime_type=mime)
 
 
 @app.post("/community/post")
@@ -6514,6 +6515,51 @@ def _dgs_chat_is_blocked(first_email, second_email, rows=None):
         if {payload.get("blocker_email"), payload.get("blocked_email")} == pair:
             return payload.get("status") == "active"
     return False
+
+
+COMMUNITY_PRIVATE_MEDIA_BUCKET = "community-private-media"
+
+
+def _dgs_ensure_private_media_bucket():
+    base = f"{SUPABASE_URL}/storage/v1"
+    headers = db_headers()
+    check = requests.get(f"{base}/bucket/{COMMUNITY_PRIVATE_MEDIA_BUCKET}", headers=headers, timeout=20)
+    if check.status_code == 404:
+        created = requests.post(f"{base}/bucket", headers=headers, json={
+            "id": COMMUNITY_PRIVATE_MEDIA_BUCKET,
+            "name": COMMUNITY_PRIVATE_MEDIA_BUCKET,
+            "public": False,
+            "file_size_limit": 14 * 1024 * 1024,
+        }, timeout=20)
+        if created.status_code not in (200, 201, 409):
+            created.raise_for_status()
+    elif check.ok:
+        details = check.json() if check.content else {}
+        if details.get("public"):
+            updated = requests.put(f"{base}/bucket/{COMMUNITY_PRIVATE_MEDIA_BUCKET}",
+                                   headers=headers, json={"public": False}, timeout=20)
+            updated.raise_for_status()
+    else:
+        check.raise_for_status()
+
+
+def _dgs_signed_media_url(storage_path):
+    path = str(storage_path or "").strip().lstrip("/")
+    if not path or ".." in path.split("/"):
+        return ""
+    response = requests.post(
+        f"{SUPABASE_URL}/storage/v1/object/sign/{COMMUNITY_PRIVATE_MEDIA_BUCKET}/{path}",
+        headers=db_headers(), json={"expiresIn": 3600}, timeout=20,
+    )
+    response.raise_for_status()
+    signed = (response.json() or {}).get("signedURL") or (response.json() or {}).get("signedUrl") or ""
+    if signed.startswith("http://") or signed.startswith("https://"):
+        return signed
+    if signed.startswith("/storage/v1/"):
+        return f"{SUPABASE_URL}{signed}"
+    if signed.startswith("/"):
+        return f"{SUPABASE_URL}/storage/v1{signed}"
+    return f"{SUPABASE_URL}/storage/v1/{signed}" if signed else ""
 
 
 def _dgs_can_contact_private_profile(requester_email, target_profile):
