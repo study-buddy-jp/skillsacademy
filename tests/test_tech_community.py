@@ -62,11 +62,11 @@ class TechCommunityTests(unittest.TestCase):
             "messages": [{"speaker": "QA Tester", "text": "I found a test case."}],
             "toolkits": ["Testing and QA", "Made-up tool"]
         })
-        with patch.object(main, "authorized", return_value=True), \\
-             patch.object(main, "user_email", return_value="member@example.com"), \\
-             patch.object(main, "count_attempts", return_value=0), \\
-             patch.object(main, "GEMINI_API_KEY", "test-key"), \\
-             patch.object(main, "gemini", return_value=generated), \\
+        with patch.object(main, "authorized", return_value=True), \
+             patch.object(main, "user_email", return_value="member@example.com"), \
+             patch.object(main, "count_attempts", return_value=0), \
+             patch.object(main, "GEMINI_API_KEY", "test-key"), \
+             patch.object(main, "gemini", return_value=generated), \
              patch.object(main, "log_attempt"):
             response = self.client.post("/community/tech-chat", json={
                 "token": "valid-session", "message": "Can you test this app?"
