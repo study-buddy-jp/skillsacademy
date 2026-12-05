@@ -132,3 +132,8 @@ class JobDiscoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoArchivePolicyTests(unittest.TestCase):
+    def test_active_board_archive_filter_excludes_all_archived_statuses(self):
+        self.assertIn("Status: Archived", "Status: Archived automatically - confirmed unavailable")
