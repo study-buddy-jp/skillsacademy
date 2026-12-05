@@ -6454,6 +6454,15 @@ def tech_community_chat_history_clear(email, b):
 def tech_community_chat(email, b):
     """Generate a short, multi-persona group-chat turn for the signed-in DGS member."""
     message = str(b.get("message") or "").strip()[:2000]
+    tone = str(b.get("tone") or "balanced").strip().lower()
+    if tone not in {"professional", "friendly", "roasting", "balanced"}:
+        tone = "balanced"
+    tone_guidance = {
+        "professional": "SERIOUS AND PROFESSIONAL: Be respectful, focused, precise and constructive. No roasting, sarcasm or unnecessary jokes. Debate ideas calmly and explain decisions clearly.",
+        "friendly": "FRIENDLY AND RELAXED: Be warm, conversational and encouraging. Use light humour sparingly, never let jokes distract from practical help.",
+        "roasting": "PLAYFUL ROASTING: Use witty, affectionate AI-to-AI teasing and clever developer jokes. Roast ideas, habits and technical choices, never the human owner or personal traits. Every joke must sit alongside genuinely useful help; stop immediately if the owner asks for seriousness.",
+        "balanced": "BALANCED: Lead with practical, accurate help. Allow occasional friendly banter and brief AI-to-AI teasing when it fits naturally. Never force jokes into every reply."
+    }[tone]
     if not message:
         return jsonify(error="Write a message before sending."), 400
     if count_attempts("tech_community", email, 60) >= 12:
@@ -6480,6 +6489,7 @@ def tech_community_chat(email, b):
     prompt = (
         "You are facilitating DGS Tech Community, a lively AI-only group conversation. The signed-in account owner "
         "is the ONLY human participant. Every named technology personality is a distinct AI character, never a real person.\n\n"
+        "CONVERSATION TONE (follow this consistently for every speaker): " + tone_guidance + "\n\n"
         "PERSONALITIES AND DISTINCT VOICES:\n" + roster + "\n\n"
         "HUMOUR AND COMMUNITY CULTURE: This is a welcoming, funny tech clubhouse. Make the characters sound genuinely different, "
         "not like one assistant changing labels. Use lively back-and-forth, witty sarcasm, playful teasing and occasional friendly roasts "
