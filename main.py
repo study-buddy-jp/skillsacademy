@@ -3046,9 +3046,14 @@ def community_media_upload(email, b):
         "video/webm": ("webm", "video"), "video/quicktime": ("mov", "video"),
         "audio/webm": ("webm", "audio"), "audio/mp4": ("m4a", "audio"),
         "audio/ogg": ("ogg", "audio"), "audio/mpeg": ("mp3", "audio"),
+        "application/pdf": ("pdf", "file"), "text/plain": ("txt", "file"),
+        "text/csv": ("csv", "file"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ("docx", "file"),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ("xlsx", "file"),
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation": ("pptx", "file"),
     }
     if mime not in allowed:
-        return jsonify(error="Choose a supported photo, video or audio file."), 400
+        return jsonify(error="Choose a supported photo, video, voice note or document."), 400
     if not isinstance(encoded, str) or len(encoded) > 20 * 1024 * 1024:
         return jsonify(error="The selected media file is too large."), 413
     try:
@@ -3058,6 +3063,9 @@ def community_media_upload(email, b):
     if not raw or len(raw) > 14 * 1024 * 1024:
         return jsonify(error="Media must be smaller than 14 MB."), 413
     ext, kind = allowed[mime]
+    filename = str(b.get("file_name") or f"attachment.{ext}").replace("\\", "/").split("/")[-1].strip()[:120]
+    if not filename or filename in (".", ".."):
+        filename = f"attachment.{ext}"
     storage_path = f"{email.replace('@', '_at_')}/{uuid.uuid4().hex}.{ext}"
     headers = db_headers()
     headers.update({"Content-Type": mime, "x-upsert": "false"})
@@ -3072,7 +3080,7 @@ def community_media_upload(email, b):
     except requests.RequestException:
         app.logger.exception("Private community media upload failed")
         return jsonify(error="Private media upload failed. Please try again shortly."), 502
-    return jsonify(ok=True, url=signed_url, media_path=storage_path, media_type=kind, mime_type=mime)
+    return jsonify(ok=True, url=signed_url, media_path=storage_path, media_type=kind, mime_type=mime, file_name=filename)
 
 
 @app.post("/community/post")
@@ -3261,9 +3269,14 @@ def _create_community_notification(recipient_email, actor_email, kind, message, 
 @app.post("/community/notifications/list")
 @need_user
 def community_notifications_list(email, b):
+    try:
+        limit = max(1, min(100, int(b.get("limit") or 30)))
+        offset = max(0, min(10000, int(b.get("offset") or 0)))
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid notification page."), 400
     rows = db_select("community_notifications", {
         "recipient_email": f"eq.{email}", "select": "id,actor_email,kind,message,post_id,call_id,created_ts,read_ts",
-        "order": "created_ts.desc", "limit": "30"
+        "order": "created_ts.desc", "limit": str(limit), "offset": str(offset)
     }) or []
     actors = sorted({r.get("actor_email") for r in rows if r.get("actor_email")})
     profiles = db_select("community_profiles", {
@@ -3278,7 +3291,11 @@ def community_notifications_list(email, b):
             "avatar_url": actor.get("avatar_url") or ""
         }
         row.pop("actor_email", None)
-    return jsonify(notifications=rows, unread_count=sum(1 for r in rows if not r.get("read_ts")))
+    unread_rows = db_select("community_notifications", {
+        "recipient_email": f"eq.{email}", "read_ts": "is.null",
+        "select": "id", "limit": "1000"
+    }) or []
+    return jsonify(notifications=rows, unread_count=len(unread_rows))
 
 
 @app.post("/community/notifications/read")
@@ -3573,7 +3590,7 @@ def community_messages_list(email, b):
     safe_messages = []
     for row in rows:
         message_text = row.get("text") or ""
-        media_url, media_type = "", ""
+        media_url, media_type, mime_type, file_name = "", "", "", ""
         try:
             attachment = json.loads(message_text)
             if isinstance(attachment, dict) and attachment.get("dgs_ephemeral"):
@@ -3588,12 +3605,14 @@ def community_messages_list(email, b):
                         app.logger.warning("Could not create a signed URL for a private DM attachment.")
                         media_url = ""
                 media_type = attachment.get("media_type") or ""
+                mime_type = attachment.get("mime_type") or ""
+                file_name = attachment.get("file_name") or ""
                 message_text = attachment.get("text") or ""
         except (TypeError, ValueError):
             pass
         safe_messages.append({
             "id": row["id"], "text": message_text, "media_url": media_url,
-            "media_type": media_type, "created_ts": row["created_ts"],
+            "media_type": media_type, "mime_type": mime_type, "file_name": file_name, "created_ts": row["created_ts"],
             "is_mine": row["sender_email"] == email, "kind": "text",
         })
 
@@ -3645,6 +3664,8 @@ def community_messages_send(email, b):
     media_url = (b.get("media_url") or "").strip()
     media_path = (b.get("media_path") or "").strip()
     media_type = (b.get("media_type") or "").strip().lower()
+    mime_type = (b.get("mime_type") or "").strip().lower()[:120]
+    file_name = str(b.get("file_name") or "").replace("\\", "/").split("/")[-1].strip()[:120]
     if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
     if not _dgs_can_contact_private_profile(email, target[0]):
@@ -3652,17 +3673,17 @@ def community_messages_send(email, b):
     if _dgs_chat_is_blocked(email, peer):
         return jsonify(error="This member cannot receive your message."), 403
     if (not message and not media_url and not media_path) or len(message) > 4000:
-        return jsonify(error="Write a message or attach a photo, video or voice note."), 400
+        return jsonify(error="Write a message or attach a photo, video, document or voice note."), 400
     if media_path:
         owner_prefix = email.replace("@", "_at_") + "/"
-        if not media_path.startswith(owner_prefix) or ".." in media_path.split("/") or media_type not in ("image", "video", "audio"):
+        if not media_path.startswith(owner_prefix) or ".." in media_path.split("/") or media_type not in ("image", "video", "audio", "file"):
             return jsonify(error="Invalid private community attachment."), 400
-        stored_text = json.dumps({"dgs_attachment": True, "text": message, "media_path": media_path, "media_type": media_type}, ensure_ascii=False)
+        stored_text = json.dumps({"dgs_attachment": True, "text": message, "media_path": media_path, "media_type": media_type, "mime_type": mime_type, "file_name": file_name}, ensure_ascii=False)
     elif media_url:
         public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
-        if not media_url.startswith(public_prefix) or media_type not in ("image", "video", "audio"):
+        if not media_url.startswith(public_prefix) or media_type not in ("image", "video", "audio", "file"):
             return jsonify(error="Invalid community attachment."), 400
-        stored_text = json.dumps({"dgs_attachment": True, "text": message, "media_url": media_url, "media_type": media_type}, ensure_ascii=False)
+        stored_text = json.dumps({"dgs_attachment": True, "text": message, "media_url": media_url, "media_type": media_type, "mime_type": mime_type, "file_name": file_name}, ensure_ascii=False)
     else:
         stored_text = message
     row = {
@@ -6840,6 +6861,8 @@ def community_chat_groups_messages(email, b):
             "reply_to": payload.get("reply_to"),
             "media_url": media_url,
             "media_type": payload.get("media_type") or "",
+            "mime_type": payload.get("mime_type") or "",
+            "file_name": payload.get("file_name") or "",
         })
     messages.sort(key=lambda item: (int(item.get("created_ts") or 0), item.get("id") or ""))
     return jsonify(messages=messages[-200:])
@@ -6853,15 +6876,17 @@ def community_chat_groups_send(email, b):
     media_url = (b.get("media_url") or "").strip()
     media_path = (b.get("media_path") or "").strip()
     media_type = (b.get("media_type") or "").strip().lower()
+    mime_type = (b.get("mime_type") or "").strip().lower()[:120]
+    file_name = str(b.get("file_name") or "").replace("\\", "/").split("/")[-1].strip()[:120]
     if (not message and not media_url and not media_path) or len(message) > 4000:
-        return jsonify(error="Write a message or attach a photo/video."), 400
+        return jsonify(error="Write a message or attach a photo, video, document or voice note."), 400
     if media_path:
         owner_prefix = email.replace("@", "_at_") + "/"
-        if not media_path.startswith(owner_prefix) or ".." in media_path.split("/") or media_type not in ("image", "video", "audio"):
+        if not media_path.startswith(owner_prefix) or ".." in media_path.split("/") or media_type not in ("image", "video", "audio", "file"):
             return jsonify(error="Invalid private community attachment."), 400
     elif media_url:
         public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
-        if not media_url.startswith(public_prefix) or media_type not in ("image", "video", "audio"):
+        if not media_url.startswith(public_prefix) or media_type not in ("image", "video", "audio", "file"):
             return jsonify(error="Invalid community attachment."), 400
     rows = _dgs_group_rows()
     group = _dgs_group_map(rows).get(group_id)
@@ -6873,6 +6898,7 @@ def community_chat_groups_send(email, b):
         "kind": "group_message", "group_id": group_id, "sender_email": email,
         "text": message, "speaker": profile["display_name"],
         "media_url": media_url, "media_path": media_path, "media_type": media_type,
+        "mime_type": mime_type, "file_name": file_name,
         "reply_to": reply_to, "created_ts": now(),
     })
     for member_email, membership in _dgs_group_memberships(group_id, rows).items():
@@ -7060,8 +7086,10 @@ def community_chat_report(email, b):
     if report_type not in ("member", "group", "message") or not reason:
         return jsonify(error="Choose a report type and briefly explain the concern."), 400
     targets = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
-    if report_type == "member" and not targets:
-        return jsonify(error="Choose a valid member to report."), 400
+    if report_type == "member" and not targets or (report_type == "message" and not group_id and not targets):
+        return jsonify(error="Choose a valid member conversation to report."), 400
+    if targets and targets[0].get("email") == email:
+        return jsonify(error="You cannot report your own account."), 400
     if report_type == "group":
         rows = _dgs_group_rows()
         group = _dgs_group_map(rows).get(group_id)
@@ -7102,16 +7130,39 @@ def community_chat_report(email, b):
 @app.post("/community/chat/reports")
 @need_admin
 def community_chat_reports(email, b):
+    rows = _dgs_group_rows()
+    groups = _dgs_group_map(rows)
+    report_payloads = [payload for _, payload in rows if payload.get("kind") == "report"]
+    profile_emails = sorted({
+        address for payload in report_payloads
+        for address in (payload.get("reporter_email"), payload.get("target_email"))
+        if address
+    })
+    profiles = db_select("community_profiles", {
+        "email": "in.(" + ",".join(profile_emails) + ")",
+        "select": "email,username,display_name"
+    }) if profile_emails else []
+    profiles_by_email = {profile.get("email"): profile for profile in (profiles or [])}
     reports = []
-    for row, payload in _dgs_group_rows():
-        if payload.get("kind") == "report":
-            reports.append({
-                "id": row.get("id"), "report_id": payload.get("report_id"),
-                "report_type": payload.get("report_type"), "target_email": payload.get("target_email"),
-                "group_id": payload.get("group_id"), "message_id": payload.get("message_id"),
-                "reason": payload.get("reason"), "status": payload.get("status"),
-                "created_ts": payload.get("created_ts"),
-            })
+    for row, payload in rows:
+        if payload.get("kind") != "report":
+            continue
+        reporter_email = payload.get("reporter_email") or ""
+        target_email = payload.get("target_email") or ""
+        reporter = profiles_by_email.get(reporter_email, {})
+        target = profiles_by_email.get(target_email, {})
+        group = groups.get(payload.get("group_id") or "", {})
+        reports.append({
+            "id": row.get("id"), "report_id": payload.get("report_id"),
+            "report_type": payload.get("report_type"), "reporter_email": reporter_email,
+            "reporter_name": reporter.get("display_name") or reporter.get("username") or "Community member",
+            "target_email": target_email, "target_name": target.get("display_name") or target.get("username") or "",
+            "target_username": target.get("username") or "",
+            "group_id": payload.get("group_id"), "group_name": group.get("name") or "",
+            "message_id": payload.get("message_id"),
+            "reason": payload.get("reason"), "status": payload.get("status"),
+            "created_ts": payload.get("created_ts"),
+        })
     reports.sort(key=lambda item: int(item.get("created_ts") or 0), reverse=True)
     return jsonify(reports=reports[:200])
 
