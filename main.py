@@ -3517,7 +3517,7 @@ def community_inbox(email, b):
     peers = {}
     for row in rows:
         peer = row["recipient_email"] if row["sender_email"] == email else row["sender_email"]
-        if peer == "tech-community@ai.dgs.internal":
+        if peer in ("tech-community@ai.dgs.internal", DGS_GROUPS_SYSTEM_EMAIL):
             continue
         if peer not in peers:
             peers[peer] = {
@@ -3545,6 +3545,8 @@ def community_messages_list(email, b):
     peer = target[0]["email"] if target else ""
     if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
+    if _dgs_chat_is_blocked(email, peer):
+        return jsonify(error="This conversation is unavailable because one member has blocked the other."), 403
     rows = db_select("community_messages", {
         "or": f"(and(sender_email.eq.{email},recipient_email.eq.{peer}),and(sender_email.eq.{peer},recipient_email.eq.{email}))",
         "select": "id,sender_email,recipient_email,text,created_ts,read_ts",
@@ -3604,6 +3606,8 @@ def community_messages_send(email, b):
     message = (b.get("text") or "").strip()
     if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
+    if _dgs_chat_is_blocked(email, peer):
+        return jsonify(error="This member cannot receive your message."), 403
     if not message or len(message) > 4000:
         return jsonify(error="Message must be 1–4,000 characters."), 400
     row = {
@@ -6359,6 +6363,555 @@ TECH_COMMUNITY_TOOLKITS = [
     "Git and version control", "Code review", "Documentation", "Deployment and CI/CD",
     "Cloud infrastructure", "Containers", "Performance monitoring", "Data analytics",
 ]
+
+
+
+# ---------------- DGS multi-member community chats and groups ----------------
+# Structured group records reuse community_messages; no database migration is needed.
+DGS_GROUPS_SYSTEM_EMAIL = "dgs-groups@ai.dgs.internal"
+
+
+def _dgs_group_rows():
+    rows = db_select("community_messages", {
+        "recipient_email": f"eq.{DGS_GROUPS_SYSTEM_EMAIL}",
+        "select": "id,sender_email,text,created_ts,read_ts",
+        "order": "created_ts.desc", "limit": "2000",
+    }) or []
+    parsed = []
+    for row in rows:
+        try:
+            payload = json.loads(row.get("text") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if isinstance(payload, dict) and payload.get("kind"):
+            parsed.append((row, payload))
+    return parsed
+
+
+def _dgs_group_write(actor_email, payload):
+    row = {
+        "id": uid(), "sender_email": actor_email,
+        "recipient_email": DGS_GROUPS_SYSTEM_EMAIL,
+        "text": json.dumps(payload, ensure_ascii=False),
+        "created_ts": now(), "read_ts": None,
+    }
+    db_insert("community_messages", row)
+    return row
+
+
+def _dgs_group_map(rows=None):
+    result = {}
+    for row, payload in (rows if rows is not None else _dgs_group_rows()):
+        if payload.get("kind") == "group" and payload.get("group_id"):
+            result[payload["group_id"]] = payload
+    return result
+
+
+def _dgs_group_memberships(group_id, rows=None):
+    members = {}
+    for row, payload in (rows if rows is not None else _dgs_group_rows()):
+        if payload.get("kind") == "membership" and payload.get("group_id") == group_id:
+            member_email = payload.get("member_email") or row.get("sender_email")
+            if member_email:
+                members[member_email] = payload
+    return members
+
+
+def _dgs_group_member(group_id, email, rows=None):
+    membership = _dgs_group_memberships(group_id, rows).get(email)
+    return membership if membership and membership.get("status") == "active" else None
+
+
+def _dgs_group_memberships_for_user(email, rows=None):
+    result = {}
+    for row, payload in (rows if rows is not None else _dgs_group_rows()):
+        if payload.get("kind") == "membership" and payload.get("member_email") == email and payload.get("status") == "active":
+            result[payload.get("group_id")] = payload
+    return result
+
+
+def _dgs_group_profile(email):
+    rows = db_select("community_profiles", {
+        "email": f"eq.{email}", "select": "username,display_name,avatar_url"
+    }) or []
+    profile = rows[0] if rows else {}
+    return {
+        "username": profile.get("username") or "",
+        "display_name": profile.get("display_name") or profile.get("username") or "DGS member",
+        "avatar_url": profile.get("avatar_url") or "",
+    }
+
+
+def _dgs_group_public(group, viewer, rows=None):
+    memberships = _dgs_group_memberships(group.get("group_id"), rows)
+    active = [item for item in memberships.values() if item.get("status") == "active"]
+    mine = memberships.get(viewer) or {}
+    return {
+        "id": group.get("group_id"), "name": group.get("name") or "Community group",
+        "description": group.get("description") or "",
+        "visibility": group.get("visibility") or "private",
+        "owner": group.get("owner_email") == viewer,
+        "role": mine.get("role") if mine.get("status") == "active" else None,
+        "member_count": len(active), "created_ts": group.get("created_ts") or 0,
+        "is_member": bool(mine and mine.get("status") == "active"),
+    }
+
+
+def _dgs_chat_is_blocked(first_email, second_email, rows=None):
+    for row, payload in (rows if rows is not None else _dgs_group_rows()):
+        if payload.get("kind") == "block" and payload.get("status") == "active":
+            if (payload.get("blocker_email") == first_email and payload.get("blocked_email") == second_email) or (
+                payload.get("blocker_email") == second_email and payload.get("blocked_email") == first_email
+            ):
+                return True
+    return False
+
+
+@app.post("/community/chat/bootstrap")
+@need_user
+def community_chat_bootstrap(email, b):
+    """Create a discoverable community profile for existing DGS accounts on first entry."""
+    profiles = db_select("community_profiles", {
+        "email": f"eq.{email}",
+        "select": "email,username,display_name,bio,location,website,skills,is_private,avatar_url",
+    }) or []
+    if not profiles:
+        accounts = db_select("users", {"email": f"eq.{email}", "select": "name"}) or []
+        display_name = ((accounts[0].get("name") if accounts else "") or email.split("@")[0]).strip()[:80]
+        base = re.sub(r"[^a-z0-9_]", "", email.split("@")[0].lower())[:16] or "member"
+        username = base
+        if db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}):
+            username = (base[:16] + "_" + uuid.uuid4().hex[:6])[:24]
+        profile = {
+            "email": email, "username": username, "display_name": display_name,
+            "bio": "", "location": "", "website": "", "skills": "",
+            "is_private": False, "avatar_url": "", "updated_ts": now(),
+        }
+        db_insert("community_profiles", profile)
+        profiles = [profile]
+    profile = profiles[0]
+    return jsonify(profile={
+        "username": profile.get("username") or "",
+        "display_name": profile.get("display_name") or "DGS member",
+        "avatar_url": profile.get("avatar_url") or "",
+        "is_private": bool(profile.get("is_private")),
+    })
+
+
+@app.post("/community/chat/directory")
+@need_user
+def community_chat_directory(email, b):
+    query = (b.get("query") or "").strip()[:60]
+    params = {
+        "is_private": "eq.false",
+        "select": "email,username,display_name,avatar_url",
+        "order": "display_name.asc", "limit": "40",
+    }
+    if query:
+        safe_query = re.sub(r"[^a-zA-Z0-9 @._-]", "", query)
+        if len(safe_query.strip()) < 2:
+            return jsonify(members=[])
+        pattern = f"*{safe_query}*"
+        params["or"] = f"(username.ilike.{pattern},display_name.ilike.{pattern})"
+    rows = db_select("community_profiles", params) or []
+    members = []
+    for profile in rows:
+        member_email = profile.get("email")
+        if not member_email or member_email == email:
+            continue
+        members.append({
+            "username": profile.get("username") or "",
+            "display_name": profile.get("display_name") or profile.get("username") or "DGS member",
+            "avatar_url": profile.get("avatar_url") or "",
+            "is_online": member_email in _online_emails([member_email]),
+        })
+    return jsonify(members=members)
+
+
+@app.post("/community/chat/groups")
+@need_user
+def community_chat_groups(email, b):
+    rows = _dgs_group_rows()
+    groups = _dgs_group_map(rows)
+    invites = []
+    for row, payload in rows:
+        if payload.get("kind") == "invite" and payload.get("invited_email") == email and payload.get("status") == "pending":
+            group = groups.get(payload.get("group_id"))
+            if group and group.get("status") == "active":
+                inviter = _dgs_group_profile(payload.get("invited_by") or row.get("sender_email"))
+                invites.append({
+                    "id": row.get("id"), "group_id": payload.get("group_id"),
+                    "group_name": group.get("name") or "Community group",
+                    "invited_by": inviter["display_name"],
+                })
+    mine, discover = [], []
+    for group in groups.values():
+        if group.get("status") != "active":
+            continue
+        public = _dgs_group_public(group, email, rows)
+        if public["is_member"]:
+            mine.append(public)
+        elif group.get("visibility") == "public":
+            discover.append(public)
+    mine.sort(key=lambda item: item["created_ts"], reverse=True)
+    discover.sort(key=lambda item: item["member_count"], reverse=True)
+    return jsonify(groups=mine, discover=discover, invites=invites)
+
+
+@app.post("/community/chat/groups/create")
+@need_user
+def community_chat_groups_create(email, b):
+    name = (b.get("name") or "").strip()
+    description = (b.get("description") or "").strip()
+    visibility = (b.get("visibility") or "private").strip().lower()
+    if not name or len(name) > 80:
+        return jsonify(error="Group name must be 1–80 characters."), 400
+    if len(description) > 300:
+        return jsonify(error="Description must be 300 characters or fewer."), 400
+    if visibility not in ("public", "private"):
+        return jsonify(error="Choose a public or private group."), 400
+    group_id = uuid.uuid4().hex
+    created = now()
+    _dgs_group_write(email, {
+        "kind": "group", "group_id": group_id, "name": name,
+        "description": description, "visibility": visibility,
+        "owner_email": email, "status": "active", "created_ts": created,
+    })
+    _dgs_group_write(email, {
+        "kind": "membership", "group_id": group_id,
+        "member_email": email, "role": "owner", "status": "active", "joined_ts": created,
+    })
+    return jsonify(ok=True, group_id=group_id)
+
+
+@app.post("/community/chat/groups/join")
+@need_user
+def community_chat_groups_join(email, b):
+    group_id = (b.get("group_id") or "").strip()
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    if not group or group.get("status") != "active":
+        return jsonify(error="This group is no longer available."), 404
+    if group.get("visibility") != "public":
+        return jsonify(error="Private groups require an invitation."), 403
+    current = _dgs_group_memberships(group_id, rows).get(email)
+    if current and current.get("status") == "active":
+        return jsonify(ok=True, joined=True)
+    _dgs_group_write(email, {
+        "kind": "membership", "group_id": group_id, "member_email": email,
+        "role": "member", "status": "active", "joined_ts": now(),
+    })
+    return jsonify(ok=True, joined=True)
+
+
+@app.post("/community/chat/groups/invite")
+@need_user
+def community_chat_groups_invite(email, b):
+    group_id = (b.get("group_id") or "").strip()
+    username = (b.get("username") or "").strip().lstrip("@").lower()
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    actor = _dgs_group_member(group_id, email, rows)
+    if not group or group.get("status") != "active" or not actor or actor.get("role") not in ("owner", "moderator"):
+        return jsonify(error="Only group owners and moderators can invite members."), 403
+    targets = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    if not targets or targets[0].get("email") == email:
+        return jsonify(error="Choose a valid DGS member."), 400
+    target_email = targets[0]["email"]
+    if _dgs_group_member(group_id, target_email, rows):
+        return jsonify(error="That member is already in this group."), 409
+    if any(payload.get("kind") == "invite" and payload.get("group_id") == group_id and payload.get("invited_email") == target_email and payload.get("status") == "pending" for _, payload in rows):
+        return jsonify(ok=True, invited=True)
+    _dgs_group_write(email, {
+        "kind": "invite", "group_id": group_id, "invited_email": target_email,
+        "invited_by": email, "status": "pending", "created_ts": now(),
+    })
+    _create_community_notification(target_email, email, "group_invite",
+                                   f"You were invited to join {group.get('name') or 'a DGS group'}.")
+    return jsonify(ok=True, invited=True)
+
+
+@app.post("/community/chat/groups/invite/respond")
+@need_user
+def community_chat_groups_invite_respond(email, b):
+    invite_id = (b.get("invite_id") or "").strip()
+    decision = (b.get("decision") or "").strip().lower()
+    if decision not in ("accept", "decline") or not invite_id:
+        return jsonify(error="Choose whether to accept or decline the invitation."), 400
+    rows = _dgs_group_rows()
+    match = next(((row, payload) for row, payload in rows if row.get("id") == invite_id and payload.get("kind") == "invite" and payload.get("invited_email") == email and payload.get("status") == "pending"), None)
+    if not match:
+        return jsonify(error="This invitation is no longer available."), 404
+    row, payload = match
+    group = _dgs_group_map(rows).get(payload.get("group_id"))
+    if not group or group.get("status") != "active":
+        return jsonify(error="This group is no longer available."), 404
+    db_update("community_messages", {"id": invite_id}, {"text": json.dumps({**payload, "status": "accepted" if decision == "accept" else "declined"}, ensure_ascii=False)})
+    if decision == "accept" and not _dgs_group_member(payload["group_id"], email, rows):
+        _dgs_group_write(email, {
+            "kind": "membership", "group_id": payload["group_id"], "member_email": email,
+            "role": "member", "status": "active", "joined_ts": now(),
+        })
+    return jsonify(ok=True, joined=decision == "accept")
+
+
+@app.post("/community/chat/groups/members")
+@need_user
+def community_chat_groups_members(email, b):
+    group_id = (b.get("group_id") or "").strip()
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    if not group or group.get("status") != "active" or not _dgs_group_member(group_id, email, rows):
+        return jsonify(error="You are not a member of this group."), 403
+    members = []
+    for member_email, membership in _dgs_group_memberships(group_id, rows).items():
+        if membership.get("status") != "active":
+            continue
+        profile = _dgs_group_profile(member_email)
+        members.append({
+            "username": profile["username"], "display_name": profile["display_name"],
+            "avatar_url": profile["avatar_url"], "role": membership.get("role") or "member",
+            "is_me": member_email == email,
+        })
+    return jsonify(members=members, group=_dgs_group_public(group, email, rows))
+
+
+@app.post("/community/chat/groups/messages")
+@need_user
+def community_chat_groups_messages(email, b):
+    group_id = (b.get("group_id") or "").strip()
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    if not group or group.get("status") != "active" or not _dgs_group_member(group_id, email, rows):
+        return jsonify(error="You are not a member of this group."), 403
+    messages = []
+    for row, payload in rows:
+        if payload.get("kind") != "group_message" or payload.get("group_id") != group_id:
+            continue
+        speaker_email = payload.get("sender_email") or row.get("sender_email")
+        profile = _dgs_group_profile(speaker_email) if speaker_email != TECH_COMMUNITY_SYSTEM_EMAIL else {}
+        messages.append({
+            "id": row.get("id"), "text": payload.get("text") or "",
+            "speaker": payload.get("speaker") or profile.get("display_name") or "DGS member",
+            "username": profile.get("username") or "",
+            "is_mine": speaker_email == email, "is_ai": speaker_email == TECH_COMMUNITY_SYSTEM_EMAIL,
+            "created_ts": row.get("created_ts") or payload.get("created_ts") or 0,
+            "reply_to": payload.get("reply_to"),
+        })
+    messages.sort(key=lambda item: (int(item.get("created_ts") or 0), item.get("id") or ""))
+    return jsonify(messages=messages[-200:])
+
+
+@app.post("/community/chat/groups/send")
+@need_user
+def community_chat_groups_send(email, b):
+    group_id = (b.get("group_id") or "").strip()
+    message = (b.get("text") or "").strip()
+    if not message or len(message) > 4000:
+        return jsonify(error="Message must be 1–4,000 characters."), 400
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    if not group or group.get("status") != "active" or not _dgs_group_member(group_id, email, rows):
+        return jsonify(error="You are not a member of this group."), 403
+    profile = _dgs_group_profile(email)
+    reply_to = b.get("reply_to") if isinstance(b.get("reply_to"), dict) else None
+    row = _dgs_group_write(email, {
+        "kind": "group_message", "group_id": group_id, "sender_email": email,
+        "text": message, "speaker": profile["display_name"],
+        "reply_to": reply_to, "created_ts": now(),
+    })
+    return jsonify(ok=True, message_id=row["id"])
+
+
+@app.post("/community/chat/groups/ai-reply")
+@need_user
+def community_chat_groups_ai_reply(email, b):
+    group_id = (b.get("group_id") or "").strip()
+    question = (b.get("question") or "").strip()[:1800]
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    if not group or group.get("status") != "active" or not _dgs_group_member(group_id, email, rows):
+        return jsonify(error="You are not a member of this group."), 403
+    if not question:
+        return jsonify(error="Write a question for the AI specialists."), 400
+    recent = []
+    for row, payload in rows:
+        if payload.get("kind") == "group_message" and payload.get("group_id") == group_id:
+            recent.append({"speaker": payload.get("speaker") or "DGS member", "text": str(payload.get("text") or "")[:800]})
+    recent = recent[-12:]
+    roster = "\n".join(f"- {name}: {role}; personality: {TECH_COMMUNITY_PERSONALITIES[name]}" for name, role in TECH_COMMUNITY_MEMBERS.items())
+    prompt = (
+        "You are the DGS AI specialist team participating in a real group chat with DGS members. "
+        "Be useful and concise by default, respond in the language of the latest question, and give long explanations only when requested or required. "
+        "Choose one or two relevant specialists from the roster, preserving distinct personalities. Be respectful and safe: no harassment, slurs, threats, sexual content or personal attacks. "
+        "Never claim to have performed external actions or edited/deployed code.\n"
+        "Group: " + str(group.get("name") or "DGS Community") + "\nSpecialists:\n" + roster + "\n"
+        "Recent messages:\n" + json.dumps(recent, ensure_ascii=False) + "\nQuestion:\n" + json.dumps(question, ensure_ascii=False) + "\n"
+        'Return ONLY JSON: {"messages":[{"speaker":"exact roster name","text":"reply"}]}'
+    )
+    generated = gemini(prompt, json_mode=True) if GEMINI_API_KEY else None
+    if not generated and GROQ_API_KEY:
+        generated = groq_chat(prompt)
+    if not generated:
+        return jsonify(error="The AI specialists are temporarily unavailable."), 503
+    try:
+        cleaned = generated.strip()
+        if cleaned.startswith("FENCE"):
+            cleaned = "\n".join(cleaned.splitlines()[1:-1]).strip()
+        payload = json.loads(cleaned)
+        replies = []
+        for item in (payload.get("messages") or [])[:2]:
+            if not isinstance(item, dict):
+                continue
+            speaker = str(item.get("speaker") or "")
+            text = str(item.get("text") or "").strip()[:1400]
+            if speaker in TECH_COMMUNITY_MEMBERS and text:
+                replies.append((speaker, text))
+        if not replies:
+            raise ValueError("No valid specialist reply")
+    except Exception:
+        app.logger.warning("Invalid AI reply for a DGS community group.")
+        return jsonify(error="The AI specialists could not prepare a reply. Please try again."), 502
+    saved = []
+    for speaker, text in replies:
+        row = _dgs_group_write(TECH_COMMUNITY_SYSTEM_EMAIL, {
+            "kind": "group_message", "group_id": group_id,
+            "sender_email": TECH_COMMUNITY_SYSTEM_EMAIL, "speaker": speaker,
+            "text": text, "created_ts": now(),
+        })
+        saved.append({"id": row["id"], "speaker": speaker, "text": text, "is_ai": True, "is_mine": False, "created_ts": row["created_ts"]})
+    return jsonify(messages=saved)
+
+
+@app.post("/community/chat/groups/manage")
+@need_user
+def community_chat_groups_manage(email, b):
+    group_id = (b.get("group_id") or "").strip()
+    action = (b.get("action") or "").strip().lower()
+    username = (b.get("username") or "").strip().lstrip("@").lower()
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    actor = _dgs_group_member(group_id, email, rows)
+    if not group or group.get("status") != "active" or not actor:
+        return jsonify(error="You are not a member of this group."), 403
+    if action == "leave":
+        if actor.get("role") == "owner":
+            return jsonify(error="The owner must archive or transfer the group before leaving."), 409
+        _dgs_group_write(email, {
+            "kind": "membership", "group_id": group_id, "member_email": email,
+            "role": actor.get("role") or "member", "status": "left", "joined_ts": now(),
+        })
+        return jsonify(ok=True)
+    if action == "archive":
+        if actor.get("role") != "owner":
+            return jsonify(error="Only the group owner can archive this group."), 403
+        for row, payload in rows:
+            if payload.get("kind") == "group" and payload.get("group_id") == group_id:
+                db_update("community_messages", {"id": row["id"]}, {"text": json.dumps({**payload, "status": "archived"}, ensure_ascii=False)})
+                break
+        return jsonify(ok=True)
+    if action in ("remove", "promote"):
+        if actor.get("role") not in ("owner", "moderator"):
+            return jsonify(error="Only group owners and moderators can manage members."), 403
+        targets = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+        if not targets:
+            return jsonify(error="Member not found."), 404
+        target_email = targets[0]["email"]
+        target_membership = _dgs_group_member(group_id, target_email, rows)
+        if not target_membership or target_email == group.get("owner_email"):
+            return jsonify(error="That member cannot be changed."), 400
+        if actor.get("role") != "owner" and target_membership.get("role") == "moderator":
+            return jsonify(error="Moderators cannot manage another moderator."), 403
+        _dgs_group_write(email, {
+            "kind": "membership", "group_id": group_id, "member_email": target_email,
+            "role": "moderator" if action == "promote" else target_membership.get("role") or "member",
+            "status": "active" if action == "promote" else "removed",
+            "joined_ts": target_membership.get("joined_ts") or now(),
+        })
+        return jsonify(ok=True)
+    return jsonify(error="Unknown group action."), 400
+
+
+@app.post("/community/chat/block")
+@need_user
+def community_chat_block(email, b):
+    username = (b.get("username") or "").strip().lstrip("@").lower()
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    if not target or target[0]["email"] == email:
+        return jsonify(error="Choose a valid member."), 400
+    target_email = target[0]["email"]
+    rows = _dgs_group_rows()
+    if not _dgs_chat_is_blocked(email, target_email, rows):
+        _dgs_group_write(email, {
+            "kind": "block", "blocker_email": email, "blocked_email": target_email,
+            "status": "active", "created_ts": now(),
+        })
+    return jsonify(ok=True, blocked=True)
+
+
+@app.post("/community/chat/unblock")
+@need_user
+def community_chat_unblock(email, b):
+    username = (b.get("username") or "").strip().lstrip("@").lower()
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    if not target:
+        return jsonify(error="Member not found."), 404
+    target_email = target[0]["email"]
+    for row, payload in _dgs_group_rows():
+        if payload.get("kind") == "block" and payload.get("blocker_email") == email and payload.get("blocked_email") == target_email and payload.get("status") == "active":
+            db_update("community_messages", {"id": row["id"]}, {"text": json.dumps({**payload, "status": "inactive"}, ensure_ascii=False)})
+    return jsonify(ok=True, blocked=False)
+
+
+@app.post("/community/chat/report")
+@need_user
+def community_chat_report(email, b):
+    username = (b.get("username") or "").strip().lstrip("@").lower()
+    reason = (b.get("reason") or "").strip()[:500]
+    report_type = (b.get("report_type") or "member").strip().lower()
+    if report_type not in ("member", "group", "message") or not reason:
+        return jsonify(error="Choose a report type and briefly explain the concern."), 400
+    targets = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    _dgs_group_write(email, {
+        "kind": "report", "report_id": uuid.uuid4().hex,
+        "reporter_email": email, "report_type": report_type,
+        "target_email": targets[0]["email"] if targets else "",
+        "group_id": (b.get("group_id") or "")[:80],
+        "message_id": (b.get("message_id") or "")[:80],
+        "reason": reason, "status": "open", "created_ts": now(),
+    })
+    return jsonify(ok=True)
+
+
+@app.post("/community/chat/reports")
+@need_admin
+def community_chat_reports(email, b):
+    reports = []
+    for row, payload in _dgs_group_rows():
+        if payload.get("kind") == "report":
+            reports.append({
+                "id": row.get("id"), "report_id": payload.get("report_id"),
+                "report_type": payload.get("report_type"), "target_email": payload.get("target_email"),
+                "group_id": payload.get("group_id"), "message_id": payload.get("message_id"),
+                "reason": payload.get("reason"), "status": payload.get("status"),
+                "created_ts": payload.get("created_ts"),
+            })
+    reports.sort(key=lambda item: int(item.get("created_ts") or 0), reverse=True)
+    return jsonify(reports=reports[:200])
+
+
+@app.post("/community/chat/reports/resolve")
+@need_admin
+def community_chat_reports_resolve(email, b):
+    report_id = (b.get("report_id") or "").strip()
+    decision = (b.get("decision") or "resolved").strip().lower()
+    if decision not in ("resolved", "dismissed"):
+        return jsonify(error="Invalid report decision."), 400
+    for row, payload in _dgs_group_rows():
+        if payload.get("kind") == "report" and payload.get("report_id") == report_id:
+            db_update("community_messages", {"id": row["id"]}, {"text": json.dumps({**payload, "status": decision, "reviewed_by": email, "reviewed_ts": now()}, ensure_ascii=False)})
+            return jsonify(ok=True)
+    return jsonify(error="Report not found."), 404
 
 
 def _tech_community_store_message(email, speaker, message):
