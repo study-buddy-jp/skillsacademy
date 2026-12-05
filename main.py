@@ -6774,7 +6774,7 @@ def community_chat_groups_send(email, b):
         return jsonify(error="Write a message or attach a photo/video."), 400
     if media_url:
         public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
-        if not media_url.startswith(public_prefix) or media_type not in ("image", "video"):
+        if not media_url.startswith(public_prefix) or media_type not in ("image", "video", "audio"):
             return jsonify(error="Invalid community attachment."), 400
     rows = _dgs_group_rows()
     group = _dgs_group_map(rows).get(group_id)
