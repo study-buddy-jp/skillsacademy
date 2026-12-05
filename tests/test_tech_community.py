@@ -88,8 +88,8 @@ class TechCommunityTests(unittest.TestCase):
             {"id": "other", "sender_email": system, "recipient_email": "other@example.com",
              "text": json.dumps({"speaker": "HTML", "text": "Private to another account"}), "created_ts": 102},
         ]
-        with patch.object(main, "authorized", return_value=True), \\
-             patch.object(main, "user_email", return_value="member@example.com"), \\
+        with patch.object(main, "authorized", return_value=True), \
+             patch.object(main, "user_email", return_value="member@example.com"), \
              patch.object(main, "db_select", return_value=rows):
             response = self.client.post("/community/tech-chat/history", json={"token": "valid-session"})
         self.assertEqual(response.status_code, 200)
@@ -102,9 +102,9 @@ class TechCommunityTests(unittest.TestCase):
             {"id": "mine", "sender_email": "member@example.com", "recipient_email": system},
             {"id": "other", "sender_email": system, "recipient_email": "other@example.com"},
         ]
-        with patch.object(main, "authorized", return_value=True), \\
-             patch.object(main, "user_email", return_value="member@example.com"), \\
-             patch.object(main, "db_select", return_value=rows), \\
+        with patch.object(main, "authorized", return_value=True), \
+             patch.object(main, "user_email", return_value="member@example.com"), \
+             patch.object(main, "db_select", return_value=rows), \
              patch.object(main, "db_delete") as delete:
             response = self.client.post("/community/tech-chat/history/clear", json={"token": "valid-session"})
         self.assertEqual(response.status_code, 200)
