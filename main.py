@@ -3586,7 +3586,7 @@ def community_messages_list(email, b):
     safe_messages = []
     for row in rows:
         message_text = row.get("text") or ""
-        media_url, media_type = "", ""
+        media_url, media_type, mime_type, file_name = "", "", "", ""
         try:
             attachment = json.loads(message_text)
             if isinstance(attachment, dict) and attachment.get("dgs_ephemeral"):
@@ -3608,7 +3608,7 @@ def community_messages_list(email, b):
             pass
         safe_messages.append({
             "id": row["id"], "text": message_text, "media_url": media_url,
-            "media_type": media_type, "mime_type": locals().get("mime_type", ""), "file_name": locals().get("file_name", ""), "created_ts": row["created_ts"],
+            "media_type": media_type, "mime_type": mime_type, "file_name": file_name, "created_ts": row["created_ts"],
             "is_mine": row["sender_email"] == email, "kind": "text",
         })
 
@@ -7082,8 +7082,10 @@ def community_chat_report(email, b):
     if report_type not in ("member", "group", "message") or not reason:
         return jsonify(error="Choose a report type and briefly explain the concern."), 400
     targets = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
-    if report_type == "member" and not targets:
-        return jsonify(error="Choose a valid member to report."), 400
+    if report_type in ("member", "message") and not targets:
+        return jsonify(error="Choose a valid member conversation to report."), 400
+    if targets and targets[0].get("email") == email:
+        return jsonify(error="You cannot report your own account."), 400
     if report_type == "group":
         rows = _dgs_group_rows()
         group = _dgs_group_map(rows).get(group_id)
