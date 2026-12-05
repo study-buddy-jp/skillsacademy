@@ -963,8 +963,6 @@ def signup():
         return jsonify(error="Choose a password of at least 8 characters."), 400
     if not b.get("adult"):
         return jsonify(error="You must confirm that you are 18 or older."), 400
-    if not email_enabled():
-        return jsonify(error="Email verification is temporarily unavailable. Please try again later."), 503
     try:
         if count_attempts("signup", "global", 3600) >= 40:
             return jsonify(error="Too many sign-ups right now. Please try again later."), 429
@@ -977,21 +975,11 @@ def signup():
         db_insert("users", {"email": email, "name": name, "pw_hash": generate_password_hash(password),
                             "alerts": bool(b.get("alerts", True)), "created_ts": now(),
                             "national_id": national_id, "whatsapp": phone, "goal": goal,
-                            "account_verified": False})
-        code = f"{secrets.randbelow(1000000):06d}"
-        db_delete("account_verification_codes", {"email": email})
-        db_insert("account_verification_codes", {
-            "id": str(uuid.uuid4()), "email": email, "code_hash": _code_hash(email, code),
-            "expires_ts": now() + VERIFICATION_SECONDS, "attempts": 0, "created_ts": now()
-        })
-        sent = send_email(email, f"Verify your {MAIL_FROM_NAME} account",
-                          verification_email_html(name, code))
-        if not sent:
-            app.logger.warning("Verification email could not be delivered for a new account.")
-            return jsonify(error="Your account was created, but we could not send the verification email. Use Resend code to try again.",
-                           verification_required=True, email=email), 503
-        return jsonify(ok=True, verification_required=True, email=email,
-                       message="A verification code has been sent to your email.")
+                            "account_verified": True})
+        # Email-code verification is disabled. Create the session immediately after account creation.
+        token = make_session(email)
+        return jsonify(ok=True, token=token, me=build_me(email),
+                       verified=True, message="Your account has been created successfully.")
     except Exception:
         app.logger.exception("signup failed")
         return jsonify(error="Could not create the account. Please try again."), 502
@@ -1082,13 +1070,11 @@ def login():
     try:
         if count_attempts("login", email, 900) >= 5:
             return jsonify(error="Too many wrong attempts. Please wait 15 minutes and try again."), 429
-        rows = db_select("users", {"email": f"eq.{email}", "select": "email,pw_hash,account_verified"})
+        rows = db_select("users", {"email": f"eq.{email}", "select": "email,pw_hash"})
         if not rows or not check_password_hash(rows[0]["pw_hash"], password):
             log_attempt("login", email)
             return jsonify(error="Wrong email or password."), 401
-        if not rows[0].get("account_verified", True):
-            return jsonify(error="Please verify your email before signing in.",
-                           verification_required=True, email=email), 403
+        # Legacy accounts created before this change can sign in without an email code too.
         token = make_session(email)
         return jsonify(token=token, me=build_me(email))
     except Exception:
