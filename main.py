@@ -3517,6 +3517,8 @@ def community_inbox(email, b):
     peers = {}
     for row in rows:
         peer = row["recipient_email"] if row["sender_email"] == email else row["sender_email"]
+        if peer == "tech-community@ai.dgs.internal":
+            continue
         if peer not in peers:
             peers[peer] = {
                 "email": peer, "last_message": row["text"], "created_ts": row["created_ts"],
@@ -6293,6 +6295,8 @@ def chatbot_activate(email, b):
     ), 403
 
 
+TECH_COMMUNITY_SYSTEM_EMAIL = "tech-community@ai.dgs.internal"
+
 # ---------------- DGS Tech Community: AI-only technology group chat ----------------
 TECH_COMMUNITY_MEMBERS = {
     "HTML": "the confident web-structure specialist",
@@ -6357,6 +6361,94 @@ TECH_COMMUNITY_TOOLKITS = [
 ]
 
 
+def _tech_community_store_message(email, speaker, message):
+    """Persist one AI-only group-chat message using the existing private-message table."""
+    row = {
+        "id": uid(),
+        "sender_email": email if speaker == "You" else TECH_COMMUNITY_SYSTEM_EMAIL,
+        "recipient_email": TECH_COMMUNITY_SYSTEM_EMAIL if speaker == "You" else email,
+        "text": json.dumps({"speaker": speaker, "text": str(message)[:1800]}, ensure_ascii=False),
+        "created_ts": now(),
+        "read_ts": None,
+    }
+    db_insert("community_messages", row)
+
+
+@app.post("/community/tech-chat/history")
+@need_user
+def tech_community_chat_history(email, b):
+    rows = db_select("community_messages", {
+        "or": f"(and(sender_email.eq.{email},recipient_email.eq.{TECH_COMMUNITY_SYSTEM_EMAIL}),and(sender_email.eq.{TECH_COMMUNITY_SYSTEM_EMAIL},recipient_email.eq.{email}))",
+        "select": "id,sender_email,recipient_email,text,created_ts",
+        "order": "created_ts.asc",
+        "limit": "150",
+    }) or []
+    # Import this account's older browser-only history once, when no cloud thread exists.
+    legacy_history = b.get("history") if isinstance(b.get("history"), list) else []
+    if not rows and legacy_history:
+        for item in legacy_history[-100:]:
+            if not isinstance(item, dict):
+                continue
+            speaker = str(item.get("speaker") or "")
+            message_text = str(item.get("text") or "").strip()[:1800]
+            if message_text and (speaker == "You" or speaker in TECH_COMMUNITY_MEMBERS):
+                try:
+                    _tech_community_store_message(email, speaker, message_text)
+                except Exception:
+                    app.logger.exception("Could not import legacy Tech Community history.")
+                    break
+        rows = db_select("community_messages", {
+            "or": f"(and(sender_email.eq.{email},recipient_email.eq.{TECH_COMMUNITY_SYSTEM_EMAIL}),and(sender_email.eq.{TECH_COMMUNITY_SYSTEM_EMAIL},recipient_email.eq.{email}))",
+            "select": "id,sender_email,recipient_email,text,created_ts",
+            "order": "created_ts.asc",
+            "limit": "150",
+        }) or []
+    messages = []
+    for row in rows:
+        sender = row.get("sender_email")
+        recipient = row.get("recipient_email")
+        if not ((sender == email and recipient == TECH_COMMUNITY_SYSTEM_EMAIL) or
+                (sender == TECH_COMMUNITY_SYSTEM_EMAIL and recipient == email)):
+            continue
+        try:
+            payload = json.loads(row.get("text") or "{}")
+        except (TypeError, ValueError):
+            continue
+        speaker = str(payload.get("speaker") or "")
+        message_text = str(payload.get("text") or "").strip()[:1800]
+        if not message_text or (speaker != "You" and speaker not in TECH_COMMUNITY_MEMBERS):
+            continue
+        if (speaker == "You") != (sender == email):
+            continue
+        messages.append({
+            "id": str(row.get("id") or uid()),
+            "speaker": speaker,
+            "text": message_text,
+            "time": int(row.get("created_ts") or 0) * 1000,
+            "reactions": [],
+        })
+    return jsonify(messages=messages[-150:])
+
+
+@app.post("/community/tech-chat/history/clear")
+@need_user
+def tech_community_chat_history_clear(email, b):
+    rows = db_select("community_messages", {
+        "or": f"(and(sender_email.eq.{email},recipient_email.eq.{TECH_COMMUNITY_SYSTEM_EMAIL}),and(sender_email.eq.{TECH_COMMUNITY_SYSTEM_EMAIL},recipient_email.eq.{email}))",
+        "select": "id,sender_email,recipient_email",
+        "limit": "200",
+    }) or []
+    deleted = 0
+    for row in rows:
+        if row.get("id") and (
+            (row.get("sender_email") == email and row.get("recipient_email") == TECH_COMMUNITY_SYSTEM_EMAIL) or
+            (row.get("sender_email") == TECH_COMMUNITY_SYSTEM_EMAIL and row.get("recipient_email") == email)
+        ):
+            db_delete("community_messages", {"id": row["id"]})
+            deleted += 1
+    return jsonify(ok=True, deleted=deleted)
+
+
 @app.post("/community/tech-chat")
 @need_user
 def tech_community_chat(email, b):
@@ -6366,6 +6458,11 @@ def tech_community_chat(email, b):
         return jsonify(error="Write a message before sending."), 400
     if count_attempts("tech_community", email, 60) >= 12:
         return jsonify(error="The tech team needs a short breather. Please try again in a minute."), 429
+
+    try:
+        _tech_community_store_message(email, "You", message)
+    except Exception:
+        app.logger.exception("Could not persist the signed-in member's Tech Community message.")
 
     raw_history = b.get("history") if isinstance(b.get("history"), list) else []
     history = []
@@ -6444,5 +6541,10 @@ def tech_community_chat(email, b):
         app.logger.warning("Tech community returned an invalid response for an authenticated request.")
         return jsonify(error="The tech team had trouble composing its replies. Please try again."), 502
 
+    for reply in replies:
+        try:
+            _tech_community_store_message(email, reply["speaker"], reply["text"])
+        except Exception:
+            app.logger.exception("Could not persist an AI Tech Community reply.")
     log_attempt("tech_community", email)
     return jsonify(messages=replies, toolkits=toolkits_used)
