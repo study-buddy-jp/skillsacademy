@@ -3855,8 +3855,7 @@ def community_calls_end(email, b):
 @app.post("/community/calls/token")
 @need_user
 def community_calls_token(email, b):
-    """Return call metadata so the frontend can do WebRTC peer-to-peer directly.
-    No external service needed — signalling is done via Supabase through /calls/signal."""
+    """Issue a short-lived LiveKit room token after verifying call membership and acceptance."""
     call_id = (b.get("call_id") or "").strip()
     rows = db_select("community_calls", {
         "id": f"eq.{call_id}",
@@ -3868,12 +3867,27 @@ def community_calls_token(email, b):
         return jsonify(error="The call is not active or you are not a participant."), 403
     row = rows[0]
     is_caller = row["caller_email"] == email
-    # Return enough info for the WebRTC frontend — no token/server required
+    if not LIVEKIT_URL or not LIVEKIT_API_KEY or not LIVEKIT_API_SECRET:
+        return jsonify(error="Voice and video calling is not configured on the DGS server."), 503
+    try:
+        from livekit import api as livekit_api
+        profile = _call_peer_profile(email)
+        access = livekit_api.AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+        access = access.with_identity(email).with_name(profile.get("display_name") or profile.get("username") or "DGS member")
+        access = access.with_grants(livekit_api.VideoGrants(
+            room_join=True, room=row["room_name"], can_publish=True, can_subscribe=True
+        ))
+        token = access.to_jwt()
+    except Exception:
+        app.logger.exception("Could not create a LiveKit token for a DGS private call.")
+        return jsonify(error="Could not prepare the call. Please try again."), 503
     return jsonify(
         call_id=call_id,
         call_type=row["call_type"],
         is_caller=is_caller,
         room=row["room_name"],
+        url=LIVEKIT_URL,
+        token=token,
         # Free public STUN servers — several fallbacks for reliability
         ice_servers=[
             {"urls": "stun:stun.l.google.com:19302"},
