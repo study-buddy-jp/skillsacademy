@@ -7112,6 +7112,122 @@ def _tech_community_store_message(email, speaker, message):
     db_insert("community_messages", row)
 
 
+def _tech_specialist_address(specialist):
+    slug = re.sub(r"[^a-z0-9]+", "-", specialist.lower()).strip("-")
+    return f"specialist-{slug}@dgs.internal"
+
+
+@app.post("/community/tech-chat/specialist/history")
+@need_user
+def tech_specialist_history(email, b):
+    specialist = str(b.get("specialist") or "").strip()
+    if specialist not in TECH_COMMUNITY_MEMBERS:
+        return jsonify(error="Choose a valid AI specialist."), 400
+    address = _tech_specialist_address(specialist)
+    rows = db_select("community_messages", {
+        "or": f"(and(sender_email.eq.{email},recipient_email.eq.{address}),and(sender_email.eq.{address},recipient_email.eq.{email}))",
+        "select": "id,sender_email,recipient_email,text,created_ts",
+        "order": "created_ts.asc", "limit": "120",
+    }) or []
+    messages = []
+    for row in rows:
+        try:
+            item = json.loads(row.get("text") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if item.get("specialist") != specialist:
+            continue
+        speaker = item.get("speaker")
+        if speaker not in ("You", specialist):
+            continue
+        messages.append({"id": row.get("id"), "speaker": speaker,
+                         "text": str(item.get("text") or "")[:1800],
+                         "time": int(row.get("created_ts") or 0) * 1000})
+    return jsonify(messages=messages[-120:])
+
+
+@app.post("/community/tech-chat/specialist/send")
+@need_user
+def tech_specialist_send(email, b):
+    specialist = str(b.get("specialist") or "").strip()
+    message = str(b.get("message") or "").strip()[:1800]
+    if specialist not in TECH_COMMUNITY_MEMBERS:
+        return jsonify(error="Choose a valid AI specialist."), 400
+    if not message:
+        return jsonify(error="Write a message first."), 400
+    if count_attempts("tech_specialist", email, 60) >= 12:
+        return jsonify(error="Please wait a moment before sending another message."), 429
+    address = _tech_specialist_address(specialist)
+    created = now()
+    user_row = {"id": uid(), "sender_email": email, "recipient_email": address,
+                "text": json.dumps({"specialist": specialist, "speaker": "You", "text": message}, ensure_ascii=False),
+                "created_ts": created, "read_ts": None}
+    db_insert("community_messages", user_row)
+    recent_rows = db_select("community_messages", {
+        "or": f"(and(sender_email.eq.{email},recipient_email.eq.{address}),and(sender_email.eq.{address},recipient_email.eq.{email}))",
+        "select": "sender_email,text,created_ts", "order": "created_ts.desc", "limit": "12",
+    }) or []
+    recent = []
+    for row in reversed(recent_rows):
+        try:
+            item = json.loads(row.get("text") or "{}")
+            if item.get("specialist") == specialist and item.get("speaker") in ("You", specialist):
+                recent.append(f"{item['speaker']}: {str(item.get('text') or '')[:900]}")
+        except (TypeError, ValueError):
+            continue
+    role = TECH_COMMUNITY_MEMBERS[specialist]
+    personality = TECH_COMMUNITY_PERSONALITIES.get(specialist, "Helpful, clear and practical.")
+    prompt = (
+        f"You are {specialist}, a DGS AI technology specialist. Role: {role}. Personality: {personality}\\n"
+        "This is a private one-to-one conversation with one signed-in DGS member. You are the only AI speaker. "
+        "Answer in the language used by the member. Be concise by default, but explain fully when asked or when the task needs it. "
+        "Be respectful, age-appropriate, accurate, and never claim to have executed actions you did not perform.\\n"
+        "Recent private conversation:\\n" + "\\n".join(recent) + "\\n"
+        "Latest message:\\n" + message
+    )
+    generated = gemini(prompt) if GEMINI_API_KEY else None
+    if not generated and GROQ_API_KEY:
+        generated = groq_chat(prompt)
+    response_text = str(generated or "").strip()
+    if not response_text:
+        return jsonify(error="This AI specialist is temporarily unavailable. Your message was saved; please retry shortly."), 503
+    if response_text.startswith(chr(96) * 3):
+        response_text = "\\n".join(response_text.splitlines()[1:-1]).strip()
+    response_text = response_text[:1800]
+    ai_row = {"id": uid(), "sender_email": address, "recipient_email": email,
+              "text": json.dumps({"specialist": specialist, "speaker": specialist, "text": response_text}, ensure_ascii=False),
+              "created_ts": max(now(), created + 1), "read_ts": None}
+    db_insert("community_messages", ai_row)
+    log_attempt("tech_specialist", email)
+    return jsonify(messages=[
+        {"id": user_row["id"], "speaker": "You", "text": message, "time": created * 1000},
+        {"id": ai_row["id"], "speaker": specialist, "text": response_text, "time": ai_row["created_ts"] * 1000},
+    ])
+
+
+@app.post("/community/tech-chat/specialist/clear")
+@need_user
+def tech_specialist_clear(email, b):
+    specialist = str(b.get("specialist") or "").strip()
+    if specialist not in TECH_COMMUNITY_MEMBERS:
+        return jsonify(error="Choose a valid AI specialist."), 400
+    address = _tech_specialist_address(specialist)
+    rows = db_select("community_messages", {
+        "or": f"(and(sender_email.eq.{email},recipient_email.eq.{address}),and(sender_email.eq.{address},recipient_email.eq.{email}))",
+        "select": "id,text", "limit": "200",
+    }) or []
+    deleted = 0
+    for row in rows:
+        try:
+            item = json.loads(row.get("text") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if item.get("specialist") == specialist:
+            db_delete("community_messages", {"id": row["id"]})
+            deleted += 1
+    return jsonify(ok=True, deleted=deleted)
+
+
 @app.post("/community/tech-chat/history")
 @need_user
 def tech_community_chat_history(email, b):
