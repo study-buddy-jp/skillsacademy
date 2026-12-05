@@ -21,7 +21,7 @@ from flask import Flask, jsonify, redirect, request, send_from_directory
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH'] = 20 * 1024 * 1024  # 20 MB — allow image uploads
+app.config['MAX_CONTENT_LENGTH'] = 20 * 1024 * 1024  # Base64-encoded community uploads up to 14 MB
 
 ALLOWED_ORIGINS = {
     'https://dgs1.vercel.app',
@@ -3051,8 +3051,8 @@ def community_media_upload(email, b):
         raw = base64.b64decode(encoded, validate=True)
     except Exception:
         return jsonify(error="The selected file could not be read."), 400
-    if not raw or len(raw) > 25 * 1024 * 1024:
-        return jsonify(error="Media must be smaller than 25 MB."), 413
+    if not raw or len(raw) > 14 * 1024 * 1024:
+        return jsonify(error="Media must be smaller than 14 MB."), 413
     ext, kind = allowed[mime]
     storage_path = f"{email.replace('@', '_at_')}/{uuid.uuid4().hex}.{ext}"
     headers = db_headers()
@@ -6424,7 +6424,7 @@ def _dgs_group_write(actor_email, payload):
         "id": uid(), "sender_email": actor_email,
         "recipient_email": DGS_GROUPS_SYSTEM_EMAIL,
         "text": json.dumps(payload, ensure_ascii=False),
-        "created_ts": now(), "read_ts": None,
+        "created_ts": payload.get("created_ts") or now(), "read_ts": None,
     }
     db_insert("community_messages", row)
     return row
@@ -6817,12 +6817,26 @@ def community_chat_groups_ai_reply(email, b):
     except Exception:
         app.logger.warning("Invalid AI reply for a DGS community group.")
         return jsonify(error="The AI specialists could not prepare a reply. Please try again."), 502
-    saved = []
+    # Store the developer's question as a normal group message so every member
+    # sees the context that prompted the AI response.
+    question_ts = now()
+    profile = _dgs_group_profile(email)
+    question_speaker = profile.get("display_name") or "DGS member"
+    question_row = _dgs_group_write(email, {
+        "kind": "group_message", "group_id": group_id,
+        "sender_email": email, "speaker": question_speaker,
+        "text": question, "created_ts": question_ts,
+    })
+    saved = [{
+        "id": question_row["id"], "speaker": question_speaker, "text": question,
+        "is_ai": False, "is_mine": True, "created_ts": question_row["created_ts"],
+    }]
     for speaker, text in replies:
+        ai_ts = max(now(), question_ts + 1)
         row = _dgs_group_write(TECH_COMMUNITY_SYSTEM_EMAIL, {
             "kind": "group_message", "group_id": group_id,
             "sender_email": TECH_COMMUNITY_SYSTEM_EMAIL, "speaker": speaker,
-            "text": text, "created_ts": now(),
+            "text": text, "created_ts": ai_ts,
         })
         saved.append({"id": row["id"], "speaker": speaker, "text": text, "is_ai": True, "is_mine": False, "created_ts": row["created_ts"]})
     return jsonify(messages=saved)
