@@ -3048,7 +3048,7 @@ def community_media_upload(email, b):
         "audio/ogg": ("ogg", "audio"), "audio/mpeg": ("mp3", "audio"),
     }
     if mime not in allowed:
-        return jsonify(error="Choose a JPG, PNG, WEBP photo or MP4, WEBM, MOV video."), 400
+        return jsonify(error="Choose a supported photo, video or audio file."), 400
     if not isinstance(encoded, str) or len(encoded) > 20 * 1024 * 1024:
         return jsonify(error="The selected media file is too large."), 413
     try:
@@ -6968,15 +6968,45 @@ def community_chat_report(email, b):
     username = (b.get("username") or "").strip().lstrip("@").lower()
     reason = (b.get("reason") or "").strip()[:500]
     report_type = (b.get("report_type") or "member").strip().lower()
+    group_id = (b.get("group_id") or "").strip()[:80]
+    message_id = (b.get("message_id") or "").strip()[:80]
     if report_type not in ("member", "group", "message") or not reason:
         return jsonify(error="Choose a report type and briefly explain the concern."), 400
     targets = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    if report_type == "member" and not targets:
+        return jsonify(error="Choose a valid member to report."), 400
+    if report_type == "group":
+        rows = _dgs_group_rows()
+        group = _dgs_group_map(rows).get(group_id)
+        if not group or group.get("status") != "active" or not _dgs_group_member(group_id, email, rows):
+            return jsonify(error="You must be a member of that group to report it."), 403
+    if report_type == "message":
+        if not message_id:
+            return jsonify(error="Choose the message you want to report."), 400
+        if group_id:
+            rows = _dgs_group_rows()
+            if not _dgs_group_member(group_id, email, rows):
+                return jsonify(error="You must be a group member to report its messages."), 403
+            found = any(row.get("id") == message_id and payload.get("kind") == "group_message" and payload.get("group_id") == group_id for row, payload in rows)
+            if not found:
+                return jsonify(error="That group message could not be found."), 404
+        else:
+            if not targets:
+                return jsonify(error="Choose the member conversation containing that message."), 400
+            peer = targets[0].get("email")
+            message_rows = db_select("community_messages", {
+                "id": f"eq.{message_id}",
+                "or": f"(and(sender_email.eq.{email},recipient_email.eq.{peer}),and(sender_email.eq.{peer},recipient_email.eq.{email}))",
+                "select": "id", "limit": "1",
+            }) or []
+            if not message_rows:
+                return jsonify(error="That message is not part of this conversation."), 404
     _dgs_group_write(email, {
         "kind": "report", "report_id": uuid.uuid4().hex,
         "reporter_email": email, "report_type": report_type,
         "target_email": targets[0]["email"] if targets else "",
-        "group_id": (b.get("group_id") or "")[:80],
-        "message_id": (b.get("message_id") or "")[:80],
+        "group_id": group_id,
+        "message_id": message_id,
         "reason": reason, "status": "open", "created_ts": now(),
     })
     return jsonify(ok=True)
