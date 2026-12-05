@@ -3195,7 +3195,7 @@ def send_community_push(recipient_email, title, message, call_id=None):
             "email": f"eq.{recipient_email}", "select": "id,endpoint,p256dh,auth"
         }) or []
         payload = json.dumps({"title": title[:100], "body": message[:200],
-                              "url": APP_URL or "https://skillsacademy.streamlit.app",
+                              "url": DGS_URL or "https://dgs1.vercel.app",
                               "call_id": call_id or ""})
         for sub in subscriptions:
             try:
@@ -7590,3 +7590,181 @@ def tech_community_chat(email, b):
             app.logger.exception("Could not persist an AI Tech Community reply.")
     log_attempt("tech_community", email)
     return jsonify(messages=replies, toolkits=toolkits_used)
+
+# ═══════════════════════════════════════════════════════════════════
+#  DGS GROUP VOICE / VIDEO CALLS (LiveKit; reuses the existing group stream)
+# ═══════════════════════════════════════════════════════════════════
+
+def _dgs_group_call_record(group_id):
+    row_id = uuid.uuid5(uuid.NAMESPACE_URL, f"dgs-group-call:{group_id}").hex
+    rows = db_select("community_messages", {
+        "id": f"eq.{row_id}",
+        "recipient_email": f"eq.{DGS_GROUPS_SYSTEM_EMAIL}",
+        "select": "id,sender_email,text,created_ts"
+    }) or []
+    if not rows:
+        return None, row_id
+    try:
+        payload = json.loads(rows[0].get("text") or "{}")
+    except (TypeError, ValueError):
+        return None, row_id
+    return (rows[0], payload), row_id
+
+
+def _dgs_group_call_save(group_id, caller_email, payload):
+    existing, row_id = _dgs_group_call_record(group_id)
+    record = {
+        "id": row_id,
+        "sender_email": caller_email,
+        "recipient_email": DGS_GROUPS_SYSTEM_EMAIL,
+        "text": json.dumps(payload, ensure_ascii=False),
+        "created_ts": int(payload.get("created_ts") or now()),
+        "read_ts": None
+    }
+    if existing:
+        db_update("community_messages", {"id": row_id}, {
+            "sender_email": caller_email,
+            "text": record["text"],
+            "created_ts": record["created_ts"]
+        })
+    else:
+        db_insert("community_messages", record)
+
+
+@app.post("/community/group-calls/start")
+@need_user
+def community_group_calls_start(email, b):
+    group_id = str(b.get("group_id") or "").strip()
+    call_type = str(b.get("call_type") or "").strip().lower()
+    if not group_id or call_type not in ("voice", "video"):
+        return jsonify(error="Choose a group and a voice or video call."), 400
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    membership = _dgs_group_member(group_id, email, rows)
+    if not group or group.get("status") != "active" or not membership:
+        return jsonify(error="You must be an active member of this group to start a call."), 403
+    existing, _ = _dgs_group_call_record(group_id)
+    if existing:
+        previous = json.loads(existing[0].get("text") or "{}")
+        if previous.get("status") in ("ringing", "accepted"):
+            return jsonify(error="This group already has an active call.", call=previous), 409
+    caller = _dgs_group_profile(email)
+    call_id = uid()
+    timestamp = now()
+    payload = {
+        "kind": "group_call",
+        "group_id": group_id,
+        "call_id": call_id,
+        "room_name": "dgs-group-" + uuid.uuid4().hex,
+        "caller_email": email,
+        "caller_name": caller.get("display_name") or caller.get("username") or "A group member",
+        "call_type": call_type,
+        "status": "ringing",
+        "created_ts": timestamp,
+        "updated_ts": timestamp
+    }
+    _dgs_group_call_save(group_id, email, payload)
+    members = _dgs_group_memberships(group_id, rows)
+    for member_email, member in members.items():
+        if member_email == email or member.get("status") != "active":
+            continue
+        _create_community_notification(
+            member_email, email, "group_call",
+            f"Incoming group {call_type} call in {group.get('name') or 'your DGS group'}.",
+            call_id=call_id
+        )
+        send_community_push(
+            member_email,
+            f"Incoming group {call_type} call",
+            f"{payload['caller_name']} started a call in {group.get('name') or 'your DGS group'}.",
+            call_id=call_id
+        )
+    return jsonify(ok=True, call=payload)
+
+
+@app.post("/community/group-calls/current")
+@need_user
+def community_group_calls_current(email, b):
+    group_id = str(b.get("group_id") or "").strip()
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    if not group or not _dgs_group_member(group_id, email, rows):
+        return jsonify(error="You are not a member of this group."), 403
+    record, _ = _dgs_group_call_record(group_id)
+    if not record:
+        return jsonify(call=None)
+    try:
+        call = json.loads(record[0].get("text") or "{}")
+    except (TypeError, ValueError):
+        return jsonify(call=None)
+    if call.get("status") == "ringing" and now() - int(call.get("created_ts") or 0) > 120:
+        call["status"] = "missed"
+        call["updated_ts"] = now()
+        _dgs_group_call_save(group_id, call.get("caller_email") or email, call)
+    if call.get("status") in ("ringing", "accepted"):
+        return jsonify(call=call)
+    if now() - int(call.get("updated_ts") or 0) <= 30:
+        return jsonify(call=call)
+    return jsonify(call=None)
+
+
+@app.post("/community/group-calls/join")
+@need_user
+def community_group_calls_join(email, b):
+    group_id = str(b.get("group_id") or "").strip()
+    call_id = str(b.get("call_id") or "").strip()
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    membership = _dgs_group_member(group_id, email, rows)
+    if not group or not membership:
+        return jsonify(error="You are not a member of this group."), 403
+    record, _ = _dgs_group_call_record(group_id)
+    if not record:
+        return jsonify(error="There is no active group call."), 404
+    call = json.loads(record[0].get("text") or "{}")
+    if call.get("call_id") != call_id or call.get("status") not in ("ringing", "accepted"):
+        return jsonify(error="This group call is no longer available."), 404
+    if not LIVEKIT_URL or not LIVEKIT_API_KEY or not LIVEKIT_API_SECRET:
+        return jsonify(error="Group calling is not configured on the DGS server yet."), 503
+    try:
+        from livekit import api as livekit_api
+        profile = _dgs_group_profile(email)
+        access = livekit_api.AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+        access = access.with_identity(email).with_name(profile.get("display_name") or profile.get("username") or "DGS member")
+        access = access.with_grants(livekit_api.VideoGrants(
+            room_join=True, room=call["room_name"], can_publish=True, can_subscribe=True
+        ))
+        token = access.to_jwt()
+    except Exception:
+        app.logger.exception("Could not create a LiveKit token for a DGS group call.")
+        return jsonify(error="Could not prepare the group call. Please try again."), 503
+    if call.get("status") == "ringing":
+        call["status"] = "accepted"
+        call["updated_ts"] = now()
+        _dgs_group_call_save(group_id, call.get("caller_email") or email, call)
+    return jsonify(ok=True, url=LIVEKIT_URL, token=token, call=call)
+
+
+@app.post("/community/group-calls/end")
+@need_user
+def community_group_calls_end(email, b):
+    group_id = str(b.get("group_id") or "").strip()
+    call_id = str(b.get("call_id") or "").strip()
+    rows = _dgs_group_rows()
+    group = _dgs_group_map(rows).get(group_id)
+    membership = _dgs_group_member(group_id, email, rows)
+    if not group or not membership:
+        return jsonify(error="You are not a member of this group."), 403
+    record, _ = _dgs_group_call_record(group_id)
+    if not record:
+        return jsonify(ok=True, status="ended")
+    call = json.loads(record[0].get("text") or "{}")
+    if call.get("call_id") != call_id:
+        return jsonify(error="Group call not found."), 404
+    if email != call.get("caller_email") and membership.get("role") not in ("owner", "moderator"):
+        return jsonify(error="Only the caller or a group moderator can end this call for everyone."), 403
+    call["status"] = "ended"
+    call["updated_ts"] = now()
+    _dgs_group_call_save(group_id, call.get("caller_email") or email, call)
+    return jsonify(ok=True, status="ended")
+
