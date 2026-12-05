@@ -3615,6 +3615,10 @@ def community_messages_send(email, b):
         "text": message, "created_ts": now(), "read_ts": None
     }
     db_insert("community_messages", row)
+    sender_profile = _dgs_group_profile(email)
+    sender_name = sender_profile.get("display_name") or "A DGS member"
+    _create_community_notification(peer, email, "message", f"New message from {sender_name}.")
+    send_community_push(peer, "New DGS message", f"{sender_name} sent you a message.")
     return jsonify(ok=True, message=row)
 
 
@@ -3663,6 +3667,8 @@ def community_calls_start(email, b):
     if not target or target[0]["email"] == email:
         return jsonify(error="Choose a valid community member."), 400
     peer = target[0]
+    if _dgs_chat_is_blocked(email, peer["email"]):
+        return jsonify(error="This member cannot receive your call."), 403
     if peer.get("is_private"):
         # A private profile can only be called by an existing follower.
         follows = db_select("community_user_follows", {
@@ -6721,6 +6727,10 @@ def community_chat_groups_send(email, b):
         "text": message, "speaker": profile["display_name"],
         "reply_to": reply_to, "created_ts": now(),
     })
+    for member_email, membership in _dgs_group_memberships(group_id, rows).items():
+        if member_email != email and membership.get("status") == "active":
+            _create_community_notification(member_email, email, "group_message", f"New message in {group.get('name') or 'your group'}.")
+            send_community_push(member_email, group.get("name") or "DGS group", f"{profile['display_name']} sent a group message.")
     return jsonify(ok=True, message_id=row["id"])
 
 
