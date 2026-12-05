@@ -3044,9 +3044,13 @@ def community_media_upload(email, b):
         "image/jpeg": ("jpg", "image"), "image/png": ("png", "image"),
         "image/webp": ("webp", "image"), "video/mp4": ("mp4", "video"),
         "video/webm": ("webm", "video"), "video/quicktime": ("mov", "video"),
+        "audio/webm": ("webm", "audio"), "audio/mp4": ("m4a", "audio"),
+        "audio/ogg": ("ogg", "audio"), "audio/mpeg": ("mp3", "audio"),
     }
     if mime not in allowed:
-        return jsonify(error="Choose a JPG, PNG, WEBP photo or MP4, WEBM, MOV video."), 400
+        return jsonify(error="Choose a supported photo, video or audio file."), 400
+    if not isinstance(encoded, str) or len(encoded) > 20 * 1024 * 1024:
+        return jsonify(error="The selected media file is too large."), 413
     try:
         raw = base64.b64decode(encoded, validate=True)
     except Exception:
@@ -3058,16 +3062,17 @@ def community_media_upload(email, b):
     headers = db_headers()
     headers.update({"Content-Type": mime, "x-upsert": "false"})
     try:
+        _dgs_ensure_private_media_bucket()
         response = requests.post(
-            f"{SUPABASE_URL}/storage/v1/object/community-media/{storage_path}",
+            f"{SUPABASE_URL}/storage/v1/object/{COMMUNITY_PRIVATE_MEDIA_BUCKET}/{storage_path}",
             headers=headers, data=raw, timeout=60
         )
         response.raise_for_status()
+        signed_url = _dgs_signed_media_url(storage_path)
     except requests.RequestException:
-        app.logger.exception("Community media upload failed")
-        return jsonify(error="Media upload failed. Confirm the community-media bucket exists and the server key can upload."), 502
-    public_url = f"{SUPABASE_URL}/storage/v1/object/public/community-media/{storage_path}"
-    return jsonify(ok=True, url=public_url, media_type=kind, mime_type=mime)
+        app.logger.exception("Private community media upload failed")
+        return jsonify(error="Private media upload failed. Please try again shortly."), 502
+    return jsonify(ok=True, url=signed_url, media_path=storage_path, media_type=kind, mime_type=mime)
 
 
 @app.post("/community/post")
@@ -3514,11 +3519,18 @@ def community_inbox(email, b):
         "select": "id,sender_email,recipient_email,text,created_ts,read_ts",
         "order": "created_ts.desc", "limit": "200"
     }) or []
+    block_rows = _dgs_group_rows()
     peers = {}
     for row in rows:
         peer = row["recipient_email"] if row["sender_email"] == email else row["sender_email"]
-        if peer in ("tech-community@ai.dgs.internal", DGS_GROUPS_SYSTEM_EMAIL):
+        if peer == DGS_GROUPS_SYSTEM_EMAIL or peer.endswith("@dgs.internal") or _dgs_chat_is_blocked(email, peer, block_rows):
             continue
+        try:
+            ephemeral = json.loads(row.get("text") or "{}")
+            if isinstance(ephemeral, dict) and ephemeral.get("dgs_ephemeral"):
+                continue
+        except (TypeError, ValueError):
+            pass
         if peer not in peers:
             peers[peer] = {
                 "email": peer, "last_message": row["text"], "created_ts": row["created_ts"],
@@ -3541,10 +3553,12 @@ def community_inbox(email, b):
 @need_user
 def community_messages_list(email, b):
     username = (b.get("peer_username") or "").strip().lstrip("@").lower()
-    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,is_private"}) if username else []
     peer = target[0]["email"] if target else ""
     if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
+    if not _dgs_can_contact_private_profile(email, target[0]):
+        return jsonify(error="This member's private profile only accepts messages from followers."), 403
     if _dgs_chat_is_blocked(email, peer):
         return jsonify(error="This conversation is unavailable because one member has blocked the other."), 403
     rows = db_select("community_messages", {
@@ -3562,8 +3576,17 @@ def community_messages_list(email, b):
         media_url, media_type = "", ""
         try:
             attachment = json.loads(message_text)
+            if isinstance(attachment, dict) and attachment.get("dgs_ephemeral"):
+                continue
             if isinstance(attachment, dict) and attachment.get("dgs_attachment") is True:
+                media_path = attachment.get("media_path") or ""
                 media_url = attachment.get("media_url") or ""
+                if media_path:
+                    try:
+                        media_url = _dgs_signed_media_url(media_path)
+                    except requests.RequestException:
+                        app.logger.warning("Could not create a signed URL for a private DM attachment.")
+                        media_url = ""
                 media_type = attachment.get("media_type") or ""
                 message_text = attachment.get("text") or ""
         except (TypeError, ValueError):
@@ -3616,20 +3639,28 @@ def community_messages_list(email, b):
 @need_user
 def community_messages_send(email, b):
     username = (b.get("peer_username") or "").strip().lstrip("@").lower()
-    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,is_private"}) if username else []
     peer = target[0]["email"] if target else ""
     message = (b.get("text") or "").strip()
     media_url = (b.get("media_url") or "").strip()
+    media_path = (b.get("media_path") or "").strip()
     media_type = (b.get("media_type") or "").strip().lower()
     if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
+    if not _dgs_can_contact_private_profile(email, target[0]):
+        return jsonify(error="This member's private profile only accepts messages from followers."), 403
     if _dgs_chat_is_blocked(email, peer):
         return jsonify(error="This member cannot receive your message."), 403
-    if (not message and not media_url) or len(message) > 4000:
-        return jsonify(error="Write a message or attach a photo/video."), 400
-    if media_url:
+    if (not message and not media_url and not media_path) or len(message) > 4000:
+        return jsonify(error="Write a message or attach a photo, video or voice note."), 400
+    if media_path:
+        owner_prefix = email.replace("@", "_at_") + "/"
+        if not media_path.startswith(owner_prefix) or ".." in media_path.split("/") or media_type not in ("image", "video", "audio"):
+            return jsonify(error="Invalid private community attachment."), 400
+        stored_text = json.dumps({"dgs_attachment": True, "text": message, "media_path": media_path, "media_type": media_type}, ensure_ascii=False)
+    elif media_url:
         public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
-        if not media_url.startswith(public_prefix) or media_type not in ("image", "video"):
+        if not media_url.startswith(public_prefix) or media_type not in ("image", "video", "audio"):
             return jsonify(error="Invalid community attachment."), 400
         stored_text = json.dumps({"dgs_attachment": True, "text": message, "media_url": media_url, "media_type": media_type}, ensure_ascii=False)
     else:
@@ -6499,6 +6530,75 @@ def _dgs_chat_is_blocked(first_email, second_email, rows=None):
     return False
 
 
+COMMUNITY_PRIVATE_MEDIA_BUCKET = "community-private-media"
+_DGS_MEDIA_SIGNED_CACHE = {}
+
+
+def _dgs_ensure_private_media_bucket():
+    base = f"{SUPABASE_URL.rstrip('/')}/storage/v1"
+    headers = db_headers()
+    check = requests.get(f"{base}/bucket/{COMMUNITY_PRIVATE_MEDIA_BUCKET}", headers=headers, timeout=20)
+    if check.status_code == 404:
+        created = requests.post(f"{base}/bucket", headers=headers, json={
+            "id": COMMUNITY_PRIVATE_MEDIA_BUCKET,
+            "name": COMMUNITY_PRIVATE_MEDIA_BUCKET,
+            "public": False,
+            "file_size_limit": 14 * 1024 * 1024,
+        }, timeout=20)
+        if created.status_code not in (200, 201, 409):
+            created.raise_for_status()
+        if created.status_code == 409:
+            updated = requests.put(f"{base}/bucket/{COMMUNITY_PRIVATE_MEDIA_BUCKET}",
+                                   headers=headers, json={"public": False}, timeout=20)
+            updated.raise_for_status()
+    elif check.ok:
+        details = check.json() if check.content else {}
+        if details.get("public"):
+            updated = requests.put(f"{base}/bucket/{COMMUNITY_PRIVATE_MEDIA_BUCKET}",
+                                   headers=headers, json={"public": False}, timeout=20)
+            updated.raise_for_status()
+    else:
+        check.raise_for_status()
+
+
+def _dgs_signed_media_url(storage_path):
+    path = str(storage_path or "").strip().lstrip("/")
+    if not path or ".." in path.split("/"):
+        return ""
+    cached = _DGS_MEDIA_SIGNED_CACHE.get(path)
+    if cached and cached[1] > now() + 60:
+        return cached[0]
+    response = requests.post(
+        f"{SUPABASE_URL.rstrip('/')}/storage/v1/object/sign/{COMMUNITY_PRIVATE_MEDIA_BUCKET}/{path}",
+        headers=db_headers(), json={"expiresIn": 3600}, timeout=20,
+    )
+    response.raise_for_status()
+    signed = (response.json() or {}).get("signedURL") or (response.json() or {}).get("signedUrl") or ""
+    base = SUPABASE_URL.rstrip("/")
+    if signed.startswith("http://") or signed.startswith("https://"):
+        url = signed
+    elif signed.startswith("/storage/v1/"):
+        url = f"{base}{signed}"
+    elif signed.startswith("/"):
+        url = f"{base}/storage/v1{signed}"
+    else:
+        url = f"{base}/storage/v1/{signed}" if signed else ""
+    if url:
+        _DGS_MEDIA_SIGNED_CACHE[path] = (url, now() + 3300)
+    return url
+
+
+def _dgs_can_contact_private_profile(requester_email, target_profile):
+    if not target_profile or not target_profile.get("is_private"):
+        return True
+    follows = db_select("community_user_follows", {
+        "follower_email": f"eq.{requester_email}",
+        "following_email": f"eq.{target_profile.get('email')}",
+        "select": "follower_email", "limit": "1",
+    }) or []
+    return bool(follows)
+
+
 @app.post("/community/chat/bootstrap")
 @need_user
 def community_chat_bootstrap(email, b):
@@ -6546,10 +6646,11 @@ def community_chat_directory(email, b):
         pattern = f"*{safe_query}*"
         params["or"] = f"(username.ilike.{pattern},display_name.ilike.{pattern})"
     rows = db_select("community_profiles", params) or []
+    block_rows = _dgs_group_rows()
     members = []
     for profile in rows:
         member_email = profile.get("email")
-        if not member_email or member_email == email:
+        if not member_email or member_email == email or _dgs_chat_is_blocked(email, member_email, block_rows):
             continue
         members.append({
             "username": profile.get("username") or "",
@@ -6722,6 +6823,14 @@ def community_chat_groups_messages(email, b):
             continue
         speaker_email = payload.get("sender_email") or row.get("sender_email")
         profile = _dgs_group_profile(speaker_email) if speaker_email != TECH_COMMUNITY_SYSTEM_EMAIL else {}
+        media_url = payload.get("media_url") or ""
+        media_path = payload.get("media_path") or ""
+        if media_path:
+            try:
+                media_url = _dgs_signed_media_url(media_path)
+            except requests.RequestException:
+                app.logger.warning("Could not create a signed URL for a private group attachment.")
+                media_url = ""
         messages.append({
             "id": row.get("id"), "text": payload.get("text") or "",
             "speaker": payload.get("speaker") or profile.get("display_name") or "DGS member",
@@ -6729,7 +6838,7 @@ def community_chat_groups_messages(email, b):
             "is_mine": speaker_email == email, "is_ai": speaker_email == TECH_COMMUNITY_SYSTEM_EMAIL,
             "created_ts": row.get("created_ts") or payload.get("created_ts") or 0,
             "reply_to": payload.get("reply_to"),
-            "media_url": payload.get("media_url") or "",
+            "media_url": media_url,
             "media_type": payload.get("media_type") or "",
         })
     messages.sort(key=lambda item: (int(item.get("created_ts") or 0), item.get("id") or ""))
@@ -6742,12 +6851,17 @@ def community_chat_groups_send(email, b):
     group_id = (b.get("group_id") or "").strip()
     message = (b.get("text") or "").strip()
     media_url = (b.get("media_url") or "").strip()
+    media_path = (b.get("media_path") or "").strip()
     media_type = (b.get("media_type") or "").strip().lower()
-    if (not message and not media_url) or len(message) > 4000:
+    if (not message and not media_url and not media_path) or len(message) > 4000:
         return jsonify(error="Write a message or attach a photo/video."), 400
-    if media_url:
+    if media_path:
+        owner_prefix = email.replace("@", "_at_") + "/"
+        if not media_path.startswith(owner_prefix) or ".." in media_path.split("/") or media_type not in ("image", "video", "audio"):
+            return jsonify(error="Invalid private community attachment."), 400
+    elif media_url:
         public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
-        if not media_url.startswith(public_prefix) or media_type not in ("image", "video"):
+        if not media_url.startswith(public_prefix) or media_type not in ("image", "video", "audio"):
             return jsonify(error="Invalid community attachment."), 400
     rows = _dgs_group_rows()
     group = _dgs_group_map(rows).get(group_id)
@@ -6758,7 +6872,7 @@ def community_chat_groups_send(email, b):
     row = _dgs_group_write(email, {
         "kind": "group_message", "group_id": group_id, "sender_email": email,
         "text": message, "speaker": profile["display_name"],
-        "media_url": media_url, "media_type": media_type,
+        "media_url": media_url, "media_path": media_path, "media_type": media_type,
         "reply_to": reply_to, "created_ts": now(),
     })
     for member_email, membership in _dgs_group_memberships(group_id, rows).items():
@@ -6883,6 +6997,8 @@ def community_chat_groups_manage(email, b):
     if action in ("remove", "promote"):
         if actor.get("role") not in ("owner", "moderator"):
             return jsonify(error="Only group owners and moderators can manage members."), 403
+        if action == "promote" and actor.get("role") != "owner":
+            return jsonify(error="Only the group owner can appoint moderators."), 403
         targets = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
         if not targets:
             return jsonify(error="Member not found."), 404
@@ -6939,15 +7055,45 @@ def community_chat_report(email, b):
     username = (b.get("username") or "").strip().lstrip("@").lower()
     reason = (b.get("reason") or "").strip()[:500]
     report_type = (b.get("report_type") or "member").strip().lower()
+    group_id = (b.get("group_id") or "").strip()[:80]
+    message_id = (b.get("message_id") or "").strip()[:80]
     if report_type not in ("member", "group", "message") or not reason:
         return jsonify(error="Choose a report type and briefly explain the concern."), 400
     targets = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
+    if report_type == "member" and not targets:
+        return jsonify(error="Choose a valid member to report."), 400
+    if report_type == "group":
+        rows = _dgs_group_rows()
+        group = _dgs_group_map(rows).get(group_id)
+        if not group or group.get("status") != "active" or not _dgs_group_member(group_id, email, rows):
+            return jsonify(error="You must be a member of that group to report it."), 403
+    if report_type == "message":
+        if not message_id:
+            return jsonify(error="Choose the message you want to report."), 400
+        if group_id:
+            rows = _dgs_group_rows()
+            if not _dgs_group_member(group_id, email, rows):
+                return jsonify(error="You must be a group member to report its messages."), 403
+            found = any(row.get("id") == message_id and payload.get("kind") == "group_message" and payload.get("group_id") == group_id for row, payload in rows)
+            if not found:
+                return jsonify(error="That group message could not be found."), 404
+        else:
+            if not targets:
+                return jsonify(error="Choose the member conversation containing that message."), 400
+            peer = targets[0].get("email")
+            message_rows = db_select("community_messages", {
+                "id": f"eq.{message_id}",
+                "or": f"(and(sender_email.eq.{email},recipient_email.eq.{peer}),and(sender_email.eq.{peer},recipient_email.eq.{email}))",
+                "select": "id", "limit": "1",
+            }) or []
+            if not message_rows:
+                return jsonify(error="That message is not part of this conversation."), 404
     _dgs_group_write(email, {
         "kind": "report", "report_id": uuid.uuid4().hex,
         "reporter_email": email, "report_type": report_type,
         "target_email": targets[0]["email"] if targets else "",
-        "group_id": (b.get("group_id") or "")[:80],
-        "message_id": (b.get("message_id") or "")[:80],
+        "group_id": group_id,
+        "message_id": message_id,
         "reason": reason, "status": "open", "created_ts": now(),
     })
     return jsonify(ok=True)
@@ -6984,6 +7130,63 @@ def community_chat_reports_resolve(email, b):
     return jsonify(error="Report not found."), 404
 
 
+@app.post("/community/chat/typing")
+@need_user
+def community_chat_typing(email, b):
+    """Keep typing state short-lived in existing storage; no database migration."""
+    group_id = (b.get("group_id") or "").strip()
+    is_typing = bool(b.get("is_typing"))
+    if group_id:
+        rows = _dgs_group_rows()
+        group = _dgs_group_map(rows).get(group_id)
+        if not group or group.get("status") != "active" or not _dgs_group_member(group_id, email, rows):
+            return jsonify(error="You are not a member of this group."), 403
+        if "is_typing" in b:
+            row_id = uuid.uuid5(uuid.NAMESPACE_URL, f"dgs-group-typing:{group_id}:{email}").hex
+            existing = db_select("community_messages", {"id": f"eq.{row_id}", "select": "id"}) or []
+            payload = {"kind": "group_typing", "group_id": group_id, "member_email": email,
+                       "is_typing": is_typing, "created_ts": now()}
+            if existing:
+                db_update("community_messages", {"id": row_id}, {"text": json.dumps(payload), "created_ts": payload["created_ts"]})
+            else:
+                db_insert("community_messages", {"id": row_id, "sender_email": email,
+                    "recipient_email": DGS_GROUPS_SYSTEM_EMAIL, "text": json.dumps(payload),
+                    "created_ts": payload["created_ts"], "read_ts": None})
+        active = []
+        for row, item in rows:
+            if item.get("kind") == "group_typing" and item.get("group_id") == group_id and item.get("member_email") != email and item.get("is_typing") and now() - int(item.get("created_ts") or 0) <= 8 and _dgs_group_member(group_id, item.get("member_email"), rows):
+                profile = _dgs_group_profile(item.get("member_email"))
+                active.append(profile.get("display_name") or "A member")
+        return jsonify(ok=True, typing=active[:3])
+    username = (b.get("peer_username") or "").strip().lstrip("@").lower()
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,is_private"}) if username else []
+    peer = target[0].get("email") if target else ""
+    if not peer or peer == email:
+        return jsonify(error="Choose a valid community member."), 400
+    if _dgs_chat_is_blocked(email, peer) or not _dgs_can_contact_private_profile(email, target[0]):
+        return jsonify(error="This conversation is unavailable."), 403
+    if "is_typing" in b:
+        row_id = uuid.uuid5(uuid.NAMESPACE_URL, f"dgs-dm-typing:{email}:{peer}").hex
+        existing = db_select("community_messages", {"id": f"eq.{row_id}", "select": "id"}) or []
+        payload = {"dgs_ephemeral": "typing", "is_typing": is_typing, "created_ts": now()}
+        if existing:
+            db_update("community_messages", {"id": row_id}, {"text": json.dumps(payload), "created_ts": payload["created_ts"]})
+        else:
+            db_insert("community_messages", {"id": row_id, "sender_email": email, "recipient_email": peer,
+                "text": json.dumps(payload), "created_ts": payload["created_ts"], "read_ts": None})
+        return jsonify(ok=True)
+    incoming_id = uuid.uuid5(uuid.NAMESPACE_URL, f"dgs-dm-typing:{peer}:{email}").hex
+    incoming = db_select("community_messages", {"id": f"eq.{incoming_id}", "select": "text,created_ts"}) or []
+    typing = False
+    if incoming:
+        try:
+            state = json.loads(incoming[0].get("text") or "{}")
+            typing = bool(state.get("is_typing")) and now() - int(incoming[0].get("created_ts") or 0) <= 8
+        except (TypeError, ValueError):
+            pass
+    return jsonify(typing=typing)
+
+
 def _tech_community_store_message(email, speaker, message):
     """Persist one AI-only group-chat message using the existing private-message table."""
     row = {
@@ -6995,6 +7198,122 @@ def _tech_community_store_message(email, speaker, message):
         "read_ts": None,
     }
     db_insert("community_messages", row)
+
+
+def _tech_specialist_address(specialist):
+    slug = re.sub(r"[^a-z0-9]+", "-", specialist.lower()).strip("-")
+    return f"specialist-{slug}@dgs.internal"
+
+
+@app.post("/community/tech-chat/specialist/history")
+@need_user
+def tech_specialist_history(email, b):
+    specialist = str(b.get("specialist") or "").strip()
+    if specialist not in TECH_COMMUNITY_MEMBERS:
+        return jsonify(error="Choose a valid AI specialist."), 400
+    address = _tech_specialist_address(specialist)
+    rows = db_select("community_messages", {
+        "or": f"(and(sender_email.eq.{email},recipient_email.eq.{address}),and(sender_email.eq.{address},recipient_email.eq.{email}))",
+        "select": "id,sender_email,recipient_email,text,created_ts",
+        "order": "created_ts.asc", "limit": "120",
+    }) or []
+    messages = []
+    for row in rows:
+        try:
+            item = json.loads(row.get("text") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if item.get("specialist") != specialist:
+            continue
+        speaker = item.get("speaker")
+        if speaker not in ("You", specialist):
+            continue
+        messages.append({"id": row.get("id"), "speaker": speaker,
+                         "text": str(item.get("text") or "")[:1800],
+                         "time": int(row.get("created_ts") or 0) * 1000})
+    return jsonify(messages=messages[-120:])
+
+
+@app.post("/community/tech-chat/specialist/send")
+@need_user
+def tech_specialist_send(email, b):
+    specialist = str(b.get("specialist") or "").strip()
+    message = str(b.get("message") or "").strip()[:1800]
+    if specialist not in TECH_COMMUNITY_MEMBERS:
+        return jsonify(error="Choose a valid AI specialist."), 400
+    if not message:
+        return jsonify(error="Write a message first."), 400
+    if count_attempts("tech_specialist", email, 60) >= 12:
+        return jsonify(error="Please wait a moment before sending another message."), 429
+    address = _tech_specialist_address(specialist)
+    created = now()
+    user_row = {"id": uid(), "sender_email": email, "recipient_email": address,
+                "text": json.dumps({"specialist": specialist, "speaker": "You", "text": message}, ensure_ascii=False),
+                "created_ts": created, "read_ts": None}
+    db_insert("community_messages", user_row)
+    recent_rows = db_select("community_messages", {
+        "or": f"(and(sender_email.eq.{email},recipient_email.eq.{address}),and(sender_email.eq.{address},recipient_email.eq.{email}))",
+        "select": "sender_email,text,created_ts", "order": "created_ts.desc", "limit": "12",
+    }) or []
+    recent = []
+    for row in reversed(recent_rows):
+        try:
+            item = json.loads(row.get("text") or "{}")
+            if item.get("specialist") == specialist and item.get("speaker") in ("You", specialist):
+                recent.append(f"{item['speaker']}: {str(item.get('text') or '')[:900]}")
+        except (TypeError, ValueError):
+            continue
+    role = TECH_COMMUNITY_MEMBERS[specialist]
+    personality = TECH_COMMUNITY_PERSONALITIES.get(specialist, "Helpful, clear and practical.")
+    prompt = (
+        f"You are {specialist}, a DGS AI technology specialist. Role: {role}. Personality: {personality}\\n"
+        "This is a private one-to-one conversation with one signed-in DGS member. You are the only AI speaker. "
+        "Answer in the language used by the member. Be concise by default, but explain fully when asked or when the task needs it. "
+        "Be respectful, age-appropriate, accurate, and never claim to have executed actions you did not perform.\\n"
+        "Recent private conversation:\\n" + "\\n".join(recent) + "\\n"
+        "Latest message:\\n" + message
+    )
+    generated = gemini(prompt) if GEMINI_API_KEY else None
+    if not generated and GROQ_API_KEY:
+        generated = groq_chat(prompt)
+    response_text = str(generated or "").strip()
+    if not response_text:
+        return jsonify(error="This AI specialist is temporarily unavailable. Your message was saved; please retry shortly."), 503
+    if response_text.startswith(chr(96) * 3):
+        response_text = "\\n".join(response_text.splitlines()[1:-1]).strip()
+    response_text = response_text[:1800]
+    ai_row = {"id": uid(), "sender_email": address, "recipient_email": email,
+              "text": json.dumps({"specialist": specialist, "speaker": specialist, "text": response_text}, ensure_ascii=False),
+              "created_ts": max(now(), created + 1), "read_ts": None}
+    db_insert("community_messages", ai_row)
+    log_attempt("tech_specialist", email)
+    return jsonify(messages=[
+        {"id": user_row["id"], "speaker": "You", "text": message, "time": created * 1000},
+        {"id": ai_row["id"], "speaker": specialist, "text": response_text, "time": ai_row["created_ts"] * 1000},
+    ])
+
+
+@app.post("/community/tech-chat/specialist/clear")
+@need_user
+def tech_specialist_clear(email, b):
+    specialist = str(b.get("specialist") or "").strip()
+    if specialist not in TECH_COMMUNITY_MEMBERS:
+        return jsonify(error="Choose a valid AI specialist."), 400
+    address = _tech_specialist_address(specialist)
+    rows = db_select("community_messages", {
+        "or": f"(and(sender_email.eq.{email},recipient_email.eq.{address}),and(sender_email.eq.{address},recipient_email.eq.{email}))",
+        "select": "id,text", "limit": "200",
+    }) or []
+    deleted = 0
+    for row in rows:
+        try:
+            item = json.loads(row.get("text") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if item.get("specialist") == specialist:
+            db_delete("community_messages", {"id": row["id"]})
+            deleted += 1
+    return jsonify(ok=True, deleted=deleted)
 
 
 @app.post("/community/tech-chat/history")
