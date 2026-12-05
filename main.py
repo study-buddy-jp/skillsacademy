@@ -3556,8 +3556,23 @@ def community_messages_list(email, b):
     for row in unread:
         db_update("community_messages", {"id": row["id"]}, {"read_ts": now()})
         row["read_ts"] = now()
-    safe_messages = [{"id": row["id"], "text": row["text"], "created_ts": row["created_ts"],
-                      "is_mine": row["sender_email"] == email, "kind": "text"} for row in rows]
+    safe_messages = []
+    for row in rows:
+        message_text = row.get("text") or ""
+        media_url, media_type = "", ""
+        try:
+            attachment = json.loads(message_text)
+            if isinstance(attachment, dict) and attachment.get("dgs_attachment") is True:
+                media_url = attachment.get("media_url") or ""
+                media_type = attachment.get("media_type") or ""
+                message_text = attachment.get("text") or ""
+        except (TypeError, ValueError):
+            pass
+        safe_messages.append({
+            "id": row["id"], "text": message_text, "media_url": media_url,
+            "media_type": media_type, "created_ts": row["created_ts"],
+            "is_mine": row["sender_email"] == email, "kind": "text",
+        })
 
     # Calls are rendered in the same chronological stream as chat messages.
     # Expired ringing calls are finalized here too, so both participants see
@@ -3604,15 +3619,24 @@ def community_messages_send(email, b):
     target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
     peer = target[0]["email"] if target else ""
     message = (b.get("text") or "").strip()
+    media_url = (b.get("media_url") or "").strip()
+    media_type = (b.get("media_type") or "").strip().lower()
     if not peer or peer == email:
         return jsonify(error="Choose a valid community member."), 400
     if _dgs_chat_is_blocked(email, peer):
         return jsonify(error="This member cannot receive your message."), 403
-    if not message or len(message) > 4000:
-        return jsonify(error="Message must be 1–4,000 characters."), 400
+    if (not message and not media_url) or len(message) > 4000:
+        return jsonify(error="Write a message or attach a photo/video."), 400
+    if media_url:
+        public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
+        if not media_url.startswith(public_prefix) or media_type not in ("image", "video"):
+            return jsonify(error="Invalid community attachment."), 400
+        stored_text = json.dumps({"dgs_attachment": True, "text": message, "media_url": media_url, "media_type": media_type}, ensure_ascii=False)
+    else:
+        stored_text = message
     row = {
         "id": uid(), "sender_email": email, "recipient_email": peer,
-        "text": message, "created_ts": now(), "read_ts": None
+        "text": stored_text, "created_ts": now(), "read_ts": None
     }
     db_insert("community_messages", row)
     sender_profile = _dgs_group_profile(email)
@@ -6704,6 +6728,8 @@ def community_chat_groups_messages(email, b):
             "is_mine": speaker_email == email, "is_ai": speaker_email == TECH_COMMUNITY_SYSTEM_EMAIL,
             "created_ts": row.get("created_ts") or payload.get("created_ts") or 0,
             "reply_to": payload.get("reply_to"),
+            "media_url": payload.get("media_url") or "",
+            "media_type": payload.get("media_type") or "",
         })
     messages.sort(key=lambda item: (int(item.get("created_ts") or 0), item.get("id") or ""))
     return jsonify(messages=messages[-200:])
@@ -6714,8 +6740,14 @@ def community_chat_groups_messages(email, b):
 def community_chat_groups_send(email, b):
     group_id = (b.get("group_id") or "").strip()
     message = (b.get("text") or "").strip()
-    if not message or len(message) > 4000:
-        return jsonify(error="Message must be 1–4,000 characters."), 400
+    media_url = (b.get("media_url") or "").strip()
+    media_type = (b.get("media_type") or "").strip().lower()
+    if (not message and not media_url) or len(message) > 4000:
+        return jsonify(error="Write a message or attach a photo/video."), 400
+    if media_url:
+        public_prefix = f"{SUPABASE_URL}/storage/v1/object/public/community-media/"
+        if not media_url.startswith(public_prefix) or media_type not in ("image", "video"):
+            return jsonify(error="Invalid community attachment."), 400
     rows = _dgs_group_rows()
     group = _dgs_group_map(rows).get(group_id)
     if not group or group.get("status") != "active" or not _dgs_group_member(group_id, email, rows):
@@ -6725,6 +6757,7 @@ def community_chat_groups_send(email, b):
     row = _dgs_group_write(email, {
         "kind": "group_message", "group_id": group_id, "sender_email": email,
         "text": message, "speaker": profile["display_name"],
+        "media_url": media_url, "media_type": media_type,
         "reply_to": reply_to, "created_ts": now(),
     })
     for member_email, membership in _dgs_group_memberships(group_id, rows).items():
