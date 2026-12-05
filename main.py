@@ -6402,7 +6402,7 @@ def _dgs_group_write(actor_email, payload):
 def _dgs_group_map(rows=None):
     result = {}
     for row, payload in (rows if rows is not None else _dgs_group_rows()):
-        if payload.get("kind") == "group" and payload.get("group_id"):
+        if payload.get("kind") == "group" and payload.get("group_id") and payload["group_id"] not in result:
             result[payload["group_id"]] = payload
     return result
 
@@ -6412,7 +6412,7 @@ def _dgs_group_memberships(group_id, rows=None):
     for row, payload in (rows if rows is not None else _dgs_group_rows()):
         if payload.get("kind") == "membership" and payload.get("group_id") == group_id:
             member_email = payload.get("member_email") or row.get("sender_email")
-            if member_email:
+            if member_email and member_email not in members:
                 members[member_email] = payload
     return members
 
@@ -6425,8 +6425,9 @@ def _dgs_group_member(group_id, email, rows=None):
 def _dgs_group_memberships_for_user(email, rows=None):
     result = {}
     for row, payload in (rows if rows is not None else _dgs_group_rows()):
-        if payload.get("kind") == "membership" and payload.get("member_email") == email and payload.get("status") == "active":
-            result[payload.get("group_id")] = payload
+        if payload.get("kind") == "membership" and payload.get("member_email") == email and payload.get("group_id") not in result:
+            if payload.get("status") == "active":
+                result[payload.get("group_id")] = payload
     return result
 
 
@@ -6458,12 +6459,12 @@ def _dgs_group_public(group, viewer, rows=None):
 
 
 def _dgs_chat_is_blocked(first_email, second_email, rows=None):
+    pair = {first_email, second_email}
     for row, payload in (rows if rows is not None else _dgs_group_rows()):
-        if payload.get("kind") == "block" and payload.get("status") == "active":
-            if (payload.get("blocker_email") == first_email and payload.get("blocked_email") == second_email) or (
-                payload.get("blocker_email") == second_email and payload.get("blocked_email") == first_email
-            ):
-                return True
+        if payload.get("kind") != "block":
+            continue
+        if {payload.get("blocker_email"), payload.get("blocked_email")} == pair:
+            return payload.get("status") == "active"
     return False
 
 
@@ -6756,7 +6757,7 @@ def community_chat_groups_ai_reply(email, b):
         return jsonify(error="The AI specialists are temporarily unavailable."), 503
     try:
         cleaned = generated.strip()
-        if cleaned.startswith("FENCE"):
+        if cleaned.startswith(chr(96) * 3):
             cleaned = "\n".join(cleaned.splitlines()[1:-1]).strip()
         payload = json.loads(cleaned)
         replies = []
