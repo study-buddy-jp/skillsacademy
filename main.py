@@ -3053,7 +3053,7 @@ def community_media_upload(email, b):
         "application/vnd.openxmlformats-officedocument.presentationml.presentation": ("pptx", "file"),
     }
     if mime not in allowed:
-        return jsonify(error="Choose a supported photo, video or audio file."), 400
+        return jsonify(error="Choose a supported photo, video, voice note or document."), 400
     if not isinstance(encoded, str) or len(encoded) > 20 * 1024 * 1024:
         return jsonify(error="The selected media file is too large."), 413
     try:
@@ -3291,7 +3291,11 @@ def community_notifications_list(email, b):
             "avatar_url": actor.get("avatar_url") or ""
         }
         row.pop("actor_email", None)
-    return jsonify(notifications=rows, unread_count=sum(1 for r in rows if not r.get("read_ts")))
+    unread_rows = db_select("community_notifications", {
+        "recipient_email": f"eq.{email}", "read_ts": "is.null",
+        "select": "id", "limit": "1000"
+    }) or []
+    return jsonify(notifications=rows, unread_count=len(unread_rows))
 
 
 @app.post("/community/notifications/read")
@@ -3669,7 +3673,7 @@ def community_messages_send(email, b):
     if _dgs_chat_is_blocked(email, peer):
         return jsonify(error="This member cannot receive your message."), 403
     if (not message and not media_url and not media_path) or len(message) > 4000:
-        return jsonify(error="Write a message or attach a photo, video or voice note."), 400
+        return jsonify(error="Write a message or attach a photo, video, document or voice note."), 400
     if media_path:
         owner_prefix = email.replace("@", "_at_") + "/"
         if not media_path.startswith(owner_prefix) or ".." in media_path.split("/") or media_type not in ("image", "video", "audio", "file"):
@@ -6875,7 +6879,7 @@ def community_chat_groups_send(email, b):
     mime_type = (b.get("mime_type") or "").strip().lower()[:120]
     file_name = str(b.get("file_name") or "").replace("\\", "/").split("/")[-1].strip()[:120]
     if (not message and not media_url and not media_path) or len(message) > 4000:
-        return jsonify(error="Write a message or attach a photo/video."), 400
+        return jsonify(error="Write a message or attach a photo, video, document or voice note."), 400
     if media_path:
         owner_prefix = email.replace("@", "_at_") + "/"
         if not media_path.startswith(owner_prefix) or ".." in media_path.split("/") or media_type not in ("image", "video", "audio", "file"):
@@ -7082,7 +7086,7 @@ def community_chat_report(email, b):
     if report_type not in ("member", "group", "message") or not reason:
         return jsonify(error="Choose a report type and briefly explain the concern."), 400
     targets = db_select("community_profiles", {"username": f"eq.{username}", "select": "email"}) if username else []
-    if report_type in ("member", "message") and not targets:
+    if report_type == "member" and not targets or (report_type == "message" and not group_id and not targets):
         return jsonify(error="Choose a valid member conversation to report."), 400
     if targets and targets[0].get("email") == email:
         return jsonify(error="You cannot report your own account."), 400
