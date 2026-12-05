@@ -3195,7 +3195,7 @@ def send_community_push(recipient_email, title, message, call_id=None):
             "email": f"eq.{recipient_email}", "select": "id,endpoint,p256dh,auth"
         }) or []
         payload = json.dumps({"title": title[:100], "body": message[:200],
-                              "url": APP_URL or "https://skillsacademy.streamlit.app",
+                              "url": DGS_URL or "https://dgs1.vercel.app",
                               "call_id": call_id or ""})
         for sub in subscriptions:
             try:
