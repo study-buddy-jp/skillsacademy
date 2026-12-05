@@ -3518,10 +3518,11 @@ def community_inbox(email, b):
         "select": "id,sender_email,recipient_email,text,created_ts,read_ts",
         "order": "created_ts.desc", "limit": "200"
     }) or []
+    block_rows = _dgs_group_rows()
     peers = {}
     for row in rows:
         peer = row["recipient_email"] if row["sender_email"] == email else row["sender_email"]
-        if peer == DGS_GROUPS_SYSTEM_EMAIL or peer.endswith("@dgs.internal") or _dgs_chat_is_blocked(email, peer):
+        if peer == DGS_GROUPS_SYSTEM_EMAIL or peer.endswith("@dgs.internal") or _dgs_chat_is_blocked(email, peer, block_rows):
             continue
         try:
             ephemeral = json.loads(row.get("text") or "{}")
@@ -6573,10 +6574,11 @@ def community_chat_directory(email, b):
         pattern = f"*{safe_query}*"
         params["or"] = f"(username.ilike.{pattern},display_name.ilike.{pattern})"
     rows = db_select("community_profiles", params) or []
+    block_rows = _dgs_group_rows()
     members = []
     for profile in rows:
         member_email = profile.get("email")
-        if not member_email or member_email == email or _dgs_chat_is_blocked(email, member_email):
+        if not member_email or member_email == email or _dgs_chat_is_blocked(email, member_email, block_rows):
             continue
         members.append({
             "username": profile.get("username") or "",
