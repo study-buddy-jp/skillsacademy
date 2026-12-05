@@ -19,11 +19,15 @@ class CommunityBatchFourIntegrationTests(unittest.TestCase):
             })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(select.call_args.args[1]["recipient_email"], "eq.member@example.com")
-        update.assert_called_once_with(
-            "community_notifications",
-            {"recipient_email": "member@example.com", "id": "mine-1"},
-            {"read_ts": unittest.mock.ANY},
+        self.assertEqual(update.call_count, 2)
+        self.assertEqual(
+            {call.args[1]["id"] for call in update.call_args_list},
+            {"mine-1", "mine-2"},
         )
+        for call in update.call_args_list:
+            self.assertEqual(call.args[0], "community_notifications")
+            self.assertEqual(call.args[1]["recipient_email"], "member@example.com")
+            self.assertIn("read_ts", call.args[2])
 
     def test_report_queue_remains_admin_only(self):
         with patch.object(main, "authorized", return_value=True), \
