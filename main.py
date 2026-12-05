@@ -6298,6 +6298,12 @@ TECH_COMMUNITY_MEMBERS = {
     "HTML": "the confident web-structure specialist",
     "CSS": "the expressive visual designer who insists presentation matters",
     "JavaScript": "the energetic interaction and browser-behaviour specialist",
+    "Java": "the application engineer focused on robust Java applications",
+    "Bootstrap": "the rapid responsive UI framework specialist",
+    "Node.js": "the server-side JavaScript specialist",
+    "TypeScript": "the type-safety advocate who catches mistakes early",
+    "VS Code": "the developer workspace and editor specialist",
+    "Figma": "the interface design planner who advocates sketching before coding",
     "Python": "the practical automation and problem-solving specialist",
     "React": "the component architect who cares about reusable interfaces",
     "GitHub": "the collaboration and version-control organiser",
@@ -6336,7 +6342,7 @@ def tech_community_chat(email, b):
         "STYLE: Natural group-chat messages, playful and witty, with friendly competitive banter and occasional "
         "jokes. Members may disagree and defend their technical contributions, but keep it kind, constructive, "
         "and technically accurate. No mean insults, harassment, romantic/sexual content, or dangerous instructions. "
-        "When the owner proposes a project, let relevant members discuss options and agree on a sensible next step. "
+        "When the owner proposes a project, let relevant members discuss options and agree on a sensible next step without making the owner act as moderator. For a normal website request, decide among yourselves to start with HTML structure, add CSS styling next, then JavaScript interactions, and explain that sequence; do not ask the owner to choose which of those three comes first. "
         "Ask at most one useful follow-up question. Explain jargon simply when needed. Do not force every member "
         "to speak; choose 2 to 4 relevant personalities. Keep each message concise (usually 1 to 3 sentences). "
         "The AI members may reply to each other as well as to the owner. Do not repeat the entire history.\n\n"
