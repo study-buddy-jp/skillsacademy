@@ -6383,6 +6383,26 @@ def tech_community_chat_history(email, b):
         "order": "created_ts.asc",
         "limit": "150",
     }) or []
+    # Import this account's older browser-only history once, when no cloud thread exists.
+    legacy_history = b.get("history") if isinstance(b.get("history"), list) else []
+    if not rows and legacy_history:
+        for item in legacy_history[-100:]:
+            if not isinstance(item, dict):
+                continue
+            speaker = str(item.get("speaker") or "")
+            message_text = str(item.get("text") or "").strip()[:1800]
+            if message_text and (speaker == "You" or speaker in TECH_COMMUNITY_MEMBERS):
+                try:
+                    _tech_community_store_message(email, speaker, message_text)
+                except Exception:
+                    app.logger.exception("Could not import legacy Tech Community history.")
+                    break
+        rows = db_select("community_messages", {
+            "or": f"(and(sender_email.eq.{email},recipient_email.eq.{TECH_COMMUNITY_SYSTEM_EMAIL}),and(sender_email.eq.{TECH_COMMUNITY_SYSTEM_EMAIL},recipient_email.eq.{email}))",
+            "select": "id,sender_email,recipient_email,text,created_ts",
+            "order": "created_ts.asc",
+            "limit": "150",
+        }) or []
     messages = []
     for row in rows:
         sender = row.get("sender_email")
