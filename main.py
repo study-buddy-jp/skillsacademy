@@ -7043,6 +7043,62 @@ def community_chat_reports_resolve(email, b):
     return jsonify(error="Report not found."), 404
 
 
+@app.post("/community/chat/typing")
+@need_user
+def community_chat_typing(email, b):
+    """Keep typing state short-lived in existing storage; no database migration."""
+    group_id = (b.get("group_id") or "").strip()
+    is_typing = bool(b.get("is_typing"))
+    if group_id:
+        rows = _dgs_group_rows()
+        group = _dgs_group_map(rows).get(group_id)
+        if not group or group.get("status") != "active" or not _dgs_group_member(group_id, email, rows):
+            return jsonify(error="You are not a member of this group."), 403
+        row_id = uuid.uuid5(uuid.NAMESPACE_URL, f"dgs-group-typing:{group_id}:{email}").hex
+        existing = db_select("community_messages", {"id": f"eq.{row_id}", "select": "id"}) or []
+        payload = {"kind": "group_typing", "group_id": group_id, "member_email": email,
+                   "is_typing": is_typing, "created_ts": now()}
+        if existing:
+            db_update("community_messages", {"id": row_id}, {"text": json.dumps(payload), "created_ts": payload["created_ts"]})
+        else:
+            db_insert("community_messages", {"id": row_id, "sender_email": email,
+                "recipient_email": DGS_GROUPS_SYSTEM_EMAIL, "text": json.dumps(payload),
+                "created_ts": payload["created_ts"], "read_ts": None})
+        active = []
+        for row, item in rows:
+            if item.get("kind") == "group_typing" and item.get("group_id") == group_id and item.get("member_email") != email and item.get("is_typing") and now() - int(item.get("created_ts") or 0) <= 8:
+                profile = _dgs_group_profile(item.get("member_email"))
+                active.append(profile.get("display_name") or "A member")
+        return jsonify(ok=True, typing=active[:3])
+    username = (b.get("peer_username") or "").strip().lstrip("@").lower()
+    target = db_select("community_profiles", {"username": f"eq.{username}", "select": "email,is_private"}) if username else []
+    peer = target[0].get("email") if target else ""
+    if not peer or peer == email:
+        return jsonify(error="Choose a valid community member."), 400
+    if _dgs_chat_is_blocked(email, peer) or not _dgs_can_contact_private_profile(email, target[0]):
+        return jsonify(error="This conversation is unavailable."), 403
+    if "is_typing" in b:
+        row_id = uuid.uuid5(uuid.NAMESPACE_URL, f"dgs-dm-typing:{email}:{peer}").hex
+        existing = db_select("community_messages", {"id": f"eq.{row_id}", "select": "id"}) or []
+        payload = {"dgs_ephemeral": "typing", "is_typing": is_typing, "created_ts": now()}
+        if existing:
+            db_update("community_messages", {"id": row_id}, {"text": json.dumps(payload), "created_ts": payload["created_ts"]})
+        else:
+            db_insert("community_messages", {"id": row_id, "sender_email": email, "recipient_email": peer,
+                "text": json.dumps(payload), "created_ts": payload["created_ts"], "read_ts": None})
+        return jsonify(ok=True)
+    incoming_id = uuid.uuid5(uuid.NAMESPACE_URL, f"dgs-dm-typing:{peer}:{email}").hex
+    incoming = db_select("community_messages", {"id": f"eq.{incoming_id}", "select": "text,created_ts"}) or []
+    typing = False
+    if incoming:
+        try:
+            state = json.loads(incoming[0].get("text") or "{}")
+            typing = bool(state.get("is_typing")) and now() - int(incoming[0].get("created_ts") or 0) <= 8
+        except (TypeError, ValueError):
+            pass
+    return jsonify(typing=typing)
+
+
 def _tech_community_store_message(email, speaker, message):
     """Persist one AI-only group-chat message using the existing private-message table."""
     row = {
