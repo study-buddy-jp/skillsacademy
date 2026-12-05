@@ -7782,3 +7782,45 @@ def community_group_calls_end(email, b):
     _dgs_group_call_save(group_id, call.get("caller_email") or email, call)
     return jsonify(ok=True, status="ended")
 
+@app.post("/community/group-calls/incoming")
+@need_user
+def community_group_calls_incoming(email, b):
+    """List active group calls only in groups the signed-in member currently belongs to."""
+    rows = _dgs_group_rows()
+    memberships = _dgs_group_memberships_for_user(email, rows)
+    groups = _dgs_group_map(rows)
+    calls = []
+    for group_id, membership in memberships.items():
+        group = groups.get(group_id)
+        if not group or group.get("status") != "active":
+            continue
+        record, _ = _dgs_group_call_record(group_id)
+        if not record:
+            continue
+        try:
+            call = json.loads(record[0].get("text") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if call.get("status") == "ringing" and now() - int(call.get("created_ts") or 0) > 120:
+            call["status"] = "missed"
+            call["updated_ts"] = now()
+            _dgs_group_call_save(group_id, call.get("caller_email") or email, call)
+            continue
+        if call.get("status") not in ("ringing", "accepted"):
+            continue
+        caller = _dgs_group_profile(call.get("caller_email") or "")
+        calls.append({
+            **call,
+            "is_caller": call.get("caller_email") == email,
+            "caller_name": caller.get("display_name") or caller.get("username") or call.get("caller_name") or "A group member",
+            "group": {
+                "id": group_id,
+                "name": group.get("name") or "DGS group",
+                "role": membership.get("role") or "member",
+                "visibility": group.get("visibility") or "private",
+                "member_count": group.get("member_count") or 0
+            }
+        })
+    calls.sort(key=lambda item: int(item.get("created_ts") or 0), reverse=True)
+    return jsonify(calls=calls[:20])
+
