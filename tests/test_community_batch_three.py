@@ -18,10 +18,10 @@ class CommunityBatchThreeTests(unittest.TestCase):
         }]
         with patch.object(main, "authorized", return_value=True), \
              patch.object(main, "user_email", return_value="member@example.com"), \
-             patch.object(main, "db_select", side_effect=[notifications, [{"id": "notification-1"}, {"id": "notification-2"}], [{
+             patch.object(main, "db_select", side_effect=[notifications, [{
                  "email": "actor@example.com", "username": "actor",
                  "display_name": "Actor", "avatar_url": "",
-             }]] ) as select:
+             }], [{"id": "notification-1"}, {"id": "notification-2"}]]) as select:
             response = self.client.post("/community/notifications/list", json={
                 "token": "session-token", "limit": 20, "offset": 40,
             })
