@@ -6357,7 +6357,12 @@ def tech_community_chat(email, b):
     try:
         cleaned = generated.strip()
         if cleaned.startswith("```"):
-            cleaned = re.sub(r"^\`\`\`(?:json)?\\s*|\\s*\`\`\`$", "", cleaned, flags=re.I)
+            lines = cleaned.splitlines()
+            if lines and lines[0].strip().startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            cleaned = "\n".join(lines).strip()
         payload = json.loads(cleaned)
         source = payload.get("messages") if isinstance(payload, dict) else None
         replies = []
