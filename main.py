@@ -3796,7 +3796,7 @@ def community_calls_current(email, b):
     if not rows:
         return jsonify(call=None)
     row = rows[0]
-    if row["status"] == "ringing" and now() - int(row["created_ts"]) > 120:
+    if row["status"] == "ringing" and now() - int(row["created_ts"]) > 60:
         db_update("community_calls", {"id": row["id"], "status": "ringing"},
                   {"status": "missed", "updated_ts": now(), "ended_ts": now()})
         row["status"] = "missed"
@@ -7683,7 +7683,7 @@ def community_group_calls_start(email, b):
         if member_email == email or member.get("status") != "active":
             continue
         _create_community_notification(
-            member_email, email, "group_call",
+            member_email, email, "call",
             f"Incoming group {call_type} call in {group.get('name') or 'your DGS group'}.",
             call_id=call_id
         )
